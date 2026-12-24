@@ -118,6 +118,7 @@ public sealed partial class WorkspacePage
         var replacement = CreateSession(target);
         _sessions[index] = tab with { Session = replacement };
         tab.Session.Dispose();
+        EnterRequestedFullscreen(target);
         _notice = "";
     }
 
@@ -135,6 +136,12 @@ public sealed partial class WorkspacePage
             _beforeFullScreen = _window.WindowState;
         _full = !_full;
         _window.WindowState = _full ? WindowState.FullScreen : _beforeFullScreen;
+    }
+
+    private void EnterRequestedFullscreen(ConnectionTarget target)
+    {
+        if (!_full && target.Protocol == "RDP" && target.RdpDisplay.Mode == RdpDisplayMode.Fullscreen)
+            ToggleFullScreen();
     }
 
     private void OpenFileAction(bool import) => Perform(() =>
@@ -203,6 +210,11 @@ public sealed partial class WorkspacePage
             DescribeField(draft.GatewayDomain, effective.GatewayDomain, SourceOf(item => item.GatewayDomain is not null)),
             DescribeField(draft.SshHostKey, effective.SshHostKey ?? "", SourceOf(item => item.SshHostKey is not null)),
             DescribeField(draft.PuttySession, effective.PuttySession, SourceOf(item => item.PuttySession is not null)),
+            draft.DisplayMode.HasValue ? DisplayModeLabel(draft.DisplayMode.Value)
+                : $"{SourceOf(item => item.RdpDisplay.HasValue)} · {DisplayModeLabel(effective.RdpDisplay.Mode)}"
+                    + (effective.RdpDisplay.Mode == RdpDisplayMode.Fixed ? $" {effective.RdpDisplay.Width}×{effective.RdpDisplay.Height}" : ""),
+            $"自动调整分辨率 · {Flag(draft.AutomaticResize, effective.RdpAutomaticResize, SourceOf(item => item.RdpAutomaticResize.HasValue))}",
+            $"管理会话 · {Flag(draft.AdminSession, effective.RdpAdminSession, SourceOf(item => item.RdpAdminSession.HasValue))}",
             $"剪贴板 · {Flag(draft.Clipboard, effective.RedirectClipboard, SourceOf(item => item.RedirectClipboard.HasValue))}",
             $"驱动器 · {Flag(draft.Drives, effective.RedirectDrives, SourceOf(item => item.RedirectDrives.HasValue))}",
             $"打印机 · {Flag(draft.Printers, effective.RedirectPrinters, SourceOf(item => item.RedirectPrinters.HasValue))}",
@@ -216,6 +228,23 @@ public sealed partial class WorkspacePage
         RdpGatewayMode.Always => "始终使用网关",
         RdpGatewayMode.Detect => "直连失败时使用网关",
         _ => "不使用网关",
+    };
+
+    private static string DisplayModeLabel(RdpDisplayMode mode) => mode switch
+    {
+        RdpDisplayMode.Fixed => "固定分辨率",
+        RdpDisplayMode.SmartSize => "智能缩放",
+        RdpDisplayMode.Fullscreen => "连接时全屏",
+        _ => "随窗口",
+    };
+
+    private static void CycleDisplayMode(ConnectionDraft draft) => draft.DisplayMode = draft.DisplayMode switch
+    {
+        RdpDisplayMode.FitToWindow => RdpDisplayMode.Fixed,
+        RdpDisplayMode.Fixed => RdpDisplayMode.SmartSize,
+        RdpDisplayMode.SmartSize => RdpDisplayMode.Fullscreen,
+        RdpDisplayMode.Fullscreen => null,
+        _ => RdpDisplayMode.FitToWindow,
     };
 
     private static RdpGatewayMode? NextGatewayMode(RdpGatewayMode? mode) => mode switch
@@ -298,5 +327,6 @@ public sealed partial class WorkspacePage
         FieldDescription Domain, FieldDescription Gateway, string GatewayMode, string GatewayAuthentication,
         string GatewayPasswordLabel, FieldDescription GatewayUser, FieldDescription GatewayDomain, FieldDescription SshHostKey,
         FieldDescription PuttySession,
+        string DisplayMode, string AutomaticResize, string AdminSession,
         string Clipboard, string Drives, string Printers, string Ports, string SmartCards, string Keys);
 }

@@ -208,13 +208,9 @@ internal sealed class RdpSession(nint owner, ConnectionTarget target, string? pa
             _client.PutString("Server", Target.Host);
             _client.PutString("UserName", Target.User);
             _client.PutString("Domain", Target.Domain);
-            if (ReadDesktopSize() is { } size)
-            {
-                _client.PutInt32("DesktopWidth", size.Width);
-                _client.PutInt32("DesktopHeight", size.Height);
-                _requestedSize = size;
-            }
-            RdpOptions.Apply(_client, _wrappers, Target, password, gatewayPassword);
+            var viewport = ReadDesktopSize();
+            _requestedSize = viewport ?? default;
+            RdpOptions.Apply(_client, _wrappers, Target, password, gatewayPassword, viewport);
             if (password is not null)
             {
                 var bstr = Marshal.StringToBSTR(password);
@@ -277,7 +273,8 @@ internal sealed class RdpSession(nint owner, ConnectionTarget target, string? pa
         else if (_client!.GetInt16("Connected") == 1)
         {
             Phase = SessionPhase.Connected;
-            ResizeRemoteDesktop(_client);
+            if (Target.RdpAutomaticResize && Target.RdpDisplay.FitsWindow)
+                ResizeRemoteDesktop(_client);
         }
     }
 

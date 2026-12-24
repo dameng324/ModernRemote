@@ -170,6 +170,10 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
             tool('click', target=selector)
             tool('type_text', target=selector, text=text)
 
+        def scroll_dialog_end():
+            tool('scroll', target='.workspace-dialog', deltaY=-590)
+            time.sleep(0.35)
+
         def connection_action(name, action='tree-edit'):
             nodes = json.loads(read())['nodes']
             by_ref = {node['ref']: node for node in nodes}
@@ -367,6 +371,7 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         tool('click', target='.remember-gateway-password')
         enter('.editor-gateway-password', 'Synthetic gateway password')
         assert 'Synthetic gateway password' not in tool('get_accessibility_tree')['content'][0]['text']
+        scroll_dialog_end()
         tool('click', target='.save-connection')
         connection_action('Windows 工作站')
         tool('click', target='.advanced-options')
@@ -390,12 +395,53 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         shot('workspace-gateway-credentials-compact.png')
         tool('resize', width=1180, height=940)
         tool('click', target='.remove-gateway-password')
+        scroll_dialog_end()
         tool('click', target='.save-connection')
         connection_action('Windows 工作站')
         tool('click', target='.advanced-options')
         assert '网关密码 · 无' in read() and 'show-gateway-password' not in read()
-        tool('click', target='.cancel-dialog')
-        print('PASS workspace, reconnect, inheritance, RDP controls and credential consent lifecycle')
+        scroll_dialog_end()
+        tool('click', target='.editor-auto-resize')
+        tool('click', target='.editor-auto-resize')
+        tool('click', target='.editor-admin-session')
+        assert '自动调整分辨率 · 关闭' in read() and '管理会话 · 开启' in read()
+        tool('click', target='.editor-display-mode')
+        tool('click', target='.editor-display-mode')
+        wait_for('固定分辨率')
+        scroll_dialog_end()
+        controls = json.loads(tool('get_accessibility_tree')['content'][0]['text'])['a11yNodes']
+        assert any(node.get('name') == 'RDP 固定分辨率' and node['role'] == 'textbox' for node in controls)
+        shot('workspace-rdp-display-wide.png')
+        tool('resize', width=820, height=590)
+        scroll_dialog_end()
+        shot('workspace-rdp-display-compact.png')
+        field = '.editor-display-size'
+        tool('click', target=field)
+        tool('press_key', key='Ctrl+A')
+        tool('type_text', target=field, text='16x64')
+        tool('click', target='.save-connection')
+        wait_for('请输入有效的宽和高')
+        tool('click', target=field)
+        tool('press_key', key='Ctrl+A')
+        tool('type_text', target=field, text='1440x900')
+        tool('click', target='.save-connection')
+        wait_for('已保存连接')
+        tool('resize', width=1180, height=940)
+        connection_action('Windows 工作站')
+        tool('click', target='.advanced-options')
+        scroll_dialog_end()
+        tool('click', target='.editor-display-mode')
+        assert '智能缩放' in read()
+        tool('click', target='.editor-display-mode')
+        assert '连接时全屏' in read()
+        tool('click', target='.save-connection')
+        connection_action('Windows 工作站', 'tree-open')
+        wait_for('退出全屏')
+        tool('click', target='.fullscreen-session')
+        wait_for('新建连接')
+        logs = tool('get_console_logs')['content']
+        (root / 'artifacts' / 'workspace-console-logs.json').write_text(json.dumps(logs, ensure_ascii=False), encoding='utf-8')
+        print('PASS workspace, reconnect, inheritance, RDP controls, display settings and credential consent lifecycle')
     finally:
         proc.stdin.close()
         try:

@@ -64,6 +64,9 @@ NativeAOT 可执行文件的 `dumpbin /dependents` 匹配 Windows 系统 DLL，�
 - Windows 11 x64 的普通 .NET 和 NativeAOT 发布产物均通过回环同时连接 xrdp Xorg 和 OpenSSH。调整窗口及进出全屏时，核对了原生子窗口的可见性，并从端点读取尺寸。RDP 远端分辨率依次为 `640 × 480`、`792 × 585`、`3818 × 1916`、`792 × 585`。SSH 在宽、窄窗口的 PTY 行列数从 `40 × 109` 更新为 `19 × 44`，全屏和恢复时分别读到 `86 × 315` 和 `26 × 63`。两端服务各记录一次登录。
 - 在另一轮 NativeAOT 测试中将 xrdp 的 `drdynvc` 设为 `false`，远端固定在初次登录的 `1344 × 896`，视口随窗口调整，RDP 原生子窗口在全屏和还原后均可见，两条会话仍各登录一次。由于 Windows 桌面当时锁屏，本轮核对的是子窗口可见性和尺寸。真实 Windows RDP 服务端的显示更新及双屏 DPI 切换仍待交互验收。
 - 复跑时按下文启动回环端点，在 xrdp 容器安装 `x11-xserver-utils` 并用测试用户在对应的 Xorg 显示器运行 `xrandr --current`。在 SSH 终端运行 `stty size` 核对行列数。在 ModernRemote 先缩放窗口，再进出全屏，核对远端尺寸和服务端登录次数。Headless 回归另行检查全屏进出时会话显示区域的元素引用保持一致。
+- 导入回归覆盖 XML 和 CSV 的显示模式、管理会话、自动调整和继承标记，以及 JSON 保存回读。普通 .NET 与 NativeAOT 的 `RdpOptionsProbe` 均回读了 ActiveX 的 `ConnectToAdministerServer`、固定分辨率和随窗口初始尺寸。实际登录 Windows 管理会话仍待 Windows RDP 服务端验证。 [mRemoteNG RDP 选项](https://github.com/mRemoteNG/mRemoteNG/blob/068f5942e73a0b4e3c461d861216788ac5a4958a/mRemoteV1/Connection/Protocol/RDP/RdpProtocol.cs) · [ActiveX 管理会话选项](https://learn.microsoft.com/en-us/windows/win32/termserv/imsrdpclientadvancedsettings6-connecttoadministerserver)
+- Windows x64 NativeAOT 连接支持显示更新的回环 xrdp 时，固定分辨率 `1440 × 900` 在窗口缩放和全屏进出时保持不变。智能缩放和关闭自动调整分别保持初始 `1344 × 896`。连接时全屏自动进入全屏，退出后恢复尺寸变化。每轮同时打开一条 OpenSSH 会话，两端均只记录一次登录。复跑时在连接属性设置相应模式，按上一条步骤从远端读取尺寸。
+- Headless MCP 在 `1180 × 940` 和 `820 × 590` 的浅色窗口检查 RDP 高级选项。验证无障碍名称、非法宽高提示、保存后重新编辑、连接时全屏和退出全屏。截图为 `artifacts/workspace-rdp-display-wide.png` 与 `artifacts/workspace-rdp-display-compact.png`。
 
 ## RD Gateway 与设备重定向
 

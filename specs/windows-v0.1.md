@@ -8,7 +8,7 @@
 | --- | --- |
 | 连接工作区 | 可搜索、折叠和调整宽度的连接树。会话栏提供临时连接入口，主题和设置放在左下角。工作区获得焦点时，支持 `Ctrl+T` 打开临时连接，`Ctrl+PageUp` 和 `Ctrl+PageDown` 切换会话，`Esc` 关闭弹窗或退出全屏。原生会话有焦点时由协议客户端处理按键。 |
 | 会话标签 | 支持并行会话、切换、关闭、重连和全屏。切换标签保持会话在线。标签超出可见宽度时可以横向滚动，「临时连接」固定在会话栏右侧。重连保存的连接时读取当前配置，沿用已有标签。会话工具栏显示连接状态，已连接的 RDP 标签可从工具栏发送 `Ctrl+Alt+Del`。RDP 断开后保留系统原因供排查。支持显示更新的 RDP 服务端在视口尺寸稳定后更新远端分辨率，其他服务端由 ActiveX 缩放画面。停靠和浮动窗口等现有工作流可先沿用上游界面，后续按使用频率逐步迁移。 |
-| 属性编辑 | 常用字段直接可见，高级选项按协议分组。明确展示属性的继承来源和当前有效值。RDP 高级选项支持网关地址、网关模式、网关认证，以及 Windows 组合键、剪贴板、驱动器、打印机、串口和并口及智能卡重定向。 |
+| 属性编辑 | 常用字段直接可见，高级选项按协议分组。明确展示属性的继承来源和当前有效值。RDP 高级选项支持显示模式、自动调整分辨率、管理会话、网关地址、网关模式、网关认证，以及 Windows 组合键、剪贴板、驱动器、打印机、串口和并口及智能卡重定向。 |
 | 连接文件 | 以 mRemoteNG v1.76.20 和上游 XML v2.6 示例为兼容基准，验证读取、编辑、保存和回读。保留文件夹层级、连接 ID、继承和已支持的协议设置。本地保存保留上一份文件备份。通过正常解锁和导出获得的密码迁移到 Windows 凭据管理器。导入有缺项时，结果列出待补密码的连接数量、其他协议和已识别的未迁移设置。无法解析的文件在导入窗口内显示错误，保留已有连接。 |
 | 保存和查看密码 | 勾选「记住新密码」并保存属性时，把输入的密码保存到 Windows 凭据管理器。已有凭据可用于连接。点击查看或复制密码时，由 Windows Hello 验证当前用户。 |
 | 协议与工具 | 优先接入 RDP 和 SSH。其余协议、外部工具、导入导出、插件和特殊配置通过所选上游版本列清单。允许暂用旧界面维持相应工作流，正式发布前逐项核对。 |
@@ -28,6 +28,7 @@
 | --- | --- |
 | 连接树、属性继承、快速连接、多会话 | 工作区支持目录移动、字段继承与显式留空、临时连接和标签。 |
 | RDP、SSH2 | SSH2 映射为 SSH。RDP 与 SSH 已完成回环联调，正式发布以 Windows 桌面验收为准。 |
+| RDP 显示与管理会话 | 从 XML 和 CSV 导入随窗口、固定分辨率、智能缩放、连接时全屏、自动调整分辨率及管理会话，并保留继承及显式覆盖。导入无法识别的分辨率时报告并按继承值或默认值处理。旧版 XML 的 `ConnectToConsole` 与 `InheritUseConsoleSession` 映射为 ActiveX 的管理会话选项。 |
 | 已保存的 PuTTY 会话 | 从 XML 和 CSV 读取 `PuttySession`，保留目录继承及恢复默认设置的显式覆盖。导入与 JSON 导出仅记录会话名称，Windows 会话适配器读取当前用户下的本机 PuTTY 配置。 |
 | RD Gateway、RDP 重定向 | 从 XML 和 CSV 导入「不使用」「始终使用」「直连失败时使用」三种网关模式，以及 Windows 组合键、驱动器、打印机、串口和并口、智能卡的重定向设置，保留相应继承规则。网关认证可由 Windows 提示、使用远程主机凭据、使用独立网关凭据或使用智能卡。从 mRemoteNG 导入对应的认证来源、独立用户名和域，保留继承规则。 |
 | SSH1、VNC、Telnet、Rlogin、RAW、HTTP、HTTPS、ICA、IntApp | 导入保留协议名称和受支持的连接字段，并显示提示。运行这些连接继续使用 mRemoteNG。 |
@@ -44,7 +45,7 @@ PuTTYNG 先读取保存的会话，再应用 ModernRemote 的 SSH 协议、主�
 
 RDP 系统验证对话框由 ModernRemote 主窗口拥有。当对话框打开时，应用的连接超时计时暂停。此时请求关闭应用，主窗口会保留，等用户完成或取消验证后再关闭会话和退出。 [ActiveX 验证对话框的窗口归属](https://learn.microsoft.com/en-us/windows/win32/termserv/imsrdpclientnonscriptable2-uiparentwindowhandle)
 
-进出全屏时保留 RDP 和 SSH 的原生宿主。RDP 通过 `UpdateSessionDisplaySettings` 请求更新当前远端桌面的像素宽高。尺寸取自可见会话的客户区，宽度向下取偶数并限制在 `640–4096` 像素，高度限制在 `480–4096` 像素。拖动调整时等待尺寸稳定，隐藏标签和最小化窗口暂停发送请求。 [ActiveX 显示设置](https://learn.microsoft.com/en-us/previous-versions/windows/desktop/legacy/mt703457%28v%3Dvs.85%29) · [RDP 显示更新格式](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-rdpedisp/ea2de591-9203-42cd-9908-be7a55237d1c)
+进出全屏时保留 RDP 和 SSH 的原生宿主。「连接时全屏」在打开或重连时进入应用全屏。随窗口和连接时全屏在启用自动调整时，通过 `UpdateSessionDisplaySettings` 更新远端桌面。尺寸取自可见会话的客户区，宽度向下取偶数并限制在 `640–4096` 像素，高度限制在 `480–4096` 像素。拖动调整时等待尺寸稳定，隐藏标签和最小化窗口暂停发送请求。固定分辨率以配置的尺寸连接。智能缩放和禁用自动调整时保持初始远端分辨率，由 ActiveX 适配本地视口。 [ActiveX 显示设置](https://learn.microsoft.com/en-us/previous-versions/windows/desktop/legacy/mt703457%28v%3Dvs.85%29) · [ActiveX 初始桌面尺寸](https://learn.microsoft.com/en-us/windows/win32/termserv/imstscax-desktopwidth) · [ActiveX 管理会话设置](https://learn.microsoft.com/en-us/windows/win32/termserv/imsrdpclientadvancedsettings6-connecttoadministerserver)
 
 ## 发布方式
 

@@ -378,6 +378,7 @@ public sealed partial class WorkspacePage
         var tab = new OpenSession(Guid.NewGuid(), session, entryId);
         _sessions.Add(tab);
         _active = tab.Id;
+        EnterRequestedFullscreen(target);
         _notice = "";
     }
 
@@ -484,6 +485,9 @@ public sealed partial class WorkspacePage
         internal string? Protocol = entry.Protocol, Host = entry.Host, User = entry.User, Domain = entry.Domain,
             Gateway = entry.Gateway, SshHostKey = entry.SshHostKey, GatewayUser = entry.GatewayUser, GatewayDomain = entry.GatewayDomain;
         internal string? PuttySession = entry.PuttySession;
+        internal RdpDisplayMode? DisplayMode = entry.RdpDisplay?.Mode;
+        internal string DisplaySize = entry.RdpDisplay is { Mode: RdpDisplayMode.Fixed } size ? $"{size.Width}×{size.Height}" : "1280×800";
+        internal bool? AutomaticResize = entry.RdpAutomaticResize, AdminSession = entry.RdpAdminSession;
         internal RdpGatewayMode? GatewayMode = entry.GatewayMode;
         internal RdpGatewayAuthentication? GatewayAuthentication = entry.GatewayAuthentication;
         internal bool? Clipboard = entry.RedirectClipboard, Drives = entry.RedirectDrives, Printers = entry.RedirectPrinters,
@@ -501,6 +505,8 @@ public sealed partial class WorkspacePage
                 throw new ArgumentException("请输入名称。");
             if (Port.Length != 0 && ParsePort() is null)
                 throw new ArgumentException("端口必须为 1 到 65535。");
+            if (DisplayMode == RdpDisplayMode.Fixed && RdpDisplay.FixedSize(DisplaySize) is null)
+                throw new ArgumentException("请输入有效的宽和高，如 1280×800。每边支持 200 至 8192 像素。");
             return Preview();
         }
 
@@ -508,6 +514,13 @@ public sealed partial class WorkspacePage
             {
                 Name = Name.Trim(), Parent = Parent, Protocol = Protocol, Host = Host?.Trim(), Port = ParsePort(),
                 User = User?.Trim(), Domain = Domain?.Trim(), Gateway = Gateway?.Trim(), GatewayMode = GatewayMode,
+                RdpDisplay = DisplayMode switch
+                {
+                    null => null,
+                    RdpDisplayMode.Fixed => RdpDisplay.FixedSize(DisplaySize),
+                    { } mode => new(mode),
+                },
+                RdpAutomaticResize = AutomaticResize, RdpAdminSession = AdminSession,
                 GatewayAuthentication = GatewayAuthentication, GatewayUser = GatewayUser?.Trim(), GatewayDomain = GatewayDomain?.Trim(),
                 GatewayCredential = GatewayPasswordSource == PasswordChoice.Original ? Entry.GatewayCredential : null,
                 GatewayRequiresPassword = GatewayPasswordSource == PasswordChoice.Original && Entry.GatewayRequiresPassword,

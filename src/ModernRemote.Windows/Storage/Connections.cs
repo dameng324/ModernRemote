@@ -11,6 +11,26 @@ internal enum RdpGatewayMode { Never, Always, Detect }
 [JsonConverter(typeof(JsonStringEnumConverter<RdpGatewayAuthentication>))]
 internal enum RdpGatewayAuthentication { Prompt, SameAsHost, Separate, SmartCard }
 
+[JsonConverter(typeof(JsonStringEnumConverter<RdpDisplayMode>))]
+internal enum RdpDisplayMode { FitToWindow, SmartSize, Fullscreen, Fixed }
+
+internal readonly record struct RdpDisplay(RdpDisplayMode Mode, int Width = 0, int Height = 0)
+{
+    internal bool FitsWindow => Mode is RdpDisplayMode.FitToWindow or RdpDisplayMode.Fullscreen;
+    internal bool IsValid => Mode == RdpDisplayMode.Fixed ? ValidSize(Width, Height) : Enum.IsDefined(Mode);
+
+    internal static RdpDisplay? FixedSize(string? value)
+    {
+        var parts = value?.Split(['x', 'X', '×'], 2, StringSplitOptions.TrimEntries);
+        if (parts is [var width, var height] && int.TryParse(width, out var w) && int.TryParse(height, out var h)
+            && ValidSize(w, h))
+            return new(RdpDisplayMode.Fixed, w, h);
+        return null;
+    }
+
+    private static bool ValidSize(int width, int height) => width is >= 200 and <= 8192 && height is >= 200 and <= 8192;
+}
+
 internal sealed record ConnectionEntry(Guid Id, Guid? Parent, bool Folder, string Name)
 {
     public string? Protocol { get; init; }
@@ -18,6 +38,9 @@ internal sealed record ConnectionEntry(Guid Id, Guid? Parent, bool Folder, strin
     public int? Port { get; init; }
     public string? User { get; init; }
     public string? Domain { get; init; }
+    public RdpDisplay? RdpDisplay { get; init; }
+    public bool? RdpAutomaticResize { get; init; }
+    public bool? RdpAdminSession { get; init; }
     public string? Gateway { get; init; }
     public RdpGatewayMode? GatewayMode { get; init; }
     public RdpGatewayAuthentication? GatewayAuthentication { get; init; }
@@ -46,6 +69,9 @@ internal sealed record ConnectionTarget(string Name, string Protocol, string Hos
     string Domain = "", string Gateway = "", bool RedirectClipboard = true, bool RedirectDrives = false,
     Guid? Credential = null, bool RequiresPassword = false, string? SshHostKey = null)
 {
+    public RdpDisplay RdpDisplay { get; init; }
+    public bool RdpAutomaticResize { get; init; } = true;
+    public bool RdpAdminSession { get; init; }
     public RdpGatewayMode GatewayMode { get; init; }
     public RdpGatewayAuthentication GatewayAuthentication { get; init; }
     public string GatewayUser { get; init; } = "";
@@ -145,6 +171,9 @@ internal sealed class ConnectionStore(string directory)
             credential?.Credential, credential?.RequiresPassword ?? false,
             chain.Select(item => item.SshHostKey).FirstOrDefault(value => value is not null))
         {
+            RdpDisplay = chain.Select(item => item.RdpDisplay).FirstOrDefault(value => value.HasValue) ?? default,
+            RdpAutomaticResize = chain.Select(item => item.RdpAutomaticResize).FirstOrDefault(value => value.HasValue) ?? true,
+            RdpAdminSession = chain.Select(item => item.RdpAdminSession).FirstOrDefault(value => value.HasValue) ?? false,
             GatewayMode = gatewayMode,
             GatewayAuthentication = chain.Select(item => item.GatewayAuthentication).FirstOrDefault(value => value.HasValue)
                 ?? RdpGatewayAuthentication.Prompt,
@@ -245,6 +274,9 @@ internal static class ConnectionImport
                 User = ReadValue(node, "Username"),
                 PuttySession = ReadPuttySession(ReadValue(node, "PuttySession")),
                 Domain = ReadValue(node, "Domain"),
+                RdpDisplay = ReadRdpDisplay(ReadValue(node, "Resolution"), diagnostics),
+                RdpAutomaticResize = ReadFlag(node, "AutomaticResize"),
+                RdpAdminSession = ReadRdpAdminSession(name => (string?)node.Attribute(name)),
                 Gateway = ReadValue(node, "RDGatewayHostname")?.Trim(),
                 GatewayMode = ReadGatewayMode(ReadValue(node, "RDGatewayUsageMethod"), diagnostics),
                 GatewayAuthentication = gatewayAuth,
@@ -307,6 +339,29 @@ internal static class ConnectionImport
     internal static bool UsesIndependentGatewayPassword(RdpGatewayAuthentication? authentication)
         => authentication is null or RdpGatewayAuthentication.Separate;
 
+    internal static RdpDisplay? ReadRdpDisplay(string? value, ImportDiagnostics? diagnostics)
+    {
+        var mode = value?.Trim().ToUpperInvariant();
+        var display = mode switch
+        {
+            "FITTOWINDOW" => new RdpDisplay(RdpDisplayMode.FitToWindow),
+            "SMARTSIZE" => new RdpDisplay(RdpDisplayMode.SmartSize),
+            "FULLSCREEN" => new RdpDisplay(RdpDisplayMode.Fullscreen),
+            _ => RdpDisplay.FixedSize(mode?.StartsWith("RES", StringComparison.Ordinal) == true ? mode[3..] : mode),
+        };
+        if (display is null && !string.IsNullOrWhiteSpace(value))
+            diagnostics?.Add("RDP 桌面尺寸无法识别，使用继承值或默认值");
+        return display;
+    }
+
+    internal static bool? ReadRdpAdminSession(Func<string, string?> field)
+    {
+        // Legacy exports call the value ConnectToConsole and the inheritance flag InheritUseConsoleSession.
+        if (bool.TryParse(field("InheritUseConsoleSession") ?? field("InheritConnectToConsole"), out var inherit) && inherit)
+            return null;
+        return bool.TryParse(field("UseConsoleSession") ?? field("ConnectToConsole"), out var value) ? value : null;
+    }
+
     internal static string? ReadPuttySession(string? value)
         => string.Equals(value, "Default Settings", StringComparison.OrdinalIgnoreCase) ? "" : value;
 }
@@ -324,13 +379,6 @@ internal sealed class ImportDiagnostics
             Add("外部工具关联未迁移");
         if (!string.IsNullOrEmpty(value("LoadBalanceInfo")))
             Add("RDP 负载均衡信息未迁移");
-        if (bool.TryParse(value("UseConsoleSession") ?? value("ConnectToConsole"), out var connectToConsole) && connectToConsole)
-            Add("RDP 控制台会话设置未迁移");
-        if (value("Resolution") is { Length: > 0 } resolution
-            && !resolution.Equals("FitToWindow", StringComparison.OrdinalIgnoreCase))
-            Add("RDP 固定分辨率、智能缩放或启动全屏设置未迁移");
-        else if (bool.TryParse(value("AutomaticResize"), out var resize) && !resize)
-            Add("RDP 禁用自动调整分辨率的设置未迁移");
     }
 }
 
@@ -368,6 +416,8 @@ internal static class EntryLookup
                 throw new InvalidDataException("连接文件含有无法识别的 RD Gateway 模式。");
             if (entry.GatewayAuthentication is { } authentication && !Enum.IsDefined(authentication))
                 throw new InvalidDataException("连接文件含有无法识别的 RD Gateway 认证来源。");
+            if (entry.RdpDisplay is { IsValid: false })
+                throw new InvalidDataException("连接文件含有无法识别的 RDP 桌面尺寸。");
             if (!nodes.TryAdd(entry.Id, entry))
                 throw new InvalidDataException("连接文件含有重复 ID。");
         }

@@ -260,6 +260,20 @@
                                         <AwAUI.UI.Button class="command editor-smart-cards" @onclick="_ => Perform(() => draft.SmartCards = Next(draft.SmartCards))">@editor.SmartCards</AwAUI.UI.Button>
                                         <AwAUI.UI.Button class="command editor-redirect-keys" @onclick="_ => Perform(() => draft.Keys = Next(draft.Keys))">@editor.Keys</AwAUI.UI.Button>
                                     </div>
+                                    <div class="flex flex-wrap items-center gap-1">
+                                        <text class="field-label">远程桌面</text>
+                                        <AwAUI.UI.Button class="command editor-display-mode" @onclick="_ => Perform(() => CycleDisplayMode(draft))">@editor.DisplayMode</AwAUI.UI.Button>
+                                        @if (draft.Entry.Folder || (draft.DisplayMode ?? editor.Effective.RdpDisplay.Mode) is RdpDisplayMode.FitToWindow or RdpDisplayMode.Fullscreen)
+                                        {
+                                            <AwAUI.UI.Button class="command editor-auto-resize" @onclick="_ => Perform(() => draft.AutomaticResize = Next(draft.AutomaticResize))">@editor.AutomaticResize</AwAUI.UI.Button>
+                                        }
+                                        <AwAUI.UI.Button class="command editor-admin-session" @onclick="_ => Perform(() => draft.AdminSession = Next(draft.AdminSession))">@editor.AdminSession</AwAUI.UI.Button>
+                                    </div>
+                                    @if (draft.DisplayMode == RdpDisplayMode.Fixed)
+                                    {
+                                        <WorkspaceField Selector="editor-display-size" Label="分辨率" AccessibleName="RDP 固定分辨率" Value="@draft.DisplaySize"
+                                            Hint="例如 1280×800" Change="@(value => draft.DisplaySize = value)" />
+                                    }
                                 }
                                 @if (editor.Effective.Protocol == "SSH" || draft.Entry.Folder)
                                 {

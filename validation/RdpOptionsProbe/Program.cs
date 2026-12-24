@@ -72,6 +72,17 @@ internal static class Program
         Require(settings.GetBoolean("RedirectClipboard") && !settings.GetBoolean("RedirectDrives")
             && !settings.GetBoolean("RedirectPrinters") && !settings.GetBoolean("RedirectPorts")
             && !settings.GetBoolean("RedirectSmartCards"), "default device options reset the control");
+        Require(!settings.GetBoolean("ConnectToAdministerServer"), "admin session is opt-in");
+        RdpOptions.Apply(client, wrappers, target with
+        {
+            RdpAdminSession = true, RdpDisplay = new(RdpDisplayMode.Fixed, 1440, 900),
+        }, viewport: (800, 600));
+        Require(settings.GetBoolean("ConnectToAdministerServer"), "admin session is passed to ActiveX");
+        Require(client.GetInt32("DesktopWidth") == 1440 && client.GetInt32("DesktopHeight") == 900,
+            "fixed resolution overrides the viewport");
+        RdpOptions.Apply(client, wrappers, target, viewport: (800, 600));
+        Require(!settings.GetBoolean("ConnectToAdministerServer") && client.GetInt32("DesktopWidth") == 800
+            && client.GetInt32("DesktopHeight") == 600, "normal mode uses viewport dimensions and resets admin mode");
         using var secured = client.GetObject("SecuredSettings2", wrappers);
         Require(secured.GetInt32("KeyboardHookMode") == 2, "default keyboard mode remains full-screen only");
         RdpOptions.Apply(client, wrappers, target with { RedirectKeys = true });
@@ -94,7 +105,7 @@ internal static class Program
         RdpOptions.Apply(client, wrappers, gatewayTarget with { GatewayAuthentication = RdpGatewayAuthentication.SmartCard });
         Require(transport.GetInt32("GatewayCredSharing") == 0 && transport.GetInt32("GatewayCredsSource") == 1
             && transport.GetInt32("GatewayUserSelectedCredsSource") == 1, "smart card remains separate from the desktop password");
-        Console.WriteLine("PASS ActiveX gateway modes and authentication sources, explicit profile, five device options and keyboard redirection");
+        Console.WriteLine("PASS ActiveX gateway modes, credentials, device and key redirection, desktop dimensions and admin session");
     }
 
     private static void Require(bool condition, string description)

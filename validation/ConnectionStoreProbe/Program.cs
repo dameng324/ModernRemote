@@ -131,6 +131,44 @@ try
     Require(!ConnectionStore.Resolve(new(Guid.NewGuid(), null, false, "Legacy"), []).RedirectKeys, "missing keyboard option retains default");
     Console.WriteLine("PASS RDP gateway mode and device and keyboard options across XML, CSV and JSON");
 
+    var displayXml = Path.Combine(directory.FullName, "display.xml");
+    File.WriteAllText(displayXml, """
+        <Connections>
+          <Node Type="Container" Name="Desktop displays" ConnectToConsole="True" Resolution="Res1440x900" AutomaticResize="False">
+            <Node Type="Connection" Name="Inherited" InheritUseConsoleSession="True" ConnectToConsole="False"
+                  InheritResolution="True" Resolution="FitToWindow" InheritAutomaticResize="True" AutomaticResize="True"/>
+            <Node Type="Connection" Name="Override" ConnectToConsole="False" Resolution="SmartSize" AutomaticResize="True"/>
+            <Node Type="Connection" Name="Fullscreen" Resolution="Fullscreen"/>
+            <Node Type="Connection" Name="Unrecognized resolution" Resolution="Res12x0"/>
+          </Node>
+        </Connections>
+        """);
+    var displayDiagnostics = new ImportDiagnostics();
+    var displayEntries = ConnectionImport.Read(displayXml, [], displayDiagnostics);
+    var fixedTarget = ConnectionStore.Resolve(displayEntries[1], displayEntries);
+    Require(fixedTarget.RdpDisplay == new RdpDisplay(RdpDisplayMode.Fixed, 1440, 900) &&
+        fixedTarget.RdpAdminSession && !fixedTarget.RdpAutomaticResize, "XML aliases and display inheritance");
+    var scaledTarget = ConnectionStore.Resolve(displayEntries[2], displayEntries);
+    Require(scaledTarget.RdpDisplay.Mode == RdpDisplayMode.SmartSize && !scaledTarget.RdpDisplay.FitsWindow &&
+        !scaledTarget.RdpAdminSession && scaledTarget.RdpAutomaticResize, "XML explicit admin and display overrides");
+    Require(ConnectionStore.Resolve(displayEntries[3], displayEntries).RdpDisplay.Mode == RdpDisplayMode.Fullscreen, "XML fullscreen");
+    Require(displayDiagnostics.Messages.Single().Contains("桌面尺寸无法识别") &&
+        ConnectionStore.Resolve(displayEntries[4], displayEntries).RdpDisplay == fixedTarget.RdpDisplay, "invalid XML size reports inherited fallback");
+    var displayCsv = Path.Combine(directory.FullName, "display.csv");
+    File.WriteAllText(displayCsv, "Name;Id;Parent;NodeType;Hostname;Protocol;UseConsoleSession;InheritUseConsoleSession;Resolution;InheritResolution;AutomaticResize;InheritAutomaticResize\n"
+        + "Folder;1;;Container;;RDP;True;False;Res3840x2160;False;False;False\n"
+        + "Desktop;2;1;Connection;localhost;RDP;False;True;FitToWindow;True;True;True\n");
+    var importedDisplays = ConnectionCsv.Read(displayCsv, []).Select(row => row.Entry).ToList();
+    recoveryStore.Save(new(importedDisplays));
+    var savedDisplays = recoveryStore.Load(out _).Entries;
+    var csvDisplay = ConnectionStore.Resolve(savedDisplays[1], savedDisplays);
+    Require(csvDisplay.RdpDisplay == new RdpDisplay(RdpDisplayMode.Fixed, 3840, 2160) &&
+        csvDisplay.RdpAdminSession && !csvDisplay.RdpAutomaticResize, "CSV named settings survive round trip");
+    Require(ConnectionStore.Resolve(child, [child]).RdpDisplay.FitsWindow &&
+        ConnectionStore.Resolve(child, [child]).RdpAutomaticResize, "legacy JSON without display fields keeps dynamic sizing");
+    Reject(() => recoveryStore.Save(new([child with { Parent = null, RdpDisplay = new(RdpDisplayMode.Fixed, -1, 0) }])));
+    Console.WriteLine("PASS XML and CSV RDP resolution, automatic resizing, administration and JSON round trip");
+
     var gatewayAccountCsv = Path.Combine(directory.FullName, "gateway-account.csv");
     File.WriteAllText(gatewayAccountCsv,
         "Name;Id;Parent;NodeType;Hostname;Protocol;RDGatewayUseConnectionCredentials;RDGatewayUsername;RDGatewayDomain;RDGatewayPassword\n"
