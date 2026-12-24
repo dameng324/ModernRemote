@@ -74,7 +74,11 @@ public static class PackageTestWindows
     [DllImport("user32.dll", ExactSpelling = true)] private static extern bool PostMessageW(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
     [DllImport("user32.dll", ExactSpelling = true)] private static extern IntPtr SendMessageTimeoutW(IntPtr window, uint message, IntPtr wParam, IntPtr lParam, uint flags, uint timeout, out IntPtr result);
     [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr window, out Rect rect);
+    [DllImport("user32.dll")] private static extern bool ClientToScreen(IntPtr window, ref Point point);
     [DllImport("user32.dll")] private static extern bool ScreenToClient(IntPtr window, ref Point point);
+    [DllImport("user32.dll")] public static extern bool IsZoomed(IntPtr window);
+    [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr window);
+    [DllImport("user32.dll")] private static extern bool ShowWindowAsync(IntPtr window, int command);
     [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr window, IntPtr order, int x, int y, int width, int height, uint flags);
     [DllImport("user32.dll")] private static extern bool GetClientRect(IntPtr window, out Rect rect);
     [DllImport("user32.dll")] private static extern bool EnumDisplayMonitors(IntPtr dc, IntPtr clip, MonitorCallback action, IntPtr state);
@@ -184,6 +188,67 @@ public static class PackageTestWindows
     public static bool Resize(IntPtr window, int width, int height)
         => SetWindowPos(window, IntPtr.Zero, 0, 0, width, height, 0x16);
 
+    private static IntPtr CaptionPosition(IntPtr window, int x)
+    {
+        var previous = SetThreadDpiAwarenessContext(new IntPtr(-4)); // Per-monitor aware v2.
+        if (previous == IntPtr.Zero)
+            throw new InvalidOperationException("Could not read physical caption coordinates.");
+        try
+        {
+            if (!GetClientRect(window, out var client))
+                throw new InvalidOperationException("Could not read the caption client bounds.");
+            var scale = GetDpiForWindow(window) / 96.0;
+            var point = new Point { X = (x < 0 ? client.Right : 0) + (int)(x * scale), Y = (int)(17 * scale) };
+            if (!ClientToScreen(window, ref point))
+                throw new InvalidOperationException("Could not map the caption to the screen.");
+            return PackPoint(point.X, point.Y);
+        }
+        finally { SetThreadDpiAwarenessContext(previous); }
+    }
+
+    private static IntPtr PackPoint(int x, int y) => (IntPtr)(((y & 0xffff) << 16) | (x & 0xffff));
+
+    private static int ReadHitTest(IntPtr window, IntPtr position)
+    {
+        const uint hitTest = 0x0084, abortIfHung = 0x0002;
+        if (SendMessageTimeoutW(window, hitTest, IntPtr.Zero, position, abortIfHung, 2000, out var hit) == IntPtr.Zero)
+            throw new InvalidOperationException("The test window did not answer hit testing.");
+        return hit.ToInt32();
+    }
+
+    public static int CaptionHit(IntPtr window, int x) => ReadHitTest(window, CaptionPosition(window, x));
+
+    public static int[] ResizeFrameHits(IntPtr window)
+    {
+        var previous = SetThreadDpiAwarenessContext(new IntPtr(-4));
+        if (previous == IntPtr.Zero)
+            throw new InvalidOperationException("Could not read physical resize frame coordinates.");
+        try
+        {
+            if (!GetWindowRect(window, out var frame))
+                throw new InvalidOperationException("Could not read the resize frame bounds.");
+            var middleX = frame.Left + (frame.Right - frame.Left) / 2;
+            var middleY = frame.Top + (frame.Bottom - frame.Top) / 2;
+            return new[] {
+                ReadHitTest(window, PackPoint(frame.Left + 1, middleY)),
+                ReadHitTest(window, PackPoint(frame.Right - 2, middleY)),
+                ReadHitTest(window, PackPoint(middleX, frame.Top + 1)),
+                ReadHitTest(window, PackPoint(middleX, frame.Bottom - 2))
+            };
+        }
+        finally { SetThreadDpiAwarenessContext(previous); }
+    }
+
+    public static bool DoubleClickCaption(IntPtr window)
+    {
+        const uint doubleClick = 0x00A3;
+        const int caption = 2;
+        var position = CaptionPosition(window, 160);
+        return ReadHitTest(window, position) == caption && PostMessageW(window, doubleClick, (IntPtr)caption, position);
+    }
+
+    public static bool RestoreWindow(IntPtr window) => ShowWindowAsync(window, 9);
+
     public static IntPtr WindowMonitor(IntPtr window) => MonitorFromWindow(window, 2);
 
     public static bool MoveToOtherDisplay(IntPtr window, int width, int height)
@@ -252,6 +317,33 @@ function Invoke-Button([string]$name, [int]$index = 0) {
     $buttons = @(Find-Buttons $name)
     if ($buttons.Count -le $index) { throw "Missing button $name ($index)." }
     $buttons[$index].GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+}
+
+function Test-WindowCaption {
+    if ([PackageTestWindows]::CaptionHit($window, 160) -ne 2 -or
+        [PackageTestWindows]::CaptionHit($window, -115) -ne 8 -or
+        [PackageTestWindows]::CaptionHit($window, -69) -ne 9 -or
+        [PackageTestWindows]::CaptionHit($window, -23) -ne 20) {
+        throw 'The caption or one of its window buttons returned an unexpected native hit code.'
+    }
+    $edges = [PackageTestWindows]::ResizeFrameHits($window) -join ','
+    if ($edges -ne '10,11,12,15') { throw "Unexpected left, right, top and bottom resize hits: $edges." }
+
+    if (-not [PackageTestWindows]::DoubleClickCaption($window)) { throw 'Could not send the native caption double-click.' }
+    Wait-For { [PackageTestWindows]::IsZoomed($window) -and (Find-Buttons '还原') } 'the maximized window and restore button'
+    if ([PackageTestWindows]::CaptionHit($window, -69) -ne 9) { throw 'The restore region no longer matches the maximize hit code.' }
+    if (-not [PackageTestWindows]::DoubleClickCaption($window)) { throw 'Could not send the native caption restore double-click.' }
+    Wait-For { -not [PackageTestWindows]::IsZoomed($window) -and (Find-Buttons '最大化') } 'the restored window and maximize button'
+
+    Invoke-Button '最大化'
+    Wait-For { [PackageTestWindows]::IsZoomed($window) -and (Find-Buttons '还原') } 'maximization via the title bar button'
+    Invoke-Button '还原'
+    Wait-For { -not [PackageTestWindows]::IsZoomed($window) -and (Find-Buttons '最大化') } 'restoration via the title bar button'
+    Invoke-Button '最小化'
+    Wait-For { [PackageTestWindows]::IsIconic($window) } 'minimization via the title bar button'
+    if (-not [PackageTestWindows]::RestoreWindow($window)) { throw 'Could not restore the minimized package window.' }
+    Wait-For { -not [PackageTestWindows]::IsIconic($window) -and (Has-Label '新建连接') } 'the workspace after minimizing'
+    Write-Output "PASS native caption and resize hits, double-click maximize and restore, and caption buttons at $([PackageTestWindows]::GetDpiForWindow($window)) DPI"
 }
 
 function Find-TreeConnection([string]$name) {
@@ -687,6 +779,7 @@ try {
     Wait-For { Has-Label '新建连接' } 'the workspace'
     $clock.Stop()
     Write-MemorySample 'empty'
+    Test-WindowCaption
 
     if (-not $RejectUntrustedRdp) {
         Use-Docker exec $fixture openssl x509 -in /etc/xrdp/fixture-cert.pem -noout -fingerprint -sha256 | Out-Host

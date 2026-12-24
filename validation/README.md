@@ -7,6 +7,7 @@
 - `.awaui` 工作区接入 AwAUI 构建期 Tailwind 后，Headless MCP 检查了标题栏三键的悬停、无障碍树、连接搜索、临时连接、SSH 标签、属性保存和取消、CSV 导入、左下角主题切换、目录移动及继承。截图覆盖 `1180 × 760` 的深色工作区、`820 × 590` 的浅色工作区与编辑器。
 - 在 NativeAOT 产物中通过 Windows 窗口命中测试确认标题栏拖动区与最大化按钮区，实测最小化、最大化、还原和关闭。实现使用 AwAUI 的 `ExtendClientArea` 和 `data-window-region`。 [AwAUI 官方标题栏示例](https://github.com/AwAUI/AwAUI/blob/v0.3.16/samples/TitleBarDemo/README.md)
 - 自绘标题栏改用 Tailwind 尺寸类后，复跑了同一组 Windows 命中测试和按钮操作。在 `1180 × 760` 深色与 `820 × 590` 浅色工作区复验了按钮悬停。截图为 `artifacts/workspace-caption-hover.png` 与 `artifacts/workspace-light-compact.png`。
+- Windows x64 验收脚本在连接前检查自绘标题栏。在 `144 DPI` 的 Windows 11 桌面，普通 .NET 11 和 NativeAOT 两个发布产物的拖动区、三个窗口按钮和四条缩放边均返回相应的原生命中码。向标题栏发送 `WM_NCLBUTTONDBLCLK` 后，窗口最大化，再发一次后还原。UI Automation 另行核对最大化、还原、最小化和关闭按钮。锁屏环境下使用窗口消息，实际用鼠标拖动和缩放留待解锁复验。 [Windows 命中测试](https://learn.microsoft.com/en-us/windows/win32/inputdev/wm-nchittest) · [Windows 非客户区双击](https://learn.microsoft.com/en-us/windows/win32/inputdev/wm-nclbuttondblclk)
 - 会话栏、状态栏和弹窗改用 Tailwind 布局工具类，按钮、输入框和表单行改用 `@apply` 后，复跑了整套 Headless 回归。截图核对了宽窗口深色工作区和紧凑窗口浅色会话页、滚动属性页。Windows 11 x64 的 NativeAOT 产物通过窗口命中测试与 UI Automation 检查了标题栏拖动命中、最大化／还原、最小化和关闭。
 - 在 `700 × 520` 浅色工作区打开三个会话后，Headless MCP 验证了用鼠标滚轮横移标签，以及滚动后仍可点击会话栏右侧的「临时连接」。截图为 `artifacts/workspace-rdp-keyboard-compact.png`。
 - 在 `700 × 520` 和 `820 × 590` 核对打开、切换或关闭当前会话时，新选中的标签完整进入会话栏可见范围。缩窄窗口时当前标签也保持可见，手动滚动仍可浏览其他标签。验证了长名称和可点击的关闭按钮。截图为 `artifacts/workspace-active-tab-compact.png`。 [AwAUI 滚动 API](https://github.com/AwAUI/AwAUI/blob/v0.3.16/src/AwAUI.UI/Scrolling/ScrollController.cs)
@@ -37,11 +38,13 @@ pwsh -NoProfile -File validation/Test-WindowsPackage.ps1 -Package artifacts/Mode
 
 回环 xrdp 每轮生成独立 TLS 证书，脚本打印其指纹。Windows 显示证书提示时，核对本轮证书后可确认这次连接。追加 `-ConfirmLoopbackCertificate` 可由脚本从 Windows 证书详情中读取指纹，与本次容器证书比对，匹配后只确认当次连接。该模式面向脚本自行启动并绑定在 `127.0.0.1` 的 xrdp。追加 `-RejectUntrustedRdp` 则可独立验证严格拒绝、默认警告及取消，随后用两条 SSH 会话检查窄窗口标签、关闭和终端恢复，再复验退出清理。
 
-脚本将验收包解压到独立目录，启动仅绑定到 `127.0.0.1` 的 xrdp 和 OpenSSH。它通过主窗口的鼠标消息双击 SSH 连接行，核对单个 PuTTYNG 进程和服务端交互式登录。脚本还检查已保存的 PuTTY 终端设置、进程加载的 RDP ActiveX、PuTTYNG 路径和包内 Visual C++ 运行库。运行中检查 WebView、Chromium 和共享 .NET 运行时模块。通过 UI Automation 验证全屏、弹窗遮挡、三轮标签切换、RDP 连接失败、断开重连与原生进程退出。
+脚本将验收包解压到独立目录，启动仅绑定到 `127.0.0.1` 的 xrdp 和 OpenSSH。它核对自绘标题栏、窗口按钮和缩放边的原生行为，并通过主窗口的鼠标消息双击 SSH 连接行，核对单个 PuTTYNG 进程和服务端交互式登录。脚本还检查已保存的 PuTTY 终端设置、进程加载的 RDP ActiveX、PuTTYNG 路径和包内 Visual C++ 运行库。运行中检查 WebView、Chromium 和共享 .NET 运行时模块。通过 UI Automation 验证全屏、弹窗遮挡、三轮标签切换、RDP 连接失败、断开重连与原生进程退出。
 
 每轮创建独立配置、临时 Windows 凭据和 PuTTY 会话，结束后清理合成凭据、会话和容器。解压文件及失败时的诊断日志保存在 `artifacts/package-test-*`。这项自动检查使用 xrdp，Windows RDP 服务端、RD Gateway、Windows Hello PIN、前台输入和跨显示器 DPI 继续按首版规格单独验收。
 
 在 Windows 11 x64 上，用源码 `cb60697` 的 NativeAOT 包同时执行 `-ConfirmLoopbackCertificate -VerifyRdpIdle -VerifyLegacyTerminals`。脚本逐次核对了首次连接、重连和空闲测试各自显示的证书指纹。服务端记录三次 xrdp 登录以及一次持续的 OpenSSH 登录。验证了全屏、反复切换、关闭端口错误、服务端断开与重连、空闲断开、遗留终端和进程清理。验收包为 `9,392,231` 字节，本轮工作区约 `332 ms` 就绪，RDP 与 SSH 并行时主进程工作集约 `125 MiB`。
+
+源码 `b4102a2` 的 NativeAOT 包在同一轮启用了 `-ConfirmLoopbackCertificate -VerifyRdpDisplay -VerifyRdpKeyboard -VerifyRdpDrives -VerifyRdpIdle -VerifyLegacyTerminals`。窗口、原生输入、盘符读写、同 DPI 双屏切换、断线重连、后台空闲断开和三种遗留终端均通过。初次登录、重连和空闲验证各建立一次 RDP 连接，原 OpenSSH 会话保持在线至退出。验收包为 `9,416,280` 字节，本轮工作区约 `340 ms` 就绪，完成双协议及遗留终端操作后的主进程工作集约 `130 MiB`。
 
 使用源码版本 `98e05c5` 的 8.86 MiB 验收包完成整套检查。单次采样中，工作区用时 395 ms，空工作区和双会话应用工作集分别为 70.0 MiB 和 107.1 MiB。另用替换过 PuTTYNG 的副本复验，脚本在启动应用前报告摘要不匹配。
 
@@ -57,6 +60,8 @@ pwsh -NoProfile -File validation/Test-WindowsPackage.ps1 -Package artifacts/Mode
 NativeAOT 可执行文件的 `dumpbin /dependents` 匹配 Windows 系统 DLL，发布目录包含可执行文件及调试符号。普通 .NET 发布目录也未包含 WebView、Chromium 或 CEF 文件。双协议复验使用 Windows RDP ActiveX 和外置 PuTTYNG。
 
 加入密码验证界面后，NativeAOT 可执行文件约 18.42 MiB。回环双协议复跑时，应用工作集为 106.4 MiB，外置 PuTTYNG 为 18.2 MiB。
+
+源码 `f04da52` 的普通 .NET 11 发布包含 27 个非 PDB 文件，共 `33.04 MiB`，未包含 WebView、Chromium 或 CEF 文件。用该产物复验了窗口启动和自绘标题栏操作。
 
 ## 连接文件回归
 
@@ -189,7 +194,7 @@ pwsh -NoProfile -File validation/Test-RdpGatewayShutdown.ps1 -Executable artifac
 | Headless MCP | `awaui-debug` `0.3.16` 在 Debug 中返回组件树和无障碍树。按 `.ssh-tab` 点击后页面显示 SSH 占位会话，调整到 `760 × 520` 并成功抓取 PNG。主题命令执行成功，原型的占位页面使用固定颜色。 |
 | 构建和体积 | Debug 编译通过，零警告。依赖已安装 .NET Desktop Runtime 的 Release 原型文件约 `6.38 MiB`，没有 WebView 或 Chromium 文件。该数字包含仍随框架包发布的 Headless 和 Diagnostics 程序集，未计入系统运行时和外置 PuTTYNG。 |
 
-待验证项目包括 Windows RDP 服务端、RD Gateway、键盘与输入法、剪贴板、多屏 DPI、全屏、弹窗叠层和长时间会话。Headless 验证覆盖原型界面，真实会话能力以 Windows 桌面测试为准。
+这是早期 WinForms 宿主原型的记录。正式应用的会话宿主、键盘、全屏和弹窗验证见上文，各节标明了端点及仍需在 Windows 桌面复验的项目。
 
 ## Windows 凭据 API 验证
 
@@ -208,7 +213,7 @@ pwsh -NoProfile -File validation/Test-WindowsHello.ps1 -Executable artifacts/hel
 
 ## NativeAOT 与自包含发布验证
 
-在 Windows 11 x64 使用 .NET SDK `11.0.101`，目标为 `net10.0-windows`。
+以下为 .NET SDK `11.0.101` 在 Windows 11 x64 上构建 `net10.0-windows` 原型的记录。使用 .NET 11 的正式应用结果见[正式应用验证](#正式应用验证)和[Windows x64 验证包](#windows-x64-验证包)。
 
 | 构建 | 实测结果 |
 | --- | --- |
@@ -236,8 +241,6 @@ dotnet publish validation/NativeHostProbe/NativeHostProbe.csproj -c Release -r w
 dotnet publish validation/NativeAotRdpProbe/RdpAotProbe.csproj -c Release -o artifacts/aot-rdp
 .\artifacts\aot-rdp\RdpAotProbe.exe
 ```
-
-继续验收 Windows RDP 服务端、`IMsTscAxEvents` 事件、失败重连、焦点、剪贴板、全屏和 RD Gateway。当前 NativeAOT 的 RDP 和 SSH 分别在独立的验证原型中实测。
 
 [ATL 原生 ActiveX 宿主](https://learn.microsoft.com/en-us/cpp/atl/reference/composite-control-global-functions?view=msvc-170#atlaxcreatecontrolex) · [RDP ActiveX 的 `IMsTscAx` 接口](https://learn.microsoft.com/en-us/windows/win32/termserv/imstscax-interface)
 
