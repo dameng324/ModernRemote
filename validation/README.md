@@ -35,11 +35,13 @@
 pwsh -NoProfile -File validation/Test-WindowsPackage.ps1 -Package artifacts/ModernRemote-win-x64-validation.zip
 ```
 
-完整双协议测试需要可交互的桌面。回环 xrdp 每轮生成独立 TLS 证书，脚本打印其指纹。Windows 显示证书提示时，核对本轮证书后可确认这次连接。追加 `-RejectUntrustedRdp` 可验证严格拒绝、默认警告及取消，随后用两条 SSH 会话检查窄窗口标签、关闭和终端恢复，再复验退出清理。
+回环 xrdp 每轮生成独立 TLS 证书，脚本打印其指纹。Windows 显示证书提示时，核对本轮证书后可确认这次连接。追加 `-ConfirmLoopbackCertificate` 可由脚本从 Windows 证书详情中读取指纹，与本次容器证书比对，匹配后只确认当次连接。该模式面向脚本自行启动并绑定在 `127.0.0.1` 的 xrdp。追加 `-RejectUntrustedRdp` 则可独立验证严格拒绝、默认警告及取消，随后用两条 SSH 会话检查窄窗口标签、关闭和终端恢复，再复验退出清理。
 
 脚本将验收包解压到独立目录，启动仅绑定到 `127.0.0.1` 的 xrdp 和 OpenSSH。它通过主窗口的鼠标消息双击 SSH 连接行，核对单个 PuTTYNG 进程和服务端交互式登录。脚本还检查已保存的 PuTTY 终端设置、进程加载的 RDP ActiveX、PuTTYNG 路径和包内 Visual C++ 运行库。运行中检查 WebView、Chromium 和共享 .NET 运行时模块。通过 UI Automation 验证全屏、弹窗遮挡、三轮标签切换、RDP 连接失败、断开重连与原生进程退出。
 
 每轮创建独立配置、临时 Windows 凭据和 PuTTY 会话，结束后清理合成凭据、会话和容器。解压文件及失败时的诊断日志保存在 `artifacts/package-test-*`。这项自动检查使用 xrdp，Windows RDP 服务端、RD Gateway、Windows Hello PIN、前台输入和跨显示器 DPI 继续按首版规格单独验收。
+
+在 Windows 11 x64 上，用源码 `cb60697` 的 NativeAOT 包同时执行 `-ConfirmLoopbackCertificate -VerifyRdpIdle -VerifyLegacyTerminals`。脚本逐次核对了首次连接、重连和空闲测试各自显示的证书指纹。服务端记录三次 xrdp 登录以及一次持续的 OpenSSH 登录。验证了全屏、反复切换、关闭端口错误、服务端断开与重连、空闲断开、遗留终端和进程清理。验收包为 `9,392,231` 字节，本轮工作区约 `332 ms` 就绪，RDP 与 SSH 并行时主进程工作集约 `125 MiB`。
 
 使用源码版本 `98e05c5` 的 8.86 MiB 验收包完成整套检查。单次采样中，工作区用时 395 ms，空工作区和双会话应用工作集分别为 70.0 MiB 和 107.1 MiB。另用替换过 PuTTYNG 的副本复验，脚本在启动应用前报告摘要不匹配。
 
@@ -114,6 +116,7 @@ NativeAOT 可执行文件的 `dumpbin /dependents` 匹配 Windows 系统 DLL，�
 - Windows 11 x64 的普通 .NET 和 NativeAOT 选项探针均从 ActiveX 回读了 `0`、`1` 和 `240` 分钟，并通过 COM 事件分派验证空闲通知与登录事件分别送达。 [ActiveX 事件定义](https://learn.microsoft.com/en-us/windows/win32/termserv/imstscaxevents-interface)
 - Headless MCP 在 `1180 × 940` 核对目录继承及有效值，在 `820 × 590` 核对输入校验和显式关闭后导出。截图为 `artifacts/workspace-rdp-idle-wide.png` 和 `artifacts/workspace-rdp-idle-compact.png`。
 - 在可交互的 Windows 桌面运行 `Test-WindowsPackage.ps1 -VerifyRdpIdle`。核对提示中的一次性回环证书并完成连接。脚本打开空闲时间为一分钟的 RDP，在前台保留一条 SSH，等待底部通知，检查 xrdp 连接退出并读取标签中的空闲原因。真实空闲超时以该联调和 Windows RDP 服务端的复验结果为准。
+- 追加 `-ConfirmLoopbackCertificate` 的 NativeAOT 回环试验中，后台 RDP 的一分钟计时到期后出现底部提醒，xrdp 的连接进程退出。切回该标签时显示空闲断开及原因，原 OpenSSH 终端仍在线。
 
 ## 会话缩放与全屏
 
@@ -137,7 +140,8 @@ pwsh -NoProfile -File validation/Test-RdpRoutingToken.ps1 -Executable artifacts/
 
 - Windows 11 上的 ActiveX 控件初始值为 `AuthenticationLevel=0` 且 CredSSP 关闭。普通 .NET 和 NativeAOT 选项探针读取了应用实际生效的两个策略，默认警告为 `2`，要求验证成功为 `1`，两者都启用 CredSSP。存储回归覆盖 XML、CSV、继承、旧版跳过验证提示以及 JSON 保存回读。Headless MCP 复验了宽窄窗口中的配置及导出回读。 [ActiveX 服务器身份验证](https://learn.microsoft.com/en-us/windows/win32/termserv/imsrdpclientadvancedsettings4-authenticationlevel)
 - 在 Windows 11 x64 上，NativeAOT 连接使用临时自签名证书的回环 xrdp。严格模式显示不可继续的证书拒绝对话框，关闭提示后显示断开代码 `263`。默认模式显示证书警告，取消后结束连接。两轮 xrdp 均未登录。服务端日志显示客户端提供 `HYBRID` 和 `HYBRID_EX`，所测端点选择 TLS。验证过程中保持系统信任存储原样，并完成 OpenSSH 实际登录和退出清理。
-- 使用 `Test-WindowsPackage.ps1 -RejectUntrustedRdp` 可复跑上述检查。批准已知测试证书后的完整双协议用例及 Windows 服务端的 NLA 登录仍需在解锁的测试桌面验收。
+- 使用 `Test-WindowsPackage.ps1 -RejectUntrustedRdp` 可复跑上述检查。用 `-ConfirmLoopbackCertificate` 复跑本机 xrdp 与 OpenSSH 的正向用例。Windows 服务端的 NLA 登录仍需在解锁的测试桌面验收。
+- 用故意不匹配的预期指纹运行同一确认流程时，脚本在指纹对比处停止，xrdp 记录零次登录。正向试验逐次确认了三个回环连接，并在点击确认前检查「不再询问」处于未勾选状态。
 - 在普通 .NET 和 NativeAOT 的 `RdpOptionsProbe` 中，经由源生成 COM 包装器的 `IDispatch::Invoke` 分别发送 DISPID `2` 和 `3`。只有无入参的 DISPID `3` 到达登录完成处理。Headless 验证模拟 RDP 登录后显示「已连接 · 已登录」，切回 SSH 后不显示 RDP 登录状态。在 `700 × 520` 的会话工具栏中，登录状态显示在可截断的主机地址之前。截图为 `artifacts/workspace-rdp-keyboard-compact.png`。真实 Windows 服务端发出的登录事件仍待复验。 [Microsoft ActiveX 事件分派 ID](https://learn.microsoft.com/en-us/windows/win32/termserv/imstscaxevents-interface)
 
 ### Windows RDP 与网关的登录验收

@@ -4,6 +4,7 @@
 param(
     [string]$Package = (Join-Path $PSScriptRoot '../artifacts/ModernRemote-win-x64-validation.zip'),
     [switch]$RejectUntrustedRdp,
+    [switch]$ConfirmLoopbackCertificate,
     [switch]$VerifyRdpIdle,
     [switch]$VerifyLegacyTerminals
 )
@@ -11,6 +12,7 @@ param(
 $ErrorActionPreference = 'Stop'
 if (-not $IsWindows) { throw 'Run the package test in a Windows desktop session with a local Linux Docker engine.' }
 if ($RejectUntrustedRdp -and $VerifyRdpIdle) { throw 'The idle timeout test requires a successful RDP login.' }
+if ($RejectUntrustedRdp -and $ConfirmLoopbackCertificate) { throw 'Choose either certificate rejection or verified one-time confirmation.' }
 $archive = (Resolve-Path -LiteralPath $Package).Path
 $runId = [Guid]::NewGuid().ToString('N')
 $artifacts = Join-Path $PSScriptRoot '../artifacts'
@@ -116,6 +118,20 @@ public static class PackageTestWindows
             actual == pid && PostMessageW(window, close, IntPtr.Zero, IntPtr.Zero);
     }
 
+    public static bool ClickCertificateButton(IntPtr window, uint pid)
+        => IsOwnedVisibleWindow(window, pid) && PostMessageW(window, 0x00F5, IntPtr.Zero, IntPtr.Zero);
+
+    public static bool PressCertificateKey(IntPtr window, uint pid, uint key)
+        => IsOwnedVisibleWindow(window, pid) && PostMessageW(window, 0x0100, (IntPtr)key, (IntPtr)1)
+            && PostMessageW(window, 0x0101, (IntPtr)key, (IntPtr)unchecked((int)0xC0000001));
+
+    public static bool IsCertificateCheckboxUnchecked(IntPtr window, uint pid)
+        => IsOwnedVisibleWindow(window, pid) &&
+            SendMessageTimeoutW(window, 0x00F0, IntPtr.Zero, IntPtr.Zero, 2, 2000, out var check) != IntPtr.Zero && check == IntPtr.Zero;
+
+    private static bool IsOwnedVisibleWindow(IntPtr window, uint pid)
+        => window != IntPtr.Zero && IsWindowVisible(window) && GetWindowThreadProcessId(window, out var owner) != 0 && owner == pid;
+
     public static int[] WindowSize(IntPtr window)
     {
         if (!GetWindowRect(window, out var rect))
@@ -183,6 +199,83 @@ function Find-CertificateDialog([string]$message) {
                 ForEach-Object { $_.Current.Name }
             $labels -match $message
         } | Select-Object -First 1
+}
+
+function Find-CertificateControl($parent, [string]$class, [string]$id) {
+    $parent.FindAll('Descendants', [Windows.Automation.Condition]::TrueCondition) |
+        Where-Object { $_.Current.ClassName -eq $class -and (!$id -or $_.Current.AutomationId -eq $id) } |
+        Select-Object -First 1
+}
+
+function Find-CertificateViewer {
+    [Windows.Automation.AutomationElement]::FromHandle($window).FindAll('Descendants', [Windows.Automation.Condition]::TrueCondition) |
+        Where-Object { $_.Current.ClassName -eq '#32770' -and $_.Current.Name -in @('Certificate', '证书') } |
+        Select-Object -First 1
+}
+
+function ConvertTo-Thumbprint([string]$text) {
+    $hex = $text -replace '[\s:\p{Cf}]', ''
+    if ($hex -match '\A[0-9a-fA-F]{40}\z') { $hex.ToUpperInvariant() }
+}
+
+function Read-CertificateThumbprint($viewer) {
+    foreach ($element in $viewer.FindAll('Descendants', [Windows.Automation.Condition]::TrueCondition)) {
+        if ($element.Current.ClassName -notmatch '^RichEdit') { continue }
+        $value = $null
+        if ($element.TryGetCurrentPattern([Windows.Automation.ValuePattern]::Pattern, [ref]$value)) {
+            $thumbprint = ConvertTo-Thumbprint $value.Current.Value
+            if ($thumbprint) { return $thumbprint }
+        }
+    }
+}
+
+function Confirm-FixtureCertificate($dialog, [string]$expectedThumbprint) {
+    $names = $dialog.FindAll('Descendants', [Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name }
+    if ('127.0.0.1' -notin $names -or $expectedThumbprint -cnotmatch '\A[0-9A-F]{40}\z') {
+        throw 'The warning does not identify the current loopback test fixture.'
+    }
+    $view = Find-CertificateControl $dialog 'Button' '13443'
+    if (-not $view -or -not [PackageTestWindows]::ClickCertificateButton($view.Current.NativeWindowHandle, $app.Id)) {
+        throw 'Could not open the loopback certificate details.'
+    }
+    Wait-For { Find-CertificateViewer } 'the loopback certificate viewer' 10
+    $viewer = Find-CertificateViewer
+    $tabs = Find-CertificateControl $viewer 'SysTabControl32' '12320'
+    if (-not $tabs -or -not [PackageTestWindows]::PressCertificateKey($tabs.Current.NativeWindowHandle, $app.Id, 0x27)) {
+        throw 'Could not select the certificate details tab.'
+    }
+    Wait-For { Find-CertificateControl $viewer 'SysListView32' '101' } 'the certificate property list' 10
+    $properties = Find-CertificateControl $viewer 'SysListView32' '101'
+    if (-not [PackageTestWindows]::PressCertificateKey($properties.Current.NativeWindowHandle, $app.Id, 0x23)) {
+        throw 'Could not select the certificate thumbprint.'
+    }
+    Wait-For { Read-CertificateThumbprint $viewer } 'the certificate thumbprint' 10
+    if ((Read-CertificateThumbprint $viewer) -cne $expectedThumbprint) { throw 'The loopback certificate thumbprint did not match.' }
+
+    $close = Find-CertificateControl $viewer 'Button' '1'
+    if (-not $close -or -not [PackageTestWindows]::ClickCertificateButton($close.Current.NativeWindowHandle, $app.Id)) {
+        throw 'Could not close the verified certificate viewer.'
+    }
+    Wait-For { -not (Find-CertificateViewer) } 'the verified certificate viewer to close' 10
+    $remember = Find-CertificateControl $dialog 'Button' '14002'
+    $yes = Find-CertificateControl $dialog 'Button' '14004'
+    if (-not $remember -or -not $yes -or
+        -not [PackageTestWindows]::IsCertificateCheckboxUnchecked($remember.Current.NativeWindowHandle, $app.Id) -or
+        -not [PackageTestWindows]::ClickCertificateButton($yes.Current.NativeWindowHandle, $app.Id)) {
+        throw 'Could not confirm just this connection to the verified loopback fixture.'
+    }
+    Write-Output "PASS verified loopback RDP certificate for one connection ($expectedThumbprint)"
+}
+
+function Wait-ForFixtureRdpLogin([string]$description, [int]$loginCount) {
+    if ($ConfirmLoopbackCertificate) {
+        $warning = 'Do you want to connect|是否仍要连接|仍然连接'
+        Wait-For { (Find-CertificateDialog $warning) -or (Has-Label "127.0.0.1:$rdpPort · 已连接") } 'the fixture certificate prompt or active connection' 90
+        $dialog = Find-CertificateDialog $warning
+        if ($dialog) { Confirm-FixtureCertificate $dialog $fixtureThumbprint }
+        elseif ($loginCount -eq 1) { throw 'A new loopback fixture must present its certificate for verification.' }
+    }
+    Wait-For { (Has-Label "127.0.0.1:$rdpPort · 已连接") -and (Get-RdpCount) -eq $loginCount } $description 90
 }
 
 function Get-RdpCount { [int](Use-Docker exec $fixture sh -c 'grep -c "xrdp_wm_log_msg: login successful" /var/log/xrdp.log || :') }
@@ -372,9 +465,14 @@ try {
     Write-MemorySample 'empty'
 
     if (-not $RejectUntrustedRdp) {
-        Write-Host '如 Windows 显示证书提示，请核对本轮回环测试端点的证书指纹。只需确认这一次测试连接。'
         Use-Docker exec $fixture openssl x509 -in /etc/xrdp/fixture-cert.pem -noout -fingerprint -sha256 | Out-Host
-        Use-Docker exec $fixture openssl x509 -in /etc/xrdp/fixture-cert.pem -noout -fingerprint -sha1 | Out-Host
+        $fingerprintLine = Use-Docker exec $fixture openssl x509 -in /etc/xrdp/fixture-cert.pem -noout -fingerprint -sha1
+        $fingerprintLine | Out-Host
+        $fixtureThumbprint = ConvertTo-Thumbprint ($fingerprintLine -replace '^.*=', '')
+        if (-not $fixtureThumbprint) { throw 'Could not read the new xrdp certificate thumbprint.' }
+        if (-not $ConfirmLoopbackCertificate) {
+            Write-Host '如 Windows 显示证书提示，请核对本轮回环测试端点的证书指纹。只需确认这一次测试连接。'
+        }
     }
     Invoke-Button '打开' 0
     if ($RejectUntrustedRdp) {
@@ -418,7 +516,7 @@ try {
         Write-Output 'PASS default RDP prompts for an untrusted certificate and does not log in when canceled'
         Invoke-Button '关闭会话'
     } else {
-        Wait-For { (Has-Label "127.0.0.1:$rdpPort · 已连接") -and (Get-RdpCount) -eq 1 } 'the xrdp session' 90
+        Wait-ForFixtureRdpLogin 'the xrdp session' 1
         Write-MemorySample 'rdp'
     }
     Open-TreeConnection 'Fixture SSH'
@@ -560,14 +658,14 @@ try {
     Use-Docker exec $fixture pkill -TERM -x -P 1 xrdp
     Wait-For { Has-Label "127.0.0.1:$rdpPort · 已关闭" } 'the server-initiated RDP disconnect'
     Invoke-Button '重连'
-    Wait-For { (Has-Label "127.0.0.1:$rdpPort · 已连接") -and (Get-RdpCount) -eq 2 } 'the RDP reconnect' 90
+    Wait-ForFixtureRdpLogin 'the RDP reconnect' 2
     if ($ssh.HasExited -or (Get-SshCount) -ne 1) { throw 'RDP reconnection disrupted SSH.' }
     Invoke-Button '关闭会话' 0
     Wait-For { -not (Has-Label 'RDP · Fixture RDP') } 'RDP tab cleanup'
     Wait-For { Use-Docker exec $fixture sh -c 'pgrep -x -P 1 xrdp > /dev/null || echo closed' } 'the RDP server connection to close'
     if ($VerifyRdpIdle) {
         Open-TreeConnection 'Idle fixture RDP'
-        Wait-For { (Has-Label "127.0.0.1:$rdpPort · 已连接") -and (Get-RdpCount) -eq 3 } 'the idle RDP fixture login' 90
+        Wait-ForFixtureRdpLogin 'the idle RDP fixture login' 3
         Invoke-Button 'SSH · Fixture SSH'
         Wait-For { Has-Label '空闲断开 · Idle fixture RDP' } 'the background RDP idle notice' 150
         Wait-For { Use-Docker exec $fixture sh -c 'pgrep -x -P 1 xrdp > /dev/null || echo closed' } 'the idle RDP connection to close'
