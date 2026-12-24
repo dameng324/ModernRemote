@@ -10,7 +10,7 @@
             }
         </div>
     }
-    <input class="@InputClass" value="@Value" placeholder="@Hint" aria-label="@Hint" type="@(Password ? "password" : "text")"
+    <input class="@InputClass" value="@Value" placeholder="@Hint" aria-label="@(AccessibleName ?? Hint)" type="@(Password ? "password" : "text")"
            @oninput="e => Change?.Invoke(e.Value)" @onsubmit="_ => Submit?.Invoke()" />
 </div>
 
@@ -19,6 +19,7 @@
     public string Label { get; set; } = "";
     public string? Value { get; set; }
     public string Hint { get; set; } = "";
+    public string? AccessibleName { get; set; }
     public bool Password { get; set; }
     public string OverrideLabel { get; set; } = "";
     public Action? ChangeOverride { get; set; }

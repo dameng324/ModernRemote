@@ -215,6 +215,13 @@ internal sealed unsafe class Automation(IDispatchAbi dispatch) : IDisposable
         finally { Native.Check(Native.VariantClear(ref argument)); }
     }
 
+    internal void PutPassword(string member, string value)
+    {
+        var pointer = Marshal.StringToBSTR(value);
+        try { Put(member, new Variant { Type = VtBstr, Pointer = pointer }); }
+        finally { Marshal.ZeroFreeBSTR(pointer); }
+    }
+
     internal void PutInt32(string member, int value)
         => Put(member, new Variant { Type = VtInt32, Int32 = value });
 

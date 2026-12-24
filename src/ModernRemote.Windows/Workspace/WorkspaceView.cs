@@ -179,11 +179,18 @@ public sealed partial class WorkspacePage
         var gatewayMode = GatewayModeLabel(effective.GatewayMode);
         if (draft.GatewayMode is null)
             gatewayMode = $"{(gatewaySource?.Id == entry.Id ? "随地址" : Source(gatewaySource))} · {gatewayMode}";
+        var gatewayAuthentication = GatewayAuthenticationLabel(effective.GatewayAuthentication);
+        if (draft.GatewayAuthentication is null)
+            gatewayAuthentication = $"{SourceOf(item => item.GatewayAuthentication.HasValue)} · {gatewayAuthentication}";
 
         var passwordOwner = chain.Find(item => item.HasPasswordRule);
         var passwordStatus = effective.RequiresPassword ? "需重新输入" : effective.Credential.HasValue ? "已保存" : "无";
         var passwordLabel = passwordOwner is null || passwordOwner.Id == entry.Id
             ? $"密码 · {passwordStatus}" : $"密码 · {Source(passwordOwner)} · {passwordStatus}";
+        var gatewayPasswordOwner = chain.Find(item => item.HasGatewayPasswordRule);
+        var gatewayPasswordStatus = effective.GatewayRequiresPassword ? "需重新输入" : effective.GatewayCredential.HasValue ? "已保存" : "无";
+        var gatewayPasswordLabel = gatewayPasswordOwner is null || gatewayPasswordOwner.Id == entry.Id
+            ? $"网关密码 · {gatewayPasswordStatus}" : $"网关密码 · {Source(gatewayPasswordOwner)} · {gatewayPasswordStatus}";
         return new(entry, effective, known, title, $"目录 · {_data.Entries.FolderPath(draft.Parent)}",
             draft.Protocol ?? $"{SourceOf(item => item.Protocol is not null)} · {effective.Protocol}",
             $"{SourceOf(item => item.Port.HasValue)} · {effective.Port}", passwordLabel,
@@ -191,7 +198,9 @@ public sealed partial class WorkspacePage
             DescribeField(draft.User, effective.User, SourceOf(item => item.User is not null)),
             DescribeField(draft.Domain, effective.Domain, SourceOf(item => item.Domain is not null)),
             DescribeField(draft.Gateway, effective.Gateway, SourceOf(item => item.Gateway is not null)),
-            gatewayMode,
+            gatewayMode, gatewayAuthentication, gatewayPasswordLabel,
+            DescribeField(draft.GatewayUser, effective.GatewayUser, SourceOf(item => item.GatewayUser is not null)),
+            DescribeField(draft.GatewayDomain, effective.GatewayDomain, SourceOf(item => item.GatewayDomain is not null)),
             DescribeField(draft.SshHostKey, effective.SshHostKey ?? "", SourceOf(item => item.SshHostKey is not null)),
             $"剪贴板 · {Flag(draft.Clipboard, effective.RedirectClipboard, SourceOf(item => item.RedirectClipboard.HasValue))}",
             $"驱动器 · {Flag(draft.Drives, effective.RedirectDrives, SourceOf(item => item.RedirectDrives.HasValue))}",
@@ -216,12 +225,50 @@ public sealed partial class WorkspacePage
         _ => RdpGatewayMode.Always,
     };
 
+    private void CycleGatewayMode(ConnectionDraft draft)
+    {
+        draft.GatewayMode = NextGatewayMode(draft.GatewayMode);
+        ResetPasswordAccess();
+    }
+
+    private static string GatewayAuthenticationLabel(RdpGatewayAuthentication authentication) => authentication switch
+    {
+        RdpGatewayAuthentication.Separate => "独立网关凭据",
+        RdpGatewayAuthentication.SameAsHost => "使用远程主机凭据",
+        RdpGatewayAuthentication.SmartCard => "智能卡认证",
+        _ => "由 Windows 提示",
+    };
+
+    private void CycleGatewayAuthentication(ConnectionDraft draft)
+    {
+        draft.GatewayAuthentication = draft.GatewayAuthentication switch
+        {
+            RdpGatewayAuthentication.Separate => RdpGatewayAuthentication.SameAsHost,
+            RdpGatewayAuthentication.SameAsHost => RdpGatewayAuthentication.SmartCard,
+            RdpGatewayAuthentication.SmartCard => RdpGatewayAuthentication.Prompt,
+            RdpGatewayAuthentication.Prompt => null,
+            _ => RdpGatewayAuthentication.Separate,
+        };
+        draft.RememberGatewayPassword = false;
+        draft.GatewayPassword = "";
+        ResetPasswordAccess();
+    }
+
+    private void ToggleAdvancedOptions(ConnectionDraft draft)
+    {
+        draft.Advanced = !draft.Advanced;
+        ResetPasswordAccess();
+    }
+
     private static FieldDescription DescribeField(string? value, string effective, string source) => value is null
         ? new($"{source} · {(effective.Length != 0 ? effective : "空")}", "自定义", effective)
         : new("留空以覆盖继承值", "使用继承", effective);
 
-    private static void CycleProtocol(ConnectionDraft draft)
-        => draft.Protocol = draft.Protocol switch { "RDP" => "SSH", "SSH" => null, _ => "RDP" };
+    private void CycleProtocol(ConnectionDraft draft)
+    {
+        draft.Protocol = draft.Protocol switch { "RDP" => "SSH", "SSH" => null, _ => "RDP" };
+        ResetPasswordAccess();
+    }
 
     private void UpdateText(Func<string?> read, Action<string?> write, string value)
     {
@@ -247,6 +294,7 @@ public sealed partial class WorkspacePage
     private sealed record FieldDescription(string Hint, string Label, string Effective);
     private sealed record EditorDescription(ConnectionEntry Entry, ConnectionTarget Effective, bool Known, string Title,
         string Location, string Protocol, string PortHint, string PasswordLabel, FieldDescription Host, FieldDescription User,
-        FieldDescription Domain, FieldDescription Gateway, string GatewayMode, FieldDescription SshHostKey,
+        FieldDescription Domain, FieldDescription Gateway, string GatewayMode, string GatewayAuthentication,
+        string GatewayPasswordLabel, FieldDescription GatewayUser, FieldDescription GatewayDomain, FieldDescription SshHostKey,
         string Clipboard, string Drives, string Printers, string Ports, string SmartCards, string Keys);
 }

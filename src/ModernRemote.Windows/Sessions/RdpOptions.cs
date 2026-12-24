@@ -7,7 +7,8 @@ internal static class RdpOptions
 {
     internal const int ConnectionTimeoutSeconds = 60;
 
-    internal static void Apply(Automation client, ComWrappers wrappers, ConnectionTarget target)
+    internal static void Apply(Automation client, ComWrappers wrappers, ConnectionTarget target,
+        string? hostPassword = null, string? gatewayPassword = null)
     {
         using (var settings = client.GetObject("AdvancedSettings9", wrappers))
         {
@@ -39,6 +40,38 @@ internal static class RdpOptions
         {
             gateway.PutString("GatewayHostname", target.Gateway);
             gateway.PutUInt32("GatewayProfileUsageMethod", 1); // Explicit settings.
+            ApplyGatewayAuthentication(client, wrappers, target, hostPassword, gatewayPassword);
         }
+    }
+
+    private static void ApplyGatewayAuthentication(Automation client, ComWrappers wrappers, ConnectionTarget target,
+        string? hostPassword, string? gatewayPassword)
+    {
+        if (target.GatewayAuthentication == RdpGatewayAuthentication.Prompt)
+            return;
+
+        using var settings = client.GetObject("TransportSettings2", wrappers);
+        if (target.GatewayAuthentication == RdpGatewayAuthentication.SmartCard)
+        {
+            settings.PutUInt32("GatewayCredSharing", 0);
+            settings.PutUInt32("GatewayCredsSource", 1);
+            settings.PutUInt32("GatewayUserSelectedCredsSource", 1);
+            return;
+        }
+
+        var sameAsHost = target.GatewayAuthentication == RdpGatewayAuthentication.SameAsHost;
+        var user = sameAsHost ? target.User : target.GatewayUser;
+        var domain = sameAsHost ? target.Domain : target.GatewayDomain;
+        var password = sameAsHost ? hostPassword : gatewayPassword;
+        settings.PutUInt32("GatewayCredsSource", 0);
+        settings.PutUInt32("GatewayUserSelectedCredsSource", 0);
+        // Sharing is a single system prompt. The control takes explicit web credentials with sharing off.
+        settings.PutUInt32("GatewayCredSharing", sameAsHost && password is null ? 1u : 0u);
+        if (user.Length != 0)
+            settings.PutString("GatewayUsername", user);
+        if (domain.Length != 0)
+            settings.PutString("GatewayDomain", domain);
+        if (password is not null)
+            settings.PutPassword("GatewayPassword", password);
     }
 }

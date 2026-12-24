@@ -57,8 +57,11 @@ NativeAOT 可执行文件的 `dumpbin /dependents` 匹配 Windows 系统 DLL，�
 
 - 连接文件回归覆盖三种网关模式、网关地址及各自的继承行为、旧版 ModernRemote 非空或显式空网关、XML 与 CSV 的设备重定向，以及 JSON 保存回读。Headless MCP 验证了网关缺地址提示、高级选项修改和保存后重新打开。
 - `dotnet run --project validation/RdpOptionsProbe` 实例化 Windows 内置的 ActiveX 并使用正式应用的配置代码。普通 .NET 和 NativeAOT 均回读了三种网关模式及显式网关配置、60 秒控件连接超时，并核对了剪贴板、驱动器、打印机、串口和并口、智能卡重定向的开启及关闭值。该探针仅检查控件设置。
+- 同一探针还核对了复用主机凭据时的合并提示、显式主机账户、独立网关账户和智能卡认证的设置。NativeAOT UI Automation 通过独立配置保存主机与网关合成密码，确认使用两个不同的 Windows 凭据条目。移除网关密码后主机条目仍在。导入含两个合成密码的 CSV 后，配置文件也只写入各自的凭据引用。
+- 连接文件回归覆盖网关账号、域与认证来源的 XML 和 CSV 迁移、独立凭据继承、受保护网关密码标记，以及 JSON 导入后的重新绑定。Headless MCP 复验了独立网关账户编辑、密码遮蔽、模拟 Windows Hello 验证后查看和移除密码。截图覆盖宽、窄窗口。
 - NativeAOT 回环联调中，「不使用网关」成功连接 xrdp，切换到 OpenSSH 时保持 RDP 在线。网关试验中，旧构建在 Windows 凭据对话框打开时销毁了会话和主窗口，诊断栈确认主线程仍阻塞在系统凭据调用。网关的路由选择需在完成系统验证后复验。
 - 修复后，NativeAOT 回环试验在「始终使用」和「直连失败时使用」两种模式下都观察到 Windows 凭据对话框禁用主窗口。发送关闭请求后，主窗口保持存在并提示关闭已排队。应用等待凭据对话框结束，再关闭会话。锁屏环境下等待 150 秒，系统仍在等待输入，并拒绝了自动化关闭对话框的请求。需要在解锁的桌面验证取消对话框后的进程退出。
+- 配置独立的合成网关凭据后，NativeAOT 在「始终使用」和「直连失败时使用」模式下均向 `127.0.0.2:443` 发送 TLS ClientHello。测试监听器只接收握手，所测场景中 Windows 对回环 xrdp 端点选择了网关。真实网关 TLS、认证结果及端到端转发仍需用受信任的 RD Gateway 复验。
 - 当前用户无法枚举 Hyper-V 虚拟机。隔离 Windows Sandbox 的启动测试返回超时 `0x800705b4`，未启动可供连接的 Windows 来宾。真实 Windows RDP 和 RD Gateway 登录，以及远端能否访问重定向设备，仍需在自有测试端点验收。
 
 [Microsoft ActiveX 网关模式](https://learn.microsoft.com/en-us/windows/win32/termserv/imsrdpclienttransportsettings-gatewayusagemethod) · [显式网关配置](https://learn.microsoft.com/en-us/windows/win32/termserv/imsrdpclienttransportsettings-gatewayprofileusagemethod)

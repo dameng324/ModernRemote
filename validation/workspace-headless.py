@@ -11,7 +11,7 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
     proc = subprocess.Popen(
         ['dotnet', 'tool', 'run', 'awaui', 'debug', 'mcp', '--project', str(root / 'src/ModernRemote.Windows/ModernRemote.Windows.csproj'), '--headless', '--no-watch', '--startup-timeout', '60000'],
         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=log, text=True, encoding='utf-8', bufsize=1,
-        env={**os.environ, 'MODERNREMOTE_PREVIEW_CONSENT': 'Canceled,Unavailable,Verified,Verified,Verified'},
+        env={**os.environ, 'MODERNREMOTE_PREVIEW_CONSENT': 'Canceled,Unavailable,Verified,Verified,Verified,Verified'},
     )
     request_id = 0
 
@@ -325,6 +325,46 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         assert 'connection-sidebar' in read() and session_surface_ref() == surface
         tool('press_key', key='Ctrl+PageUp')
         assert 'send-ctrl-alt-del' not in read()
+
+        tool('resize', width=1180, height=940)
+        connection_action('Windows 工作站')
+        tool('click', target='.advanced-options')
+        enter('.editor-gateway', 'relay.example.test')
+        tool('click', target='.editor-gateway-mode')
+        tool('click', target='.editor-gateway-authentication')
+        enter('.editor-gateway-user', 'gateway-user')
+        enter('.editor-gateway-domain', 'EDGE')
+        tool('click', target='.remember-gateway-password')
+        enter('.editor-gateway-password', 'Synthetic gateway password')
+        assert 'Synthetic gateway password' not in tool('get_accessibility_tree')['content'][0]['text']
+        tool('click', target='.save-connection')
+        connection_action('Windows 工作站')
+        tool('click', target='.advanced-options')
+        state = read()
+        a11y = tool('get_accessibility_tree')['content'][0]['text']
+        shot('workspace-gateway-credentials-wide.png')
+        missing = [label for label in ('网关密码 · 已保存', '独立网关凭据', '网关用户名', '网关域') if label not in state and label not in a11y]
+        assert not missing, missing
+        assert 'Synthetic gateway password' not in state and '密码 · 无' in state
+        tool('click', target='.show-gateway-password')
+        wait_for('Synthetic gateway password')
+        tool('click', target='.advanced-options')
+        assert 'Synthetic gateway password' not in read()
+        tool('click', target='.advanced-options')
+        tool('resize', width=820, height=590)
+        tool('scroll', target='.workspace-dialog', deltaY=-530)
+        time.sleep(0.35)
+        tool('wait_frames', frames=2)
+        gateway_button = json.loads(tool('get_tree', target='.show-gateway-password')['content'][0]['text'])['nodes'][0]
+        assert 12 <= gateway_button['y'] and gateway_button['y'] + gateway_button['height'] <= 578
+        shot('workspace-gateway-credentials-compact.png')
+        tool('resize', width=1180, height=940)
+        tool('click', target='.remove-gateway-password')
+        tool('click', target='.save-connection')
+        connection_action('Windows 工作站')
+        tool('click', target='.advanced-options')
+        assert '网关密码 · 无' in read() and 'show-gateway-password' not in read()
+        tool('click', target='.cancel-dialog')
         print('PASS workspace, reconnect, inheritance, RDP controls and credential consent lifecycle')
     finally:
         proc.stdin.close()

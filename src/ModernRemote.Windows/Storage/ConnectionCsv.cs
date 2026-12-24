@@ -2,7 +2,7 @@ using Microsoft.VisualBasic.FileIO;
 
 namespace ModernRemote.Storage;
 
-internal sealed record CsvConnection(ConnectionEntry Entry, string? Password);
+internal sealed record CsvConnection(ConnectionEntry Entry, string? Password, string? GatewayPassword);
 
 internal static class ConnectionCsv
 {
@@ -54,6 +54,8 @@ internal static class ConnectionCsv
             }
             var protocol = Value("Protocol")?.ToUpperInvariant();
             var password = Value("Password");
+            var gatewayPassword = Value("RDGatewayPassword");
+            var gatewayAuth = ConnectionImport.ReadGatewayAuthentication(Value("RDGatewayUseConnectionCredentials"), diagnostics);
             diagnostics?.CheckFields(Value);
             var entry = new ConnectionEntry(id, null, folder, Value("Name") ?? "未命名")
             {
@@ -64,6 +66,10 @@ internal static class ConnectionCsv
                 Domain = Value("Domain"),
                 Gateway = Value("RDGatewayHostname")?.Trim(),
                 GatewayMode = ConnectionImport.ReadGatewayMode(Value("RDGatewayUsageMethod"), diagnostics),
+                GatewayAuthentication = gatewayAuth,
+                GatewayUser = Value("RDGatewayUsername"),
+                GatewayDomain = Value("RDGatewayDomain"),
+                IgnoreInheritedGatewayPassword = gatewayPassword == "",
                 RedirectClipboard = ParseBoolean(Value("RedirectClipboard")),
                 RedirectDrives = ParseBoolean(Value("RedirectDiskDrives")),
                 RedirectPrinters = ParseBoolean(Value("RedirectPrinters")),
@@ -72,7 +78,8 @@ internal static class ConnectionCsv
                 RedirectKeys = ParseBoolean(Value("RedirectKeys")),
                 IgnoreInheritedPassword = password == "",
             };
-            rows.Add((new(entry, string.IsNullOrEmpty(password) ? null : password), Get("Parent")));
+            rows.Add((new(entry, string.IsNullOrEmpty(password) ? null : password,
+                ConnectionImport.UsesIndependentGatewayPassword(gatewayAuth) && !string.IsNullOrEmpty(gatewayPassword) ? gatewayPassword : null), Get("Parent")));
         }
         if (rows.Count == 0)
             throw new InvalidDataException("CSV 没有可导入的连接或目录。");

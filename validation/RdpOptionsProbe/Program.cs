@@ -76,7 +76,25 @@ internal static class Program
         Require(secured.GetInt32("KeyboardHookMode") == 2, "default keyboard mode remains full-screen only");
         RdpOptions.Apply(client, wrappers, target with { RedirectKeys = true });
         Require(secured.GetInt32("KeyboardHookMode") == 1, "opted-in shortcuts use the remote keyboard mode");
-        Console.WriteLine("PASS ActiveX readback of gateway modes, explicit profile, five device options and keyboard redirection");
+        using var transport = client.GetObject("TransportSettings2", wrappers);
+        var gatewayTarget = target with { GatewayMode = RdpGatewayMode.Always, User = "desktop-user", Domain = "DESKTOP" };
+        RdpOptions.Apply(client, wrappers, gatewayTarget with { GatewayAuthentication = RdpGatewayAuthentication.SameAsHost });
+        Require(transport.GetInt32("GatewayCredSharing") == 1 && transport.GetInt32("GatewayCredsSource") == 0,
+            "same credentials without a stored password use a shared prompt");
+        RdpOptions.Apply(client, wrappers, gatewayTarget with { GatewayAuthentication = RdpGatewayAuthentication.SameAsHost }, "fixture-host-password");
+        Require(transport.GetInt32("GatewayCredSharing") == 0 && transport.GetString("GatewayUsername") == "desktop-user"
+            && transport.GetString("GatewayDomain") == "DESKTOP", "same credentials use the host account when a stored password exists");
+        RdpOptions.Apply(client, wrappers, gatewayTarget with
+        {
+            GatewayAuthentication = RdpGatewayAuthentication.Separate, GatewayUser = "gateway-user", GatewayDomain = "GATEWAY",
+        }, "fixture-host-password", "fixture-gateway-password");
+        Require(transport.GetInt32("GatewayCredSharing") == 0 && transport.GetInt32("GatewayUserSelectedCredsSource") == 0
+            && transport.GetString("GatewayUsername") == "gateway-user" && transport.GetString("GatewayDomain") == "GATEWAY",
+            "separate credentials use the gateway account");
+        RdpOptions.Apply(client, wrappers, gatewayTarget with { GatewayAuthentication = RdpGatewayAuthentication.SmartCard });
+        Require(transport.GetInt32("GatewayCredSharing") == 0 && transport.GetInt32("GatewayCredsSource") == 1
+            && transport.GetInt32("GatewayUserSelectedCredsSource") == 1, "smart card remains separate from the desktop password");
+        Console.WriteLine("PASS ActiveX gateway modes and authentication sources, explicit profile, five device options and keyboard redirection");
     }
 
     private static void Require(bool condition, string description)

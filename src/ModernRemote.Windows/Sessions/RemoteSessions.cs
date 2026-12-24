@@ -36,6 +36,7 @@ internal sealed class PreviewSession(ConnectionTarget target) : RemoteSession(ta
 internal abstract class WindowsSession : RemoteSession
 {
     private string? _password;
+    private string? _gatewayPassword;
     private readonly Stopwatch _clock = Stopwatch.StartNew();
     private nint _pane;
     private bool _started;
@@ -43,10 +44,11 @@ internal abstract class WindowsSession : RemoteSession
     private bool _closeRequested;
     private bool _authenticationPending;
 
-    protected WindowsSession(nint owner, ConnectionTarget target, string? password) : base(target)
+    protected WindowsSession(nint owner, ConnectionTarget target, string? password, string? gatewayPassword = null) : base(target)
     {
         OwnerWindow = owner;
         _password = password;
+        _gatewayPassword = gatewayPassword;
         _pane = Native.CreateWindowEx(0, "STATIC", "", 0x42000000, 0, 0, 120, 100, owner, 0, 0, 0);
         if (_pane == 0)
             throw new InvalidOperationException("无法创建会话窗口。");
@@ -55,7 +57,7 @@ internal abstract class WindowsSession : RemoteSession
     internal override nint Handle => _pane;
     internal override bool AuthenticationPending => _authenticationPending;
     protected nint OwnerWindow { get; }
-    protected abstract void Start(string? password);
+    protected abstract void Start(string? password, string? gatewayPassword);
     protected abstract void Observe();
     protected abstract void Release();
     protected virtual int ConnectionTimeoutSeconds => 60;
@@ -81,8 +83,8 @@ internal abstract class WindowsSession : RemoteSession
                 _started = true;
                 _clock.Restart();
                 Phase = SessionPhase.Connecting;
-                try { Start(_password); }
-                finally { _password = null; }
+                try { Start(_password, _gatewayPassword); }
+                finally { _password = _gatewayPassword = null; }
             }
 
             if (_closeRequested || _authenticationPending)
@@ -144,6 +146,7 @@ internal abstract class WindowsSession : RemoteSession
     public override void Dispose()
     {
         _password = null;
+        _gatewayPassword = null;
         if (_pane == 0)
             return;
         // ActiveX can pump messages while a connection operation is on the stack.
@@ -160,7 +163,8 @@ internal abstract class WindowsSession : RemoteSession
     }
 }
 
-internal sealed class RdpSession(nint owner, ConnectionTarget target, string? password) : WindowsSession(owner, target, password)
+internal sealed class RdpSession(nint owner, ConnectionTarget target, string? password, string? gatewayPassword)
+    : WindowsSession(owner, target, password, gatewayPassword)
 {
     private const string ClientClass = "{A0C63C30-F08D-4AB4-907C-34905D770C7D}";
     private const int DisplayResizeDelayMilliseconds = 250;
@@ -187,7 +191,7 @@ internal sealed class RdpSession(nint owner, ConnectionTarget target, string? pa
             throw new InvalidOperationException($"RDP 控件无法发送 Ctrl+Alt+Del（0x{result:X8}）。");
     }
 
-    protected override void Start(string? password)
+    protected override void Start(string? password, string? gatewayPassword)
     {
         if (!Native.AtlAxWinInit())
             throw new InvalidOperationException("无法初始化 RDP ActiveX 宿主。");
@@ -209,7 +213,7 @@ internal sealed class RdpSession(nint owner, ConnectionTarget target, string? pa
                 _client.PutInt32("DesktopHeight", size.Height);
                 _requestedSize = size;
             }
-            RdpOptions.Apply(_client, _wrappers, Target);
+            RdpOptions.Apply(_client, _wrappers, Target, password, gatewayPassword);
             if (password is not null)
             {
                 var bstr = Marshal.StringToBSTR(password);
@@ -352,7 +356,7 @@ internal sealed class SshSession(nint owner, ConnectionTarget target, string? pa
     private int _width, _height;
     private CancellationTokenSource? _passwordDelivery;
 
-    protected override void Start(string? password)
+    protected override void Start(string? password, string? gatewayPassword)
     {
         var start = new ProcessStartInfo(executable) { UseShellExecute = false };
         foreach (var arg in new[] { "-hwndparent", Handle.ToString(), "-ssh", "-P", Target.Port.ToString() })

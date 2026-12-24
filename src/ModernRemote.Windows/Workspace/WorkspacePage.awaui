@@ -182,12 +182,12 @@
                                         <AwAUI.UI.Button class="command remove-password" @onclick="_ => Perform(() => SetPasswordSource(draft, PasswordChoice.Ignore))">不使用保存的密码</AwAUI.UI.Button>
                                     }
                                 </div>
-                                @if (_revealed is not null)
+                                @if (_revealed is not null && !_revealedGateway)
                                 {
                                     <text class="accent-text password-revealed">@_revealed</text>
                                 }
                             }
-                            <AwAUI.UI.Button class="command advanced-options" @onclick="_ => Perform(() => draft.Advanced = !draft.Advanced)">@(draft.Advanced ? "收起高级选项" : "高级选项")</AwAUI.UI.Button>
+                            <AwAUI.UI.Button class="command advanced-options" @onclick="_ => Perform(() => ToggleAdvancedOptions(draft))">@(draft.Advanced ? "收起高级选项" : "高级选项")</AwAUI.UI.Button>
                             @if (draft.Advanced)
                             {
                                 @if (editor.Effective.Protocol == "RDP" || draft.Entry.Folder)
@@ -203,8 +203,55 @@
                                     </div>
                                     <div class="dialog-actions">
                                         <text class="field-label">网关模式</text>
-                                        <AwAUI.UI.Button class="command editor-gateway-mode" @onclick="_ => Perform(() => draft.GatewayMode = NextGatewayMode(draft.GatewayMode))">@editor.GatewayMode</AwAUI.UI.Button>
+                                        <AwAUI.UI.Button class="command editor-gateway-mode" @onclick="_ => Perform(() => CycleGatewayMode(draft))">@editor.GatewayMode</AwAUI.UI.Button>
                                     </div>
+                                    @if (editor.Effective.GatewayMode != RdpGatewayMode.Never || draft.Entry.Folder)
+                                    {
+                                        <div class="dialog-actions">
+                                            <text class="field-label">网关认证</text>
+                                            <AwAUI.UI.Button class="command editor-gateway-authentication" @onclick="_ => Perform(() => CycleGatewayAuthentication(draft))">@editor.GatewayAuthentication</AwAUI.UI.Button>
+                                        </div>
+                                        @if (editor.Effective.GatewayAuthentication == RdpGatewayAuthentication.Separate)
+                                        {
+                                            <div class="dialog-actions">
+                                                <WorkspaceField Selector="editor-gateway-user" Label="网关用户名" AccessibleName="网关用户名" Value="@draft.GatewayUser" Hint="@editor.GatewayUser.Hint" OverrideLabel="@editor.GatewayUser.Label"
+                                                    Change="@(value => UpdateText(() => draft.GatewayUser, next => draft.GatewayUser = next, value))"
+                                                    ChangeOverride="@(() => OverrideText(() => draft.GatewayUser, next => draft.GatewayUser = next, editor.GatewayUser.Effective))" />
+                                                <WorkspaceField Selector="editor-gateway-domain" Label="网关域" AccessibleName="网关域" Value="@draft.GatewayDomain" Hint="@editor.GatewayDomain.Hint" OverrideLabel="@editor.GatewayDomain.Label"
+                                                    Change="@(value => UpdateText(() => draft.GatewayDomain, next => draft.GatewayDomain = next, value))"
+                                                    ChangeOverride="@(() => OverrideText(() => draft.GatewayDomain, next => draft.GatewayDomain = next, editor.GatewayDomain.Effective))" />
+                                            </div>
+                                            <text class="field-label">@editor.GatewayPasswordLabel</text>
+                                            <div class="dialog-actions">
+                                                <AwAUI.UI.Button class="command remember-gateway-password" role="checkbox" aria-label="记住新网关密码" aria-checked="@(draft.RememberGatewayPassword ? "true" : "false")"
+                                                    @onclick="_ => Perform(() => ToggleRememberGatewayPassword(draft))">
+                                                    <text>@(draft.RememberGatewayPassword ? "☑ 记住新网关密码" : "☐ 记住新网关密码")</text>
+                                                </AwAUI.UI.Button>
+                                                @if (editor.Effective.GatewayCredential.HasValue)
+                                                {
+                                                    <AwAUI.UI.Button class="command show-gateway-password" Disabled="@(_passwordVerification is not null)" @onclick="() => _ = RevealAsync(false, true)">查看网关密码</AwAUI.UI.Button>
+                                                    <AwAUI.UI.Button class="command copy-gateway-password" Disabled="@(_passwordVerification is not null)" @onclick="() => _ = RevealAsync(true, true)">复制网关密码</AwAUI.UI.Button>
+                                                }
+                                                @if (editor.Entry.HasGatewayPasswordRule)
+                                                {
+                                                    <AwAUI.UI.Button class="command inherit-gateway-password" @onclick="_ => Perform(() => SetGatewayPasswordSource(draft, PasswordChoice.Inherit))">继承网关密码</AwAUI.UI.Button>
+                                                }
+                                                @if (!editor.Entry.IgnoreInheritedGatewayPassword)
+                                                {
+                                                    <AwAUI.UI.Button class="command remove-gateway-password" @onclick="_ => Perform(() => SetGatewayPasswordSource(draft, PasswordChoice.Ignore))">不使用保存的网关密码</AwAUI.UI.Button>
+                                                }
+                                            </div>
+                                            @if (draft.RememberGatewayPassword)
+                                            {
+                                                <WorkspaceField Selector="editor-gateway-password" Value="@draft.GatewayPassword" Password="true"
+                                                    Hint="新网关密码将保存到 Windows 凭据管理器" Change="@(value => draft.GatewayPassword = value)" />
+                                            }
+                                            @if (_revealed is not null && _revealedGateway)
+                                            {
+                                                <text class="accent-text password-revealed">@_revealed</text>
+                                            }
+                                        }
+                                    }
                                     <div class="dialog-actions">
                                         <AwAUI.UI.Button class="command editor-clipboard" @onclick="_ => Perform(() => draft.Clipboard = Next(draft.Clipboard))">@editor.Clipboard</AwAUI.UI.Button>
                                         <AwAUI.UI.Button class="command editor-drives" @onclick="_ => Perform(() => draft.Drives = Next(draft.Drives))">@editor.Drives</AwAUI.UI.Button>

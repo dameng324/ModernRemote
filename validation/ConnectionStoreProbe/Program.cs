@@ -83,11 +83,14 @@ try
     File.WriteAllText(gatewayXml, """
         <Connections>
           <Node Type="Container" Name="Gateway folder" Protocol="RDP" RDGatewayHostname="gateway.example.test"
-                RDGatewayUsageMethod="Detect" RedirectPorts="True" RedirectPrinters="True" RedirectSmartCards="True" RedirectKeys="True">
+                RDGatewayUsageMethod="Detect" RedirectPorts="True" RedirectPrinters="True" RedirectSmartCards="True" RedirectKeys="True"
+                RDGatewayUseConnectionCredentials="No" RDGatewayUsername="relay" RDGatewayDomain="EDGE" RDGatewayPassword="protected-fixture">
             <Node Type="Connection" Name="Inherited Gateway" InheritRDGatewayUsageMethod="True"
                   InheritRDGatewayHostname="True" InheritRedirectPorts="True" InheritRedirectSmartCards="True"
-                  RedirectPrinters="False" InheritRedirectKeys="True" RedirectKeys="False" />
-            <Node Type="Connection" Name="No Gateway" InheritRDGatewayHostname="True" RDGatewayUsageMethod="Never" RedirectKeys="False" />
+                  RedirectPrinters="False" InheritRedirectKeys="True" RedirectKeys="False" InheritRDGatewayUseConnectionCredentials="True"
+                  InheritRDGatewayUsername="True" InheritRDGatewayDomain="True" InheritRDGatewayPassword="True" />
+            <Node Type="Connection" Name="No Gateway" InheritRDGatewayHostname="True" RDGatewayUsageMethod="Never" RedirectKeys="False"
+                  RDGatewayUseConnectionCredentials="SmartCard" RDGatewayPassword="" />
           </Node>
         </Connections>
         """);
@@ -98,6 +101,11 @@ try
     var direct = ConnectionStore.Resolve(gatewayEntries[2], gatewayEntries);
     Require(direct.Gateway == detect.Gateway && direct.GatewayMode == RdpGatewayMode.Never, "explicit direct mode retains the hostname");
     Require(detect.RedirectKeys && !direct.RedirectKeys, "XML keyboard inheritance and explicit override");
+    Require(detect.GatewayAuthentication == RdpGatewayAuthentication.Separate && detect.GatewayUser == "relay"
+        && detect.GatewayDomain == "EDGE" && detect.GatewayRequiresPassword && detect.GatewayCredential is null,
+        "XML independent gateway account inheritance and protected password marker");
+    Require(direct.GatewayAuthentication == RdpGatewayAuthentication.SmartCard && !direct.GatewayRequiresPassword,
+        "XML smart card and explicit gateway password override");
     var inheritedBlank = gatewayEntries[1] with { Gateway = "" };
     Require(ConnectionStore.Resolve(inheritedBlank, gatewayEntries).GatewayMode == RdpGatewayMode.Never,
         "legacy blank overrides a configured parent gateway mode");
@@ -116,6 +124,25 @@ try
     Require(gatewayCsvRows[1].Entry.RedirectKeys is null && always.RedirectKeys, "CSV keyboard inheritance");
     Require(!ConnectionStore.Resolve(new(Guid.NewGuid(), null, false, "Legacy"), []).RedirectKeys, "missing keyboard option retains default");
     Console.WriteLine("PASS RDP gateway mode and device and keyboard options across XML, CSV and JSON");
+
+    var gatewayAccountCsv = Path.Combine(directory.FullName, "gateway-account.csv");
+    File.WriteAllText(gatewayAccountCsv,
+        "Name;Id;Parent;NodeType;Hostname;Protocol;RDGatewayUseConnectionCredentials;RDGatewayUsername;RDGatewayDomain;RDGatewayPassword\n"
+        + "Separate;1;;Connection;desktop.example.test;RDP;No;relay;EDGE;synthetic-gateway\n"
+        + "Reuse;2;;Connection;desktop.example.test;RDP;Yes;relay;EDGE;unused-synthetic-gateway\n"
+        + "Inherit;3;;Connection;desktop.example.test;RDP;;;;\n");
+    var accounts = ConnectionCsv.Read(gatewayAccountCsv, []);
+    Require(accounts[0].GatewayPassword == "synthetic-gateway" && accounts[0].Entry.GatewayUser == "relay"
+        && accounts[0].Entry.GatewayAuthentication == RdpGatewayAuthentication.Separate, "CSV independent gateway credentials");
+    Require(accounts[1].Entry.GatewayAuthentication == RdpGatewayAuthentication.SameAsHost && accounts[1].GatewayPassword is null,
+        "CSV reuse keeps the source selection and skips unused gateway password");
+    var bothCredentials = accounts[0].Entry with { Credential = Guid.NewGuid(), GatewayCredential = Guid.NewGuid() };
+    var exported = Path.Combine(directory.FullName, "gateway-account.json");
+    ConnectionStore.Write(exported, new([bothCredentials]));
+    var importedAccount = ConnectionImport.ReadModern(exported, []).Single();
+    Require(importedAccount.Credential is null && importedAccount.GatewayCredential is null && importedAccount.RequiresPassword
+        && importedAccount.GatewayRequiresPassword, "JSON import requires both passwords to be rebound");
+    Console.WriteLine("PASS gateway authentication mapping, inheritance, and independent credential references");
 
     if (args is [var upstreamFixture])
     {

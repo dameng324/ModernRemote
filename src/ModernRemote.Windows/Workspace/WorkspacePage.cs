@@ -143,25 +143,35 @@ public sealed partial class WorkspacePage
         var entry = draft.Create();
         var entries = _data.Entries.ToList();
         var index = entries.FindIndex(item => item.Id == entry.Id);
-        Guid? created = null;
-        if (draft.RememberPassword)
+        if (draft.RememberPassword && draft.Password.Length == 0)
+            throw new ArgumentException("请输入要记住的新密码，或取消勾选。");
+        if (draft.RememberGatewayPassword && draft.GatewayPassword.Length == 0)
+            throw new ArgumentException("请输入要记住的网关密码，或取消勾选。");
+        var created = new List<Guid>(2);
+        Guid SavePassword(string password)
         {
-            if (draft.Password.Length == 0)
-                throw new ArgumentException("请输入要记住的新密码，或取消勾选。");
-            created = Guid.NewGuid();
-            _credentials.Save(created.Value, draft.Password);
-            entry = entry with { Credential = created, RequiresPassword = false, IgnoreInheritedPassword = false };
+            var id = Guid.NewGuid();
+            created.Add(id);
+            _credentials.Save(id, password);
+            return id;
         }
-        if (index >= 0) entries[index] = entry;
-        else entries.Add(entry);
-        try { Commit(_data with { Entries = entries }); }
+        try
+        {
+            if (draft.RememberPassword)
+                entry = entry with { Credential = SavePassword(draft.Password), RequiresPassword = false, IgnoreInheritedPassword = false };
+            if (draft.RememberGatewayPassword)
+                entry = entry with { GatewayCredential = SavePassword(draft.GatewayPassword), GatewayRequiresPassword = false, IgnoreInheritedGatewayPassword = false };
+            if (index >= 0) entries[index] = entry;
+            else entries.Add(entry);
+            Commit(_data with { Entries = entries });
+        }
         catch
         {
-            if (created is { } id)
+            foreach (var id in created)
                 TryDeleteUnusedCredential(id);
             throw;
         }
-        var cleaned = draft.Entry.Credential is not { } old || old == entry.Credential || TryDeleteUnusedCredential(old);
+        var cleaned = TryDeleteUnusedCredentials(draft.Entry);
         foreach (var folder in _data.Entries.Lineage(entry).Skip(1))
             _collapsed.Remove(folder.Id);
         _selected = entry.Id;
@@ -175,15 +185,22 @@ public sealed partial class WorkspacePage
         if (_data.Entries.Exists(item => item.Parent == entry.Id))
             throw new InvalidOperationException("请先移走目录中的连接。");
         Commit(_data with { Entries = _data.Entries.Where(item => item.Id != entry.Id).ToList() });
-        var cleaned = entry.Credential is not { } credential || TryDeleteUnusedCredential(credential);
+        var cleaned = TryDeleteUnusedCredentials(entry);
         _selected = null;
         CloseDialog();
         _notice = cleaned ? "已删除。" : "已删除连接。无法清理原凭据，请检查 Windows 凭据管理器。";
     }
 
+    private bool TryDeleteUnusedCredentials(ConnectionEntry entry)
+    {
+        var hostCleaned = entry.Credential is not { } host || TryDeleteUnusedCredential(host);
+        var gatewayCleaned = entry.GatewayCredential is not { } gateway || gateway == entry.Credential || TryDeleteUnusedCredential(gateway);
+        return hostCleaned && gatewayCleaned;
+    }
+
     private bool TryDeleteUnusedCredential(Guid id)
     {
-        if (_data.Entries.Exists(entry => entry.Credential == id))
+        if (_data.Entries.Exists(entry => entry.Credential == id || entry.GatewayCredential == id))
             return true;
         try { _credentials.Delete(id); return true; }
         catch (System.ComponentModel.Win32Exception) { return false; }
@@ -272,24 +289,30 @@ public sealed partial class WorkspacePage
     {
         var stored = new List<Guid>();
         var items = new List<ConnectionEntry>();
+        Guid? SaveImportedPassword(string password)
+        {
+            var id = Guid.NewGuid();
+            try { _credentials.Save(id, password); }
+            catch (Exception error) when (error is System.ComponentModel.Win32Exception or ArgumentException) { return null; }
+            stored.Add(id);
+            return id;
+        }
         try
         {
             foreach (var row in imported)
             {
-                if (row.Password is null)
+                var entry = row.Entry;
+                if (row.Password is { } password)
                 {
-                    items.Add(row.Entry);
-                    continue;
+                    var id = SaveImportedPassword(password);
+                    entry = entry with { Credential = id, RequiresPassword = id is null };
                 }
-                var id = Guid.NewGuid();
-                try { _credentials.Save(id, row.Password); }
-                catch (Exception e) when (e is System.ComponentModel.Win32Exception or ArgumentException)
+                if (row.GatewayPassword is { } gatewayPassword)
                 {
-                    items.Add(row.Entry with { RequiresPassword = true });
-                    continue;
+                    var id = SaveImportedPassword(gatewayPassword);
+                    entry = entry with { GatewayCredential = id, GatewayRequiresPassword = id is null };
                 }
-                stored.Add(id);
-                items.Add(row.Entry with { Credential = id });
+                items.Add(entry);
             }
             Commit(_data with { Entries = [.. _data.Entries, .. items] });
         }
@@ -317,6 +340,10 @@ public sealed partial class WorkspacePage
                 names += "等";
             details.Add($"{needsPassword.Count} 个连接需要重新输入密码 · {names}");
         }
+        var needsGatewayPassword = connections.Count(target => target.Protocol == "RDP" && target.GatewayMode != RdpGatewayMode.Never
+            && target.GatewayAuthentication == RdpGatewayAuthentication.Separate && target.GatewayRequiresPassword);
+        if (needsGatewayPassword != 0)
+            details.Add($"{needsGatewayPassword} 个连接需要重新输入 RD Gateway 密码。");
         var unsupported = connections.Where(target => !ConnectionTarget.Supports(target.Protocol)).ToList();
         if (unsupported.Count != 0)
         {
@@ -370,7 +397,18 @@ public sealed partial class WorkspacePage
             password = _credentials.Read(id) ?? throw new InvalidOperationException("保存的凭据已不存在，请在连接属性中重新输入密码。");
         if (password is null && target.RequiresPassword)
             throw new InvalidOperationException("请在连接属性中重新输入密码。");
-        return target.Protocol == "SSH" ? new SshSession(Owner, target, password, ResolvePutty()) : new RdpSession(Owner, target, password);
+        if (target.Protocol == "SSH")
+            return new SshSession(Owner, target, password, ResolvePutty());
+        string? gatewayPassword = null;
+        if (target.GatewayMode != RdpGatewayMode.Never && target.GatewayAuthentication == RdpGatewayAuthentication.Separate)
+        {
+            if (target.GatewayCredential is { } gatewayId)
+                gatewayPassword = _credentials.Read(gatewayId);
+            if (target.GatewayMode == RdpGatewayMode.Always && gatewayPassword is null
+                && (target.GatewayRequiresPassword || target.GatewayCredential.HasValue))
+                throw new InvalidOperationException("请在连接属性中重新输入 RD Gateway 密码。");
+        }
+        return new RdpSession(Owner, target, password, gatewayPassword);
     }
 
     private string ResolvePutty()
@@ -441,13 +479,17 @@ public sealed partial class WorkspacePage
         internal Guid? Parent = entry.Parent;
         internal string Name = entry.Name, Port = entry.Port?.ToString() ?? "", Password = "";
         internal string? Protocol = entry.Protocol, Host = entry.Host, User = entry.User, Domain = entry.Domain,
-            Gateway = entry.Gateway, SshHostKey = entry.SshHostKey;
+            Gateway = entry.Gateway, SshHostKey = entry.SshHostKey, GatewayUser = entry.GatewayUser, GatewayDomain = entry.GatewayDomain;
         internal RdpGatewayMode? GatewayMode = entry.GatewayMode;
+        internal RdpGatewayAuthentication? GatewayAuthentication = entry.GatewayAuthentication;
         internal bool? Clipboard = entry.RedirectClipboard, Drives = entry.RedirectDrives, Printers = entry.RedirectPrinters,
             Ports = entry.RedirectPorts, SmartCards = entry.RedirectSmartCards, Keys = entry.RedirectKeys;
         internal bool Advanced, ChoosingParent;
         internal bool RememberPassword;
         internal PasswordChoice PasswordSource;
+        internal string GatewayPassword = "";
+        internal bool RememberGatewayPassword;
+        internal PasswordChoice GatewayPasswordSource;
 
         internal ConnectionEntry Create()
         {
@@ -462,6 +504,11 @@ public sealed partial class WorkspacePage
             {
                 Name = Name.Trim(), Parent = Parent, Protocol = Protocol, Host = Host?.Trim(), Port = ParsePort(),
                 User = User?.Trim(), Domain = Domain?.Trim(), Gateway = Gateway?.Trim(), GatewayMode = GatewayMode,
+                GatewayAuthentication = GatewayAuthentication, GatewayUser = GatewayUser?.Trim(), GatewayDomain = GatewayDomain?.Trim(),
+                GatewayCredential = GatewayPasswordSource == PasswordChoice.Original ? Entry.GatewayCredential : null,
+                GatewayRequiresPassword = GatewayPasswordSource == PasswordChoice.Original && Entry.GatewayRequiresPassword,
+                IgnoreInheritedGatewayPassword = GatewayPasswordSource == PasswordChoice.Ignore
+                    || GatewayPasswordSource == PasswordChoice.Original && Entry.IgnoreInheritedGatewayPassword,
                 SshHostKey = SshHostKey?.Trim(), RedirectClipboard = Clipboard, RedirectDrives = Drives,
                 RedirectPrinters = Printers, RedirectPorts = Ports, RedirectSmartCards = SmartCards,
                 RedirectKeys = Keys,

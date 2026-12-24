@@ -8,6 +8,9 @@ namespace ModernRemote.Storage;
 [JsonConverter(typeof(JsonStringEnumConverter<RdpGatewayMode>))]
 internal enum RdpGatewayMode { Never, Always, Detect }
 
+[JsonConverter(typeof(JsonStringEnumConverter<RdpGatewayAuthentication>))]
+internal enum RdpGatewayAuthentication { Prompt, SameAsHost, Separate, SmartCard }
+
 internal sealed record ConnectionEntry(Guid Id, Guid? Parent, bool Folder, string Name)
 {
     public string? Protocol { get; init; }
@@ -17,6 +20,12 @@ internal sealed record ConnectionEntry(Guid Id, Guid? Parent, bool Folder, strin
     public string? Domain { get; init; }
     public string? Gateway { get; init; }
     public RdpGatewayMode? GatewayMode { get; init; }
+    public RdpGatewayAuthentication? GatewayAuthentication { get; init; }
+    public string? GatewayUser { get; init; }
+    public string? GatewayDomain { get; init; }
+    public Guid? GatewayCredential { get; init; }
+    public bool GatewayRequiresPassword { get; init; }
+    public bool IgnoreInheritedGatewayPassword { get; init; }
     public string? SshHostKey { get; init; }
     public bool? RedirectClipboard { get; init; }
     public bool? RedirectDrives { get; init; }
@@ -29,6 +38,7 @@ internal sealed record ConnectionEntry(Guid Id, Guid? Parent, bool Folder, strin
     public bool IgnoreInheritedPassword { get; init; }
 
     internal bool HasPasswordRule => Credential.HasValue || RequiresPassword || IgnoreInheritedPassword;
+    internal bool HasGatewayPasswordRule => GatewayCredential.HasValue || GatewayRequiresPassword || IgnoreInheritedGatewayPassword;
 }
 
 internal sealed record ConnectionTarget(string Name, string Protocol, string Host, int Port, string User = "",
@@ -36,6 +46,11 @@ internal sealed record ConnectionTarget(string Name, string Protocol, string Hos
     Guid? Credential = null, bool RequiresPassword = false, string? SshHostKey = null)
 {
     public RdpGatewayMode GatewayMode { get; init; }
+    public RdpGatewayAuthentication GatewayAuthentication { get; init; }
+    public string GatewayUser { get; init; } = "";
+    public string GatewayDomain { get; init; } = "";
+    public Guid? GatewayCredential { get; init; }
+    public bool GatewayRequiresPassword { get; init; }
     public bool RedirectPrinters { get; init; }
     public bool RedirectPorts { get; init; }
     public bool RedirectSmartCards { get; init; }
@@ -113,6 +128,7 @@ internal sealed class ConnectionStore(string directory)
         var chain = entries.Lineage(entry).ToList();
         var protocol = chain.Select(item => item.Protocol).FirstOrDefault(value => value is not null) ?? "RDP";
         var credential = chain.FirstOrDefault(item => item.HasPasswordRule);
+        var gatewayCredential = chain.FirstOrDefault(item => item.HasGatewayPasswordRule);
         var gateway = chain.Select(item => item.Gateway).FirstOrDefault(value => value is not null)?.Trim() ?? "";
         var gatewayMode = chain.FirstOrDefault(DefinesGatewayMode)?.GatewayMode
             ?? (gateway.Length == 0 ? RdpGatewayMode.Never : RdpGatewayMode.Always);
@@ -128,6 +144,12 @@ internal sealed class ConnectionStore(string directory)
             chain.Select(item => item.SshHostKey).FirstOrDefault(value => value is not null))
         {
             GatewayMode = gatewayMode,
+            GatewayAuthentication = chain.Select(item => item.GatewayAuthentication).FirstOrDefault(value => value.HasValue)
+                ?? RdpGatewayAuthentication.Prompt,
+            GatewayUser = chain.Select(item => item.GatewayUser).FirstOrDefault(value => value is not null) ?? "",
+            GatewayDomain = chain.Select(item => item.GatewayDomain).FirstOrDefault(value => value is not null) ?? "",
+            GatewayCredential = gatewayCredential?.GatewayCredential,
+            GatewayRequiresPassword = gatewayCredential?.GatewayRequiresPassword ?? false,
             RedirectPrinters = chain.Select(item => item.RedirectPrinters).FirstOrDefault(value => value.HasValue) ?? false,
             RedirectPorts = chain.Select(item => item.RedirectPorts).FirstOrDefault(value => value.HasValue) ?? false,
             RedirectSmartCards = chain.Select(item => item.RedirectSmartCards).FirstOrDefault(value => value.HasValue) ?? false,
@@ -164,6 +186,8 @@ internal static class ConnectionImport
             Parent = entry.Parent is { } parent && ids.TryGetValue(parent, out var mapped) ? mapped : null,
             Credential = null,
             RequiresPassword = entry.Credential.HasValue || entry.RequiresPassword,
+            GatewayCredential = null,
+            GatewayRequiresPassword = entry.GatewayCredential.HasValue || entry.GatewayRequiresPassword,
         }).ToList();
     }
 
@@ -207,6 +231,8 @@ internal static class ConnectionImport
             if (protocol == "SSH2")
                 protocol = "SSH";
             var password = ReadValue(node, "Password");
+            var gatewayPassword = ReadValue(node, "RDGatewayPassword");
+            var gatewayAuth = ReadGatewayAuthentication(ReadValue(node, "RDGatewayUseConnectionCredentials"), diagnostics);
             diagnostics?.CheckFields(name => ReadValue(node, name));
             result.Add(new(id, parent, folder, (string?)node.Attribute("Name") ?? "未命名")
             {
@@ -217,6 +243,11 @@ internal static class ConnectionImport
                 Domain = ReadValue(node, "Domain"),
                 Gateway = ReadValue(node, "RDGatewayHostname")?.Trim(),
                 GatewayMode = ReadGatewayMode(ReadValue(node, "RDGatewayUsageMethod"), diagnostics),
+                GatewayAuthentication = gatewayAuth,
+                GatewayUser = ReadValue(node, "RDGatewayUsername"),
+                GatewayDomain = ReadValue(node, "RDGatewayDomain"),
+                GatewayRequiresPassword = UsesIndependentGatewayPassword(gatewayAuth) && !string.IsNullOrEmpty(gatewayPassword),
+                IgnoreInheritedGatewayPassword = gatewayPassword == "",
                 RedirectClipboard = ReadFlag(node, "RedirectClipboard"),
                 RedirectDrives = ReadFlag(node, "RedirectDiskDrives"),
                 RedirectPrinters = ReadFlag(node, "RedirectPrinters"),
@@ -254,6 +285,23 @@ internal static class ConnectionImport
             diagnostics?.Add("RD Gateway 模式无法识别，请核对导入后的网关设置");
         return null;
     }
+
+    internal static RdpGatewayAuthentication? ReadGatewayAuthentication(string? value, ImportDiagnostics? diagnostics)
+    {
+        switch (value?.Trim().ToUpperInvariant())
+        {
+            case "NO" or "0": return RdpGatewayAuthentication.Separate;
+            case "YES" or "1": return RdpGatewayAuthentication.SameAsHost;
+            case "SMARTCARD" or "2": return RdpGatewayAuthentication.SmartCard;
+            case null or "": return null;
+            default:
+                diagnostics?.Add("RD Gateway 认证来源无法识别，请核对网关设置");
+                return null;
+        }
+    }
+
+    internal static bool UsesIndependentGatewayPassword(RdpGatewayAuthentication? authentication)
+        => authentication is null or RdpGatewayAuthentication.Separate;
 }
 
 internal sealed class ImportDiagnostics
@@ -270,9 +318,6 @@ internal sealed class ImportDiagnostics
             Add("PuTTY 会话配置未迁移");
         if (!string.IsNullOrEmpty(value("PreExtApp")) || !string.IsNullOrEmpty(value("PostExtApp")) || !string.IsNullOrEmpty(value("ExtApp")))
             Add("外部工具关联未迁移");
-        if (!string.IsNullOrEmpty(value("RDGatewayUsername")) || !string.IsNullOrEmpty(value("RDGatewayDomain"))
-            || !string.IsNullOrEmpty(value("RDGatewayPassword")))
-            Add("独立 RD Gateway 凭据未迁移");
         if (!string.IsNullOrEmpty(value("LoadBalanceInfo")))
             Add("RDP 负载均衡信息未迁移");
         if (bool.TryParse(value("UseConsoleSession") ?? value("ConnectToConsole"), out var connectToConsole) && connectToConsole)
@@ -317,6 +362,8 @@ internal static class EntryLookup
                 throw new InvalidDataException("连接文件含有无效的连接或目录。");
             if (entry.GatewayMode is { } mode && !Enum.IsDefined(mode))
                 throw new InvalidDataException("连接文件含有无法识别的 RD Gateway 模式。");
+            if (entry.GatewayAuthentication is { } authentication && !Enum.IsDefined(authentication))
+                throw new InvalidDataException("连接文件含有无法识别的 RD Gateway 认证来源。");
             if (!nodes.TryAdd(entry.Id, entry))
                 throw new InvalidDataException("连接文件含有重复 ID。");
         }
