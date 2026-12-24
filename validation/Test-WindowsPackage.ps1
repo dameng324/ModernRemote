@@ -59,6 +59,9 @@ public static class PackageTestWindows
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr window, out uint pid);
     [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr window);
     [DllImport("user32.dll", ExactSpelling = true)] private static extern bool PostMessageW(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
+    [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr window, out Rect rect);
+    [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr window, IntPtr order, int x, int y, int width, int height, uint flags);
+    [StructLayout(LayoutKind.Sequential)] private struct Rect { public int Left, Top, Right, Bottom; }
 
     public static bool HasVisibleChild(IntPtr parent, uint pid)
     {
@@ -78,14 +81,28 @@ public static class PackageTestWindows
         return window != IntPtr.Zero && GetWindowThreadProcessId(window, out var actual) != 0 &&
             actual == pid && PostMessageW(window, close, IntPtr.Zero, IntPtr.Zero);
     }
+
+    public static int[] WindowSize(IntPtr window)
+    {
+        if (!GetWindowRect(window, out var rect))
+            throw new InvalidOperationException("Could not read the test window bounds.");
+        return new[] { rect.Right - rect.Left, rect.Bottom - rect.Top };
+    }
+
+    public static bool Resize(IntPtr window, int width, int height)
+        => SetWindowPos(window, IntPtr.Zero, 0, 0, width, height, 0x16);
 }
 '@
 
-function Invoke-Button([string]$name, [int]$index = 0) {
+function Find-Buttons([string]$name) {
     $condition = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, $name)
     $root = [Windows.Automation.AutomationElement]::FromHandle($window)
-    $buttons = @($root.FindAll('Descendants', $condition) |
-        Where-Object { $_.Current.ControlType -eq [Windows.Automation.ControlType]::Button })
+    $root.FindAll('Descendants', $condition) |
+        Where-Object { $_.Current.ControlType -eq [Windows.Automation.ControlType]::Button }
+}
+
+function Invoke-Button([string]$name, [int]$index = 0) {
+    $buttons = @(Find-Buttons $name)
     if ($buttons.Count -le $index) { throw "Missing button $name ($index)." }
     $buttons[$index].GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
 }
@@ -239,6 +256,26 @@ try {
     $unexpectedModules = ($app.Modules.ModuleName + $ssh.Modules.ModuleName) |
         Where-Object { $_ -match "$browser|^(coreclr|hostfxr|hostpolicy)\.dll$" }
     if ($unexpectedModules) { throw "Unexpected runtime modules: $($unexpectedModules -join ', ')" }
+    Wait-For { [PackageTestWindows]::HasVisibleChild($window, $ssh.Id) } 'the visible embedded terminal'
+    $windowSize = [PackageTestWindows]::WindowSize($window)
+    if (-not [PackageTestWindows]::Resize($window, 820, 590)) { throw 'Could not resize the test workspace.' }
+    Invoke-Button '编辑' 0
+    Wait-For { (Has-Label '连接属性') -and -not [PackageTestWindows]::HasVisibleChild($window, $ssh.Id) } 'the connection editor above the terminal'
+    Invoke-Button '高级选项'
+    Wait-For { Has-Label '收起高级选项' } 'the expanded editor'
+    $windowBounds = [Windows.Automation.AutomationElement]::FromHandle($window).Current.BoundingRectangle
+    foreach ($action in @('取消', '保存')) {
+        $button = Find-Buttons $action | Select-Object -First 1
+        if (-not $button -or -not $windowBounds.Contains($button.Current.BoundingRectangle) -or
+            $button.Current.BoundingRectangle.IsEmpty) {
+            throw "The compact connection editor does not show $action."
+        }
+    }
+    Invoke-Button '保存'
+    Wait-For { (Has-Label '已保存连接') -and [PackageTestWindows]::HasVisibleChild($window, $ssh.Id) } 'the same terminal after saving the connection'
+    if (-not [PackageTestWindows]::Resize($window, $windowSize[0], $windowSize[1])) { throw 'Could not restore the test workspace dimensions.' }
+    Write-Output 'PASS compact connection editor actions remain visible above an embedded terminal'
+
     if ($RejectUntrustedRdp) {
         Write-MemorySample 'ssh'
         Write-Output 'PASS SSH after RDP authentication failure, saved terminal settings and app-local Visual C++ runtime'

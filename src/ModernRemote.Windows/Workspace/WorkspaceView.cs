@@ -18,7 +18,8 @@ public sealed partial class WorkspacePage
         ? active.Session.Message ?? $"{Status(active.Session.Phase)} · {active.Session.Target.Protocol}"
         : SelectedEntry is { Folder: false } selected ? ConnectionStore.Resolve(selected, _data.Entries).Host
         : "从左侧选择连接，或打开临时连接。";
-    private string WorkspaceNotice => _notice.Length == 0 ? $"{_data.Entries.Count(entry => !entry.Folder)} 个已保存连接" : _notice;
+    private string WorkspaceNotice => _notice.Length == 0 || _draft is not null
+        ? $"{_data.Entries.Count(entry => !entry.Folder)} 个已保存连接" : _notice;
 
     private IReadOnlyList<TreeRow> GetVisibleRows()
     {

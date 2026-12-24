@@ -171,8 +171,23 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
             tool('type_text', target=selector, text=text)
 
         def scroll_dialog_end():
-            tool('scroll', target='.workspace-dialog', deltaY=-590)
+            tool('scroll', target='.editor-body', deltaY=-590)
             time.sleep(0.35)
+
+        def element_box(selector):
+            return json.loads(tool('get_tree', target=selector)['content'][0]['text'])['nodes'][0]
+
+        def editor_chrome(height):
+            header = element_box('.editor-heading')
+            body = element_box('.editor-body')
+            footer = element_box('.editor-footer')
+            assert header['y'] >= 12 and footer['y'] + footer['height'] <= height - 11
+            assert header['y'] + header['height'] <= body['y'] + 1
+            assert body['y'] + body['height'] <= footer['y'] + 1
+            for selector in ('.cancel-dialog', '.save-connection'):
+                button = element_box(selector)
+                assert footer['y'] <= button['y'] < button['y'] + button['height'] <= footer['y'] + footer['height']
+            return (header['y'], footer['y'])
 
         def connection_action(name, action='tree-edit'):
             nodes = json.loads(read())['nodes']
@@ -201,7 +216,7 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         assert any(node.get('name') == 'PuTTY 会话名称' and node['role'] == 'textbox' for node in a11y)
         shot('workspace-putty-session-wide.png')
         tool('resize', width=820, height=590)
-        tool('scroll', target='.workspace-dialog', deltaY=-460)
+        tool('scroll', target='.editor-body', deltaY=-460)
         time.sleep(0.35)
         tool('wait_frames', frames=2)
         shot('workspace-putty-session-compact.png')
@@ -226,7 +241,6 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         tool('click', target='.advanced-options')
         tool('click', target='.editor-gateway-mode')
         assert '始终使用网关' in read()
-        scroll_dialog_end()
         tool('click', target='.save-connection')
         connection_action('新测试服务器', 'tree-open')
         assert '已启用 RD Gateway，请在连接属性中填写网关地址' in read()
@@ -237,7 +251,6 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         tool('click', target='.editor-gateway-mode')
         for device in ('printers', 'ports', 'smart-cards', 'redirect-keys'):
             tool('click', target='.editor-' + device)
-        scroll_dialog_end()
         tool('click', target='.save-connection')
         connection_action('新测试服务器')
         tool('click', target='.advanced-options')
@@ -250,7 +263,6 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
             tool('press_key', key='Tab')
         shot('workspace-rdp-options-compact.png')
         tool('resize', width=1100, height=860)
-        scroll_dialog_end()
         tool('click', target='.cancel-dialog')
 
         connection_action('Migrated; server')
@@ -275,7 +287,7 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         enter('.editor-name', '运维组')
         tool('click', target='.advanced-options')
         enter('.editor-user', 'relay')
-        tool('scroll', target='.workspace-dialog', deltaY=-530)
+        tool('scroll', target='.editor-body', deltaY=-530)
         time.sleep(0.35)
         tool('click', target='.save-connection')
         enter('.connection-search', '部署')
@@ -374,12 +386,12 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         tool('click', target='.remember-gateway-password')
         enter('.editor-gateway-password', 'Synthetic gateway password')
         assert 'Synthetic gateway password' not in tool('get_accessibility_tree')['content'][0]['text']
-        scroll_dialog_end()
         tool('click', target='.save-connection')
         connection_action('Windows 工作站')
         tool('click', target='.advanced-options')
         state = read()
         a11y = tool('get_accessibility_tree')['content'][0]['text']
+        editor_chrome(940)
         shot('workspace-gateway-credentials-wide.png')
         missing = [label for label in ('网关密码 · 已保存', '独立网关凭据', '网关用户名', '网关域') if label not in state and label not in a11y]
         assert not missing, missing
@@ -390,15 +402,21 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         assert 'Synthetic gateway password' not in read()
         tool('click', target='.advanced-options')
         tool('resize', width=820, height=590)
-        tool('scroll', target='.workspace-dialog', deltaY=-530)
+        chrome_before_scroll = editor_chrome(590)
+        gateway_before_scroll = element_box('.show-gateway-password')
+        tool('scroll', target='.editor-body', deltaY=-530)
         time.sleep(0.35)
         tool('wait_frames', frames=2)
-        gateway_button = json.loads(tool('get_tree', target='.show-gateway-password')['content'][0]['text'])['nodes'][0]
-        assert 12 <= gateway_button['y'] and gateway_button['y'] + gateway_button['height'] <= 578
+        gateway_button = element_box('.show-gateway-password')
+        body = element_box('.editor-body')
+        assert gateway_button['y'] < gateway_before_scroll['y']
+        assert body['y'] <= gateway_button['y'] and gateway_button['y'] + gateway_button['height'] <= body['y'] + body['height']
+        assert editor_chrome(590) == chrome_before_scroll
         shot('workspace-gateway-credentials-compact.png')
+        tool('resize', width=700, height=520)
+        editor_chrome(520)
         tool('resize', width=1180, height=940)
         tool('click', target='.remove-gateway-password')
-        scroll_dialog_end()
         tool('click', target='.save-connection')
         connection_action('Windows 工作站')
         tool('click', target='.advanced-options')
@@ -424,6 +442,12 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         tool('type_text', target=field, text='16x64')
         tool('click', target='.save-connection')
         wait_for('请输入有效的宽和高')
+        editor_chrome(590)
+        notice = element_box('.editor-notice')
+        footer = element_box('.editor-footer')
+        assert footer['y'] <= notice['y'] and notice['y'] + notice['height'] <= footer['y'] + footer['height']
+        scroll_dialog_end()
+        shot('workspace-editor-validation-compact.png')
         tool('click', target=field)
         tool('press_key', key='Ctrl+A')
         tool('type_text', target=field, text='1440x900')
@@ -453,13 +477,12 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         assert any(node.get('name') == 'RDP 负载均衡令牌' and node['role'] == 'textbox' for node in nodes)
         shot('workspace-rdp-route-wide.png')
         tool('resize', width=820, height=590)
-        tool('scroll', target='.workspace-dialog', deltaY=-320)
+        tool('scroll', target='.editor-body', deltaY=-320)
         time.sleep(0.35)
         route = json.loads(tool('get_tree', target='.editor-rdp-route')['content'][0]['text'])['nodes'][0]
         assert 12 <= route['y'] and route['y'] + route['height'] <= 578, route
         shot('workspace-rdp-route-compact.png')
         tool('resize', width=1180, height=940)
-        scroll_dialog_end()
         tool('click', target='.save-connection')
         updated = exported_entry('Windows 工作站')
         assert updated['RdpLoadBalanceInfo'] == 'tsv://Fixture.1.测试' and updated['RdpServerAuthentication'] == 'Require'

@@ -121,12 +121,13 @@
     {
         <AwAUI.Controls.Primitives.FocusScope Loop="true" Trapped="true">
             <div class="dialog-backdrop absolute inset-0 flex items-center justify-center p-3">
-                <div class="workspace-dialog flex flex-col gap-2 overflow-auto rounded-lg p-5" role="dialog" aria-modal="true" aria-labelledby="workspace-dialog-title">
-                    @if (_draft is { } draft)
+                <div class="workspace-dialog flex min-h-0 flex-col overflow-hidden rounded-lg" role="dialog" aria-modal="true" aria-labelledby="workspace-dialog-title">
+                    @if (_draft is { } draft && DescribeEditor(draft) is { } editor)
                     {
-                        @if (DescribeEditor(draft) is { } editor)
-                        {
+                        <div class="editor-heading shrink-0 px-5 pb-2 pt-4">
                             <text id="workspace-dialog-title" class="dialog-title">@editor.Title</text>
+                        </div>
+                        <div class="editor-body flex min-h-0 flex-col gap-2 overflow-auto px-5 py-2">
                             <WorkspaceField Selector="editor-name" Label="名称" Value="@draft.Name" Hint="显示名称" Change="@(value => draft.Name = value)" />
                             <div class="dialog-actions">
                                 <text class="field-label">@editor.Location</text>
@@ -301,69 +302,83 @@
                                         ChangeOverride="@(() => OverrideText(() => draft.SshHostKey, next => draft.SshHostKey = next, editor.SshHostKey.Effective))" />
                                 }
                             }
-                            <div class="dialog-actions">
+                        </div>
+                        <div class="editor-footer flex shrink-0 flex-col gap-2 px-5 py-3">
+                            @if (_notice.Length != 0)
+                            {
+                                <div class="editor-notice max-h-20 overflow-auto" role="status">
+                                    <text class="editor-notice-text workspace-muted text-xs">@_notice</text>
+                                </div>
+                            }
+                            <div class="flex items-center gap-2">
                                 @if (editor.Known)
                                 {
                                     <AwAUI.UI.Button class="command delete-connection" @onclick="_ => Perform(DeleteDraft)">删除</AwAUI.UI.Button>
                                 }
+                                <div class="flex-1"></div>
                                 <AwAUI.UI.Button class="command cancel-dialog" @onclick="_ => Perform(CloseDialog)">取消</AwAUI.UI.Button>
                                 <AwAUI.UI.Button class="command command-primary save-connection" @onclick="_ => Perform(SaveDraft)">保存</AwAUI.UI.Button>
                             </div>
-                        }
-                    }
-                    else if (_importResult is { } importResult)
-                    {
-                        <text id="workspace-dialog-title" class="dialog-title">导入结果</text>
-                        <text class="text-sm">@importResult.Summary</text>
-                        <div class="import-details flex min-w-0 flex-col gap-2 rounded p-2">
-                            @foreach (var detail in importResult.Details)
-                            {
-                                <text @key="@(detail)" class="import-detail text-sm">@detail</text>
-                            }
-                        </div>
-                        <div class="flex justify-end">
-                            <AwAUI.UI.Button class="command command-primary close-import-result" @onclick="_ => Perform(CloseDialog)">完成</AwAUI.UI.Button>
-                        </div>
-                    }
-                    else if (_fileAction is { } fileAction)
-                    {
-                        <text id="workspace-dialog-title" class="dialog-title">@(fileAction == "导入" ? "导入连接" : "导出连接")</text>
-                        <WorkspaceField Selector="connection-file-path" Value="@_filePath" Hint="@(fileAction == "导入" ? "选择 XML、CSV 或 JSON 连接文件" : "JSON 文件的完整路径")" Change="@(value => _filePath = value)" />
-                        <div class="dialog-actions">
-                            <AwAUI.UI.Button class="command browse-connection-file" @onclick="() => _ = ChooseFileAsync()">浏览</AwAUI.UI.Button>
-                            <AwAUI.UI.Button class="command cancel-dialog" @onclick="_ => Perform(CloseDialog)">取消</AwAUI.UI.Button>
-                            <AwAUI.UI.Button class="command command-primary confirm-file-action" @onclick="_ => Perform(RunFileAction)">@fileAction</AwAUI.UI.Button>
-                        </div>
-                    }
-                    else if (_quickDialog)
-                    {
-                        <text id="workspace-dialog-title" class="dialog-title">临时连接</text>
-                        <div class="dialog-actions">
-                            <AwAUI.UI.Button class="command quick-protocol" @onclick="_ => Perform(() => _quickSsh = !_quickSsh)">@(_quickSsh ? "SSH ▾" : "RDP ▾")</AwAUI.UI.Button>
-                            <WorkspaceField Selector="quick-host" Value="@_quick" Hint="主机地址，可附加端口" Change="@(value => _quick = value)" Submit="@(() => Perform(QuickConnect))" />
-                        </div>
-                        <div class="dialog-actions">
-                            <AwAUI.UI.Button class="command cancel-dialog" @onclick="_ => Perform(CloseDialog)">取消</AwAUI.UI.Button>
-                            <AwAUI.UI.Button class="command command-primary quick-connect" @onclick="_ => Perform(QuickConnect)">连接</AwAUI.UI.Button>
                         </div>
                     }
                     else
                     {
-                        <text id="workspace-dialog-title" class="dialog-title">设置</text>
-                        <WorkspaceField Label="PuTTYNG 路径" Selector="putty-path" Value="@_putty" Hint="留空时使用程序目录下的 PuTTYNG.exe" Change="@(value => _putty = value)" />
-                        <div class="dialog-actions">
-                            <text class="field-label">连接侧栏宽度</text>
-                            <AwAUI.UI.Button class="command narrow-sidebar" @onclick="_ => Perform(() => ChangeWidth(-20))">−</AwAUI.UI.Button>
-                            <text>@($"{_data.SidebarWidth} px")</text>
-                            <AwAUI.UI.Button class="command widen-sidebar" @onclick="_ => Perform(() => ChangeWidth(20))">＋</AwAUI.UI.Button>
+                        <div class="flex min-h-0 flex-col gap-2 overflow-auto p-5">
+                            @if (_importResult is { } importResult)
+                            {
+                                <text id="workspace-dialog-title" class="dialog-title">导入结果</text>
+                                <text class="text-sm">@importResult.Summary</text>
+                                <div class="import-details flex min-w-0 flex-col gap-2 rounded p-2">
+                                    @foreach (var detail in importResult.Details)
+                                    {
+                                        <text @key="@(detail)" class="import-detail text-sm">@detail</text>
+                                    }
+                                </div>
+                                <div class="flex justify-end">
+                                    <AwAUI.UI.Button class="command command-primary close-import-result" @onclick="_ => Perform(CloseDialog)">完成</AwAUI.UI.Button>
+                                </div>
+                            }
+                            else if (_fileAction is { } fileAction)
+                            {
+                                <text id="workspace-dialog-title" class="dialog-title">@(fileAction == "导入" ? "导入连接" : "导出连接")</text>
+                                <WorkspaceField Selector="connection-file-path" Value="@_filePath" Hint="@(fileAction == "导入" ? "选择 XML、CSV 或 JSON 连接文件" : "JSON 文件的完整路径")" Change="@(value => _filePath = value)" />
+                                <div class="dialog-actions">
+                                    <AwAUI.UI.Button class="command browse-connection-file" @onclick="() => _ = ChooseFileAsync()">浏览</AwAUI.UI.Button>
+                                    <AwAUI.UI.Button class="command cancel-dialog" @onclick="_ => Perform(CloseDialog)">取消</AwAUI.UI.Button>
+                                    <AwAUI.UI.Button class="command command-primary confirm-file-action" @onclick="_ => Perform(RunFileAction)">@fileAction</AwAUI.UI.Button>
+                                </div>
+                            }
+                            else if (_quickDialog)
+                            {
+                                <text id="workspace-dialog-title" class="dialog-title">临时连接</text>
+                                <div class="dialog-actions">
+                                    <AwAUI.UI.Button class="command quick-protocol" @onclick="_ => Perform(() => _quickSsh = !_quickSsh)">@(_quickSsh ? "SSH ▾" : "RDP ▾")</AwAUI.UI.Button>
+                                    <WorkspaceField Selector="quick-host" Value="@_quick" Hint="主机地址，可附加端口" Change="@(value => _quick = value)" Submit="@(() => Perform(QuickConnect))" />
+                                </div>
+                                <div class="dialog-actions">
+                                    <AwAUI.UI.Button class="command cancel-dialog" @onclick="_ => Perform(CloseDialog)">取消</AwAUI.UI.Button>
+                                    <AwAUI.UI.Button class="command command-primary quick-connect" @onclick="_ => Perform(QuickConnect)">连接</AwAUI.UI.Button>
+                                </div>
+                            }
+                            else
+                            {
+                                <text id="workspace-dialog-title" class="dialog-title">设置</text>
+                                <WorkspaceField Label="PuTTYNG 路径" Selector="putty-path" Value="@_putty" Hint="留空时使用程序目录下的 PuTTYNG.exe" Change="@(value => _putty = value)" />
+                                <div class="dialog-actions">
+                                    <text class="field-label">连接侧栏宽度</text>
+                                    <AwAUI.UI.Button class="command narrow-sidebar" @onclick="_ => Perform(() => ChangeWidth(-20))">−</AwAUI.UI.Button>
+                                    <text>@($"{_data.SidebarWidth} px")</text>
+                                    <AwAUI.UI.Button class="command widen-sidebar" @onclick="_ => Perform(() => ChangeWidth(20))">＋</AwAUI.UI.Button>
+                                </div>
+                                <div class="dialog-actions">
+                                    <AwAUI.UI.Button class="command command-primary close-settings" @onclick="_ => Perform(SaveSettings)">完成</AwAUI.UI.Button>
+                                </div>
+                            }
+                            @if (_notice.Length != 0 && _importResult is null)
+                            {
+                                <text class="workspace-muted text-xs">@_notice</text>
+                            }
                         </div>
-                        <div class="dialog-actions">
-                            <AwAUI.UI.Button class="command command-primary close-settings" @onclick="_ => Perform(SaveSettings)">完成</AwAUI.UI.Button>
-                        </div>
-                    }
-                    @if (_notice.Length != 0 && _importResult is null)
-                    {
-                        <text class="workspace-muted text-xs">@_notice</text>
                     }
                 </div>
             </div>
