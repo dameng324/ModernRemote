@@ -196,8 +196,15 @@
                                             ChangeOverride="@(() => OverrideText(() => draft.Gateway, next => draft.Gateway = next, editor.Gateway.Effective))" />
                                     </div>
                                     <div class="dialog-actions">
+                                        <text class="field-label">网关模式</text>
+                                        <AwAUI.UI.Button class="command editor-gateway-mode" @onclick="_ => Perform(() => draft.GatewayMode = NextGatewayMode(draft.GatewayMode))">@editor.GatewayMode</AwAUI.UI.Button>
+                                    </div>
+                                    <div class="dialog-actions">
                                         <AwAUI.UI.Button class="command editor-clipboard" @onclick="_ => Perform(() => draft.Clipboard = Next(draft.Clipboard))">@editor.Clipboard</AwAUI.UI.Button>
                                         <AwAUI.UI.Button class="command editor-drives" @onclick="_ => Perform(() => draft.Drives = Next(draft.Drives))">@editor.Drives</AwAUI.UI.Button>
+                                        <AwAUI.UI.Button class="command editor-printers" @onclick="_ => Perform(() => draft.Printers = Next(draft.Printers))">@editor.Printers</AwAUI.UI.Button>
+                                        <AwAUI.UI.Button class="command editor-ports" @onclick="_ => Perform(() => draft.Ports = Next(draft.Ports))">@editor.Ports</AwAUI.UI.Button>
+                                        <AwAUI.UI.Button class="command editor-smart-cards" @onclick="_ => Perform(() => draft.SmartCards = Next(draft.SmartCards))">@editor.SmartCards</AwAUI.UI.Button>
                                     </div>
                                 }
                                 @if (editor.Effective.Protocol == "SSH" || draft.Entry.Folder)

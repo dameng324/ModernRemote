@@ -128,27 +128,54 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
             tool('click', target=selector)
             tool('type_text', target=selector, text=text)
 
-        def edit_connection(name):
+        def connection_action(name, action='tree-edit'):
             nodes = json.loads(read())['nodes']
             by_ref = {node['ref']: node for node in nodes}
             text = next(node for node in nodes if node.get('text', '').endswith(name))
             row = text
             while 'tree-row' not in row.get('classes', '').split():
                 row = by_ref[row['parent']]
-            edit = next(node['ref'] for node in nodes if node.get('parent') == row['ref'] and 'tree-edit' in node.get('classes', '').split())
-            tool('click', target=edit)
+            control = next(node['ref'] for node in nodes if node.get('parent') == row['ref'] and action in node.get('classes', '').split())
+            tool('click', target=control)
 
-        edit_connection('新测试服务器')
+        connection_action('新测试服务器')
         state = read()
         assert '密码 · 已保存' in state and 'Synthetic workspace password' not in state
         tool('click', target='.remove-password')
         tool('click', target='.save-connection')
-        edit_connection('新测试服务器')
+        connection_action('新测试服务器')
         state = read()
         assert '密码 · 无' in state and 'show-password' not in state
         tool('click', target='.cancel-dialog')
 
-        edit_connection('Migrated; server')
+        connection_action('新测试服务器')
+        tool('click', target='.advanced-options')
+        tool('click', target='.editor-gateway-mode')
+        assert '始终使用网关' in read()
+        tool('click', target='.save-connection')
+        connection_action('新测试服务器', 'tree-open')
+        assert '已启用 RD Gateway，请在连接属性中填写网关地址' in read()
+
+        connection_action('新测试服务器')
+        tool('click', target='.advanced-options')
+        enter('.editor-gateway', 'gateway.example.test')
+        tool('click', target='.editor-gateway-mode')
+        for device in ('printers', 'ports', 'smart-cards'):
+            tool('click', target='.editor-' + device)
+        tool('click', target='.save-connection')
+        connection_action('新测试服务器')
+        tool('click', target='.advanced-options')
+        state = read()
+        assert all(label in state for label in ('直连失败时使用网关', '打印机 · 开启', '串口和并口 · 开启', '智能卡 · 开启'))
+        shot('workspace-rdp-options.png')
+        tool('resize', width=820, height=590)
+        for _ in range(7):
+            tool('press_key', key='Tab')
+        shot('workspace-rdp-options-compact.png')
+        tool('resize', width=1100, height=860)
+        tool('click', target='.cancel-dialog')
+
+        connection_action('Migrated; server')
         assert 'fixture-only' not in read()
         tool('click', target='.show-password')
         assert 'fixture-only' not in wait_for('已取消 Windows Hello 验证')
@@ -161,7 +188,7 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         assert 'fixture-only' not in wait_for('密码已复制')
         tool('click', target='.show-password')
         tool('click', target='.cancel-dialog')
-        edit_connection('Migrated; server')
+        connection_action('Migrated; server')
         time.sleep(0.5)
         assert 'fixture-only' not in read()
         tool('click', target='.cancel-dialog')
@@ -172,7 +199,7 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         enter('.editor-user', 'relay')
         tool('click', target='.save-connection')
         enter('.connection-search', '部署')
-        edit_connection('部署服务器')
+        connection_action('部署服务器')
         tool('click', target='.choose-parent')
         nodes = json.loads(read())['nodes']
         by_ref = {node['ref']: node for node in nodes}
@@ -187,13 +214,13 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         a11y = json.dumps(json.loads(tool('get_accessibility_tree')['content'][0]['text']), ensure_ascii=False)
         assert folder_path + ' · relay' in a11y
         tool('click', target='.save-connection')
-        edit_connection('部署服务器')
+        connection_action('部署服务器')
         tool('click', target='.editor-user-inherit')
         tool('click', target='.editor-user')
         tool('press_key', key='Ctrl+A')
         tool('press_key', key='Backspace')
         tool('click', target='.save-connection')
-        edit_connection('部署服务器')
+        connection_action('部署服务器')
         a11y = json.dumps(json.loads(tool('get_accessibility_tree')['content'][0]['text']), ensure_ascii=False)
         assert '留空以覆盖继承值' in a11y and '运维组 · relay' not in a11y
         shot('workspace-inheritance.png')
@@ -219,7 +246,7 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         assert '请输入主机名或地址' in read() and 'workspace-dialog' in read()
         tool('press_key', key='Escape')
         assert 'workspace-dialog' not in read()
-        print('PASS workspace, reconnect, inheritance and credential consent lifecycle')
+        print('PASS workspace, reconnect, inheritance, RDP options and credential consent lifecycle')
     finally:
         proc.stdin.close()
         try:

@@ -5,6 +5,9 @@ using System.Xml.Linq;
 
 namespace ModernRemote.Storage;
 
+[JsonConverter(typeof(JsonStringEnumConverter<RdpGatewayMode>))]
+internal enum RdpGatewayMode { Never, Always, Detect }
+
 internal sealed record ConnectionEntry(Guid Id, Guid? Parent, bool Folder, string Name)
 {
     public string? Protocol { get; init; }
@@ -13,9 +16,13 @@ internal sealed record ConnectionEntry(Guid Id, Guid? Parent, bool Folder, strin
     public string? User { get; init; }
     public string? Domain { get; init; }
     public string? Gateway { get; init; }
+    public RdpGatewayMode? GatewayMode { get; init; }
     public string? SshHostKey { get; init; }
     public bool? RedirectClipboard { get; init; }
     public bool? RedirectDrives { get; init; }
+    public bool? RedirectPrinters { get; init; }
+    public bool? RedirectPorts { get; init; }
+    public bool? RedirectSmartCards { get; init; }
     public Guid? Credential { get; init; }
     public bool RequiresPassword { get; init; }
     public bool IgnoreInheritedPassword { get; init; }
@@ -27,6 +34,11 @@ internal sealed record ConnectionTarget(string Name, string Protocol, string Hos
     string Domain = "", string Gateway = "", bool RedirectClipboard = true, bool RedirectDrives = false,
     Guid? Credential = null, bool RequiresPassword = false, string? SshHostKey = null)
 {
+    public RdpGatewayMode GatewayMode { get; init; }
+    public bool RedirectPrinters { get; init; }
+    public bool RedirectPorts { get; init; }
+    public bool RedirectSmartCards { get; init; }
+
     internal static int DefaultPort(string protocol) => protocol == "SSH" ? 22 : 3389;
     internal static bool Supports(string protocol) => protocol is "RDP" or "SSH";
 }
@@ -99,17 +111,29 @@ internal sealed class ConnectionStore(string directory)
         var chain = entries.Lineage(entry).ToList();
         var protocol = chain.Select(item => item.Protocol).FirstOrDefault(value => value is not null) ?? "RDP";
         var credential = chain.FirstOrDefault(item => item.HasPasswordRule);
+        var gateway = chain.Select(item => item.Gateway).FirstOrDefault(value => value is not null)?.Trim() ?? "";
+        var gatewayMode = chain.FirstOrDefault(DefinesGatewayMode)?.GatewayMode
+            ?? (gateway.Length == 0 ? RdpGatewayMode.Never : RdpGatewayMode.Always);
         return new(entry.Name, protocol,
             chain.Select(item => item.Host).FirstOrDefault(value => value is not null) ?? "",
             chain.Select(item => item.Port).FirstOrDefault(value => value.HasValue) ?? ConnectionTarget.DefaultPort(protocol),
             chain.Select(item => item.User).FirstOrDefault(value => value is not null) ?? "",
             chain.Select(item => item.Domain).FirstOrDefault(value => value is not null) ?? "",
-            chain.Select(item => item.Gateway).FirstOrDefault(value => value is not null) ?? "",
+            gateway,
             chain.Select(item => item.RedirectClipboard).FirstOrDefault(value => value.HasValue) ?? true,
             chain.Select(item => item.RedirectDrives).FirstOrDefault(value => value.HasValue) ?? false,
             credential?.Credential, credential?.RequiresPassword ?? false,
-            chain.Select(item => item.SshHostKey).FirstOrDefault(value => value is not null));
+            chain.Select(item => item.SshHostKey).FirstOrDefault(value => value is not null))
+        {
+            GatewayMode = gatewayMode,
+            RedirectPrinters = chain.Select(item => item.RedirectPrinters).FirstOrDefault(value => value.HasValue) ?? false,
+            RedirectPorts = chain.Select(item => item.RedirectPorts).FirstOrDefault(value => value.HasValue) ?? false,
+            RedirectSmartCards = chain.Select(item => item.RedirectSmartCards).FirstOrDefault(value => value.HasValue) ?? false,
+        };
     }
+
+    // An explicit empty host in older profiles disabled the gateway for that branch.
+    internal static bool DefinesGatewayMode(ConnectionEntry entry) => entry.GatewayMode.HasValue || entry.Gateway == "";
 }
 
 internal static class ConnectionImport
@@ -170,9 +194,13 @@ internal static class ConnectionImport
                 Port = int.TryParse(ReadValue(node, "Port"), out var port) && port is > 0 and <= 65535 ? port : null,
                 User = ReadValue(node, "Username"),
                 Domain = ReadValue(node, "Domain"),
-                Gateway = Gateway(ReadValue(node, "RDGatewayHostname"), ReadValue(node, "RDGatewayUsageMethod")),
+                Gateway = ReadValue(node, "RDGatewayHostname")?.Trim(),
+                GatewayMode = ReadGatewayMode(ReadValue(node, "RDGatewayUsageMethod")),
                 RedirectClipboard = ReadFlag(node, "RedirectClipboard"),
                 RedirectDrives = ReadFlag(node, "RedirectDiskDrives"),
+                RedirectPrinters = ReadFlag(node, "RedirectPrinters"),
+                RedirectPorts = ReadFlag(node, "RedirectPorts"),
+                RedirectSmartCards = ReadFlag(node, "RedirectSmartCards"),
                 RequiresPassword = !string.IsNullOrEmpty(password),
                 IgnoreInheritedPassword = password == "",
             });
@@ -187,8 +215,8 @@ internal static class ConnectionImport
     private static bool? ReadFlag(XElement node, string name)
         => bool.TryParse(ReadValue(node, name), out var enabled) ? enabled : null;
 
-    internal static string? Gateway(string? host, string? usage)
-        => string.Equals(usage, "Never", StringComparison.OrdinalIgnoreCase) ? "" : host;
+    internal static RdpGatewayMode? ReadGatewayMode(string? value)
+        => Enum.TryParse<RdpGatewayMode>(value, ignoreCase: true, out var mode) && Enum.IsDefined(mode) ? mode : null;
 }
 
 internal static class EntryLookup
@@ -221,6 +249,8 @@ internal static class EntryLookup
         {
             if (entry is null || entry.Name is null)
                 throw new InvalidDataException("连接文件含有无效的连接或目录。");
+            if (entry.GatewayMode is { } mode && !Enum.IsDefined(mode))
+                throw new InvalidDataException("连接文件含有无法识别的 RD Gateway 模式。");
             if (!nodes.TryAdd(entry.Id, entry))
                 throw new InvalidDataException("连接文件含有重复 ID。");
         }

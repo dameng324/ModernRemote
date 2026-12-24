@@ -34,6 +34,15 @@ NativeAOT 可执行文件的 `dumpbin /dependents` 匹配 Windows 系统 DLL，�
 
 将上游测试文件下载为 `artifacts/mremoteng-reference/confCons_v2_6.xml` 后追加文件参数，可以复跑实际样例。已验证 18 项连接与目录、SSH2 映射、用户名继承和 JSON 保存回读。 [mRemoteNG v1.76.20](https://github.com/mRemoteNG/mRemoteNG/releases/tag/v1.76.20) · [上游 XML v2.6 样例](https://github.com/mRemoteNG/mRemoteNG/blob/068f5942e73a0b4e3c461d861216788ac5a4958a/mRemoteNGTests/Resources/confCons_v2_6.xml)
 
+## RD Gateway 与设备重定向
+
+- 连接文件回归覆盖三种网关模式、网关地址及各自的继承行为、旧版 ModernRemote 非空或显式空网关、XML 与 CSV 的设备重定向，以及 JSON 保存回读。Headless MCP 验证了网关缺地址提示、高级选项修改和保存后重新打开。
+- `dotnet run --project validation/RdpOptionsProbe` 实例化 Windows 内置的 ActiveX 并使用正式应用的配置代码。普通 .NET 和 NativeAOT 均回读了三种网关模式及显式网关配置、60 秒控件连接超时，并核对了剪贴板、驱动器、打印机、串口和并口、智能卡重定向的开启及关闭值。该探针仅检查控件设置。
+- NativeAOT 回环联调中，「不使用网关」成功连接 xrdp，切换到 OpenSSH 时保持 RDP 在线。「始终使用网关」遇到不可达的回环网关时没有改走直连。「直连失败时使用网关」在两个回环网关地址下都超时，xrdp 未记录登录。关闭正在连接不可达网关的应用时，诊断构建确认会话宿主已销毁且主窗体已关闭，应用进程仍存活超过 12 秒。
+- 当前用户无法枚举 Hyper-V 虚拟机。隔离 Windows Sandbox 的启动测试返回超时 `0x800705b4`，未启动可供连接的 Windows 来宾。真实 Windows RDP 和 RD Gateway 登录，以及远端能否访问重定向设备，仍需在自有测试端点验收。
+
+[Microsoft ActiveX 网关模式](https://learn.microsoft.com/en-us/windows/win32/termserv/imsrdpclienttransportsettings-gatewayusagemethod) · [显式网关配置](https://learn.microsoft.com/en-us/windows/win32/termserv/imsrdpclienttransportsettings-gatewayprofileusagemethod)
+
 ## 2026-12-24 实测
 
 环境为 Windows 11 Pro x64、.NET 10、AwAUI `0.3.16` 和 PuTTYNG `v0.85.0.1x64`。RDP 和 SSH 服务运行于一次性 Debian 容器，宿主端口只绑定到 `127.0.0.1`。PuTTYNG 从上游 Release 获取，SHA-256 与 GitHub 发布资产摘要一致。

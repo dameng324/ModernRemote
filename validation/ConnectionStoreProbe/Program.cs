@@ -13,10 +13,12 @@ try
     Require(store.Load(out var recovered).Entries.Count == 0 && !recovered, "first run");
     var inherited = ConnectionStore.Resolve(child, initial.Entries);
     Require(inherited.User == "ops" && inherited.Port == 22 && inherited.Credential == folder.Credential, "folder inheritance");
+    Require(inherited.GatewayMode == RdpGatewayMode.Always, "legacy nonempty gateway keeps its original behavior");
 
     var explicitBlank = child with { User = "", Gateway = "", IgnoreInheritedPassword = true };
     var target = ConnectionStore.Resolve(explicitBlank, [folder, explicitBlank]);
     Require(target.User == "" && target.Gateway == "" && !target.Credential.HasValue, "explicit blank overrides inheritance");
+    Require(target.GatewayMode == RdpGatewayMode.Never, "legacy blank gateway disables an inherited gateway");
     store.Save(initial);
     store.Save(new([folder, explicitBlank]));
     var saved = store.Load(out recovered);
@@ -67,6 +69,39 @@ try
     Require(csvRows[0].Password == "synthetic-password" && csvRows[1].Entry.Parent == csvRows[0].Entry.Id, "CSV hierarchy and password columns");
     Require(!csvRows[1].Entry.IgnoreInheritedPassword && csvRows[2].Entry.IgnoreInheritedPassword, "CSV empty and inherited passwords remain distinct");
     Console.WriteLine("PASS saved IDs, directory moves, inheritance, XML and CSV, and backup recovery");
+
+    var gatewayXml = Path.Combine(directory.FullName, "gateway.xml");
+    File.WriteAllText(gatewayXml, """
+        <Connections>
+          <Node Type="Container" Name="Gateway folder" Protocol="RDP" RDGatewayHostname="gateway.example.test"
+                RDGatewayUsageMethod="Detect" RedirectPorts="True" RedirectPrinters="True" RedirectSmartCards="True">
+            <Node Type="Connection" Name="Inherited Gateway" InheritRDGatewayUsageMethod="True"
+                  InheritRDGatewayHostname="True" InheritRedirectPorts="True" InheritRedirectSmartCards="True" RedirectPrinters="False" />
+            <Node Type="Connection" Name="No Gateway" InheritRDGatewayHostname="True" RDGatewayUsageMethod="Never" />
+          </Node>
+        </Connections>
+        """);
+    var gatewayEntries = ConnectionImport.Read(gatewayXml, []);
+    var detect = ConnectionStore.Resolve(gatewayEntries[1], gatewayEntries);
+    Require(detect.Gateway == "gateway.example.test" && detect.GatewayMode == RdpGatewayMode.Detect, "XML inherits detect mode and gateway host");
+    Require(detect.RedirectPorts && detect.RedirectSmartCards && !detect.RedirectPrinters, "XML device overrides and inheritance");
+    var direct = ConnectionStore.Resolve(gatewayEntries[2], gatewayEntries);
+    Require(direct.Gateway == detect.Gateway && direct.GatewayMode == RdpGatewayMode.Never, "explicit direct mode retains the hostname");
+    var inheritedBlank = gatewayEntries[1] with { Gateway = "" };
+    Require(ConnectionStore.Resolve(inheritedBlank, gatewayEntries).GatewayMode == RdpGatewayMode.Never,
+        "legacy blank overrides a configured parent gateway mode");
+    recoveryStore.Save(new(gatewayEntries));
+    Require(recoveryStore.Load(out _).Entries.SequenceEqual(gatewayEntries), "gateway modes and device settings survive JSON round trip");
+
+    var gatewayCsv = Path.Combine(directory.FullName, "gateway.csv");
+    File.WriteAllText(gatewayCsv,
+        "Name;Id;Parent;NodeType;Hostname;Protocol;RDGatewayHostname;RDGatewayUsageMethod;RedirectPorts;RedirectPrinters;RedirectSmartCards\n"
+        + "Gateway;rdp;;Connection;desktop.example.test;RDP;gateway.example.test;Always;False;True;True\n");
+    var gatewayCsvRows = ConnectionCsv.Read(gatewayCsv, []);
+    var always = ConnectionStore.Resolve(gatewayCsvRows[0].Entry, []);
+    Require(always.Gateway == detect.Gateway && always.GatewayMode == RdpGatewayMode.Always
+        && !always.RedirectPorts && always.RedirectPrinters && always.RedirectSmartCards, "CSV gateway and device settings");
+    Console.WriteLine("PASS RDP gateway mode and device options across XML, CSV and JSON");
 
     if (args is [var upstreamFixture])
     {

@@ -82,6 +82,7 @@ internal struct Variant
     [FieldOffset(0)] public ushort Type;
     [FieldOffset(8)] public nint Pointer;
     [FieldOffset(8)] public int Int32;
+    [FieldOffset(8)] public uint UInt32;
     [FieldOffset(8)] public short Int16;
 }
 
@@ -93,15 +94,32 @@ internal sealed unsafe class Automation(IDispatchAbi dispatch) : IDisposable
     internal void Call(string member)
         => Dispatch(member, Method, new DispatchArgs(), null);
 
-    internal short GetInt16(string member)
+    internal short GetInt16(string member) => GetInt16(member, VtInt16);
+
+    internal bool GetBoolean(string member) => GetInt16(member, 11) != 0;
+
+    private short GetInt16(string member, ushort type)
     {
         Variant result = default;
         try
         {
             Dispatch(member, PropertyGet, new DispatchArgs(), &result);
-            if (result.Type != VtInt16)
+            if (result.Type != type)
                 throw new InvalidOperationException($"{member}: unexpected variant {result.Type}");
             return result.Int16;
+        }
+        finally { Native.Check(Native.VariantClear(ref result)); }
+    }
+
+    internal string GetString(string member)
+    {
+        Variant result = default;
+        try
+        {
+            Dispatch(member, PropertyGet, default, &result);
+            if (result.Type != VtBstr)
+                throw new InvalidOperationException($"{member}: unexpected variant {result.Type}");
+            return result.Pointer == 0 ? "" : Marshal.PtrToStringBSTR(result.Pointer);
         }
         finally { Native.Check(Native.VariantClear(ref result)); }
     }
@@ -157,6 +175,9 @@ internal sealed unsafe class Automation(IDispatchAbi dispatch) : IDisposable
 
     internal void PutInt32(string member, int value)
         => Put(member, new Variant { Type = VtInt32, Int32 = value });
+
+    internal void PutUInt32(string member, uint value)
+        => Put(member, new Variant { Type = VtUInt32, UInt32 = value });
 
     internal void PutBoolean(string member, bool value)
         => Put(member, new Variant { Type = 11, Int16 = value ? (short)-1 : (short)0 });

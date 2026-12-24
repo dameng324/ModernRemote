@@ -331,6 +331,8 @@ public sealed partial class WorkspacePage
             throw new ArgumentException($"当前版本尚未接入 {target.Protocol}。");
         if (target.Host.Length == 0 || target.Host.StartsWith('-') || target.Host.Any(char.IsWhiteSpace))
             throw new ArgumentException("请输入有效的主机地址。");
+        if (target.Protocol == "RDP" && target.GatewayMode != RdpGatewayMode.Never && target.Gateway.Length == 0)
+            throw new ArgumentException("已启用 RD Gateway，请在连接属性中填写网关地址。");
         if (_preview)
         {
             var preview = new PreviewSession(target);
@@ -401,7 +403,9 @@ public sealed partial class WorkspacePage
         internal string Name = entry.Name, Port = entry.Port?.ToString() ?? "", Password = "";
         internal string? Protocol = entry.Protocol, Host = entry.Host, User = entry.User, Domain = entry.Domain,
             Gateway = entry.Gateway, SshHostKey = entry.SshHostKey;
-        internal bool? Clipboard = entry.RedirectClipboard, Drives = entry.RedirectDrives;
+        internal RdpGatewayMode? GatewayMode = entry.GatewayMode;
+        internal bool? Clipboard = entry.RedirectClipboard, Drives = entry.RedirectDrives, Printers = entry.RedirectPrinters,
+            Ports = entry.RedirectPorts, SmartCards = entry.RedirectSmartCards;
         internal bool Advanced, ChoosingParent;
         internal bool RememberPassword;
         internal PasswordChoice PasswordSource;
@@ -418,8 +422,10 @@ public sealed partial class WorkspacePage
         internal ConnectionEntry Preview() => Entry with
             {
                 Name = Name.Trim(), Parent = Parent, Protocol = Protocol, Host = Host?.Trim(), Port = ParsePort(),
-                User = User?.Trim(), Domain = Domain?.Trim(), Gateway = Gateway?.Trim(), SshHostKey = SshHostKey?.Trim(), RedirectClipboard = Clipboard,
-                RedirectDrives = Drives, Credential = PasswordSource == PasswordChoice.Original ? Entry.Credential : null,
+                User = User?.Trim(), Domain = Domain?.Trim(), Gateway = Gateway?.Trim(), GatewayMode = GatewayMode,
+                SshHostKey = SshHostKey?.Trim(), RedirectClipboard = Clipboard, RedirectDrives = Drives,
+                RedirectPrinters = Printers, RedirectPorts = Ports, RedirectSmartCards = SmartCards,
+                Credential = PasswordSource == PasswordChoice.Original ? Entry.Credential : null,
                 RequiresPassword = PasswordSource == PasswordChoice.Original && Entry.RequiresPassword,
                 IgnoreInheritedPassword = PasswordSource == PasswordChoice.Ignore || PasswordSource == PasswordChoice.Original && Entry.IgnoreInheritedPassword,
             };

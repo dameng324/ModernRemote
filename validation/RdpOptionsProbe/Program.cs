@@ -1,0 +1,79 @@
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.Marshalling;
+using ModernRemote.Sessions;
+using ModernRemote.Storage;
+
+internal static class Program
+{
+    [STAThread]
+    private static void Main()
+    {
+        const string clientClass = "{A0C63C30-F08D-4AB4-907C-34905D770C7D}";
+        Native.Check(Native.OleInitialize(0));
+        var host = Native.CreateWindowEx(0, "STATIC", "", 0x80000000, 0, 0, 640, 480, 0, 0, 0, 0);
+        try
+        {
+            if (host == 0 || !Native.AtlAxWinInit())
+                throw new Win32Exception("Could not create the hidden RDP settings probe.");
+            var result = Native.AtlAxCreateControlEx(clientClass, host, 0, out var container, out var control, Guid.Empty, 0);
+            try
+            {
+                Native.Check(result);
+                var wrappers = new StrategyBasedComWrappers();
+                var instance = wrappers.GetOrCreateObjectForComInstance(control, CreateObjectFlags.UniqueInstance);
+                using var client = new Automation((IDispatchAbi)instance);
+                CheckOptions(client, wrappers);
+            }
+            finally
+            {
+                if (control != 0) Marshal.Release(control);
+                if (container != 0) Marshal.Release(container);
+            }
+        }
+        finally
+        {
+            if (host != 0) Native.DestroyWindow(host);
+            Native.OleUninitialize();
+        }
+    }
+
+    private static void CheckOptions(Automation client, ComWrappers wrappers)
+    {
+        const string gatewayHost = "gateway.example.test";
+        var target = new ConnectionTarget("Settings probe", "RDP", "desktop.example.test", 3390, Gateway: gatewayHost,
+            RedirectClipboard: false, RedirectDrives: true)
+        {
+            RedirectPrinters = true, RedirectPorts = true, RedirectSmartCards = true,
+        };
+        foreach (var (mode, nativeValue) in new[]
+        {
+            (RdpGatewayMode.Never, 0), (RdpGatewayMode.Always, 1), (RdpGatewayMode.Detect, 2),
+        })
+        {
+            RdpOptions.Apply(client, wrappers, target with { GatewayMode = mode });
+            using var gateway = client.GetObject("TransportSettings", wrappers);
+            Require(gateway.GetInt32("GatewayUsageMethod") == nativeValue, $"{mode} maps to the correct ActiveX mode");
+            if (mode != RdpGatewayMode.Never)
+                Require(gateway.GetString("GatewayHostname") == gatewayHost && gateway.GetInt32("GatewayProfileUsageMethod") == 1,
+                    "ActiveX uses the configured hostname and explicit profile");
+        }
+        using var settings = client.GetObject("AdvancedSettings9", wrappers);
+        Require(settings.GetInt32("RDPPort") == 3390 && settings.GetBoolean("SmartSizing"), "port and sizing");
+        Require(settings.GetInt32("overallConnectionTimeout") == RdpOptions.ConnectionTimeoutSeconds, "ActiveX owns its connection timeout");
+        Require(!settings.GetBoolean("RedirectClipboard") && settings.GetBoolean("RedirectDrives")
+            && settings.GetBoolean("RedirectPrinters") && settings.GetBoolean("RedirectPorts")
+            && settings.GetBoolean("RedirectSmartCards"), "enabled and disabled device redirections");
+        RdpOptions.Apply(client, wrappers, new("Defaults", "RDP", "desktop.example.test", 3389));
+        Require(settings.GetBoolean("RedirectClipboard") && !settings.GetBoolean("RedirectDrives")
+            && !settings.GetBoolean("RedirectPrinters") && !settings.GetBoolean("RedirectPorts")
+            && !settings.GetBoolean("RedirectSmartCards"), "default device options reset the control");
+        Console.WriteLine("PASS ActiveX readback of three gateway modes, explicit profile and five device redirection settings");
+    }
+
+    private static void Require(bool condition, string description)
+    {
+        if (!condition)
+            throw new InvalidOperationException(description);
+    }
+}

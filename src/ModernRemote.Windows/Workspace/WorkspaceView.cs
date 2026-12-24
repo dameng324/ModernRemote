@@ -152,6 +152,10 @@ public sealed partial class WorkspacePage
         var effective = ConnectionStore.Resolve(entry, _data.Entries);
         string Source(ConnectionEntry? item) => item is null ? "默认值" : _data.Entries.FolderPath(item.Id);
         string SourceOf(Predicate<ConnectionEntry> match) => Source(inherited.Find(match));
+        var gatewaySource = chain.Find(ConnectionStore.DefinesGatewayMode) ?? chain.Find(item => item.Gateway is not null);
+        var gatewayMode = GatewayModeLabel(effective.GatewayMode);
+        if (draft.GatewayMode is null)
+            gatewayMode = $"{(gatewaySource?.Id == entry.Id ? "随地址" : Source(gatewaySource))} · {gatewayMode}";
 
         var passwordOwner = chain.Find(item => item.HasPasswordRule);
         var passwordStatus = effective.RequiresPassword ? "需重新输入" : effective.Credential.HasValue ? "已保存" : "无";
@@ -164,10 +168,29 @@ public sealed partial class WorkspacePage
             DescribeField(draft.User, effective.User, SourceOf(item => item.User is not null)),
             DescribeField(draft.Domain, effective.Domain, SourceOf(item => item.Domain is not null)),
             DescribeField(draft.Gateway, effective.Gateway, SourceOf(item => item.Gateway is not null)),
+            gatewayMode,
             DescribeField(draft.SshHostKey, effective.SshHostKey ?? "", SourceOf(item => item.SshHostKey is not null)),
             $"剪贴板 · {Flag(draft.Clipboard, effective.RedirectClipboard, SourceOf(item => item.RedirectClipboard.HasValue))}",
-            $"驱动器 · {Flag(draft.Drives, effective.RedirectDrives, SourceOf(item => item.RedirectDrives.HasValue))}");
+            $"驱动器 · {Flag(draft.Drives, effective.RedirectDrives, SourceOf(item => item.RedirectDrives.HasValue))}",
+            $"打印机 · {Flag(draft.Printers, effective.RedirectPrinters, SourceOf(item => item.RedirectPrinters.HasValue))}",
+            $"串口和并口 · {Flag(draft.Ports, effective.RedirectPorts, SourceOf(item => item.RedirectPorts.HasValue))}",
+            $"智能卡 · {Flag(draft.SmartCards, effective.RedirectSmartCards, SourceOf(item => item.RedirectSmartCards.HasValue))}");
     }
+
+    private static string GatewayModeLabel(RdpGatewayMode mode) => mode switch
+    {
+        RdpGatewayMode.Always => "始终使用网关",
+        RdpGatewayMode.Detect => "直连失败时使用网关",
+        _ => "不使用网关",
+    };
+
+    private static RdpGatewayMode? NextGatewayMode(RdpGatewayMode? mode) => mode switch
+    {
+        RdpGatewayMode.Always => RdpGatewayMode.Detect,
+        RdpGatewayMode.Detect => RdpGatewayMode.Never,
+        RdpGatewayMode.Never => null,
+        _ => RdpGatewayMode.Always,
+    };
 
     private static FieldDescription DescribeField(string? value, string effective, string source) => value is null
         ? new($"{source} · {(effective.Length != 0 ? effective : "空")}", "自定义", effective)
@@ -200,5 +223,6 @@ public sealed partial class WorkspacePage
     private sealed record FieldDescription(string Hint, string Label, string Effective);
     private sealed record EditorDescription(ConnectionEntry Entry, ConnectionTarget Effective, bool Known, string Title,
         string Location, string Protocol, string PortHint, string PasswordLabel, FieldDescription Host, FieldDescription User,
-        FieldDescription Domain, FieldDescription Gateway, FieldDescription SshHostKey, string Clipboard, string Drives);
+        FieldDescription Domain, FieldDescription Gateway, string GatewayMode, FieldDescription SshHostKey,
+        string Clipboard, string Drives, string Printers, string Ports, string SmartCards);
 }

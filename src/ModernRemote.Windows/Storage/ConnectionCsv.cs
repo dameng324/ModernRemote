@@ -51,9 +51,13 @@ internal static class ConnectionCsv
                 Port = int.TryParse(Value("Port"), out var port) && port is > 0 and <= 65535 ? port : null,
                 User = Value("Username"),
                 Domain = Value("Domain"),
-                Gateway = ConnectionImport.Gateway(Value("RDGatewayHostname"), Value("RDGatewayUsageMethod")),
+                Gateway = Value("RDGatewayHostname")?.Trim(),
+                GatewayMode = ConnectionImport.ReadGatewayMode(Value("RDGatewayUsageMethod")),
                 RedirectClipboard = ParseBoolean(Value("RedirectClipboard")),
                 RedirectDrives = ParseBoolean(Value("RedirectDiskDrives")),
+                RedirectPrinters = ParseBoolean(Value("RedirectPrinters")),
+                RedirectPorts = ParseBoolean(Value("RedirectPorts")),
+                RedirectSmartCards = ParseBoolean(Value("RedirectSmartCards")),
                 IgnoreInheritedPassword = password == "",
             };
             rows.Add((new(entry, string.IsNullOrEmpty(password) ? null : password), Get("Parent")));

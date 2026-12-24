@@ -50,6 +50,7 @@ internal abstract class WindowsSession : RemoteSession
     protected abstract void Start(string? password);
     protected abstract void Observe();
     protected abstract void Release();
+    protected virtual int ConnectionTimeoutSeconds => 60;
 
     internal override void Tick()
     {
@@ -72,8 +73,10 @@ internal abstract class WindowsSession : RemoteSession
             if (_closeRequested)
                 return;
             Observe();
-            if (Phase == SessionPhase.Connecting && _clock.Elapsed > TimeSpan.FromSeconds(60))
-                Fail("连接超时。请检查服务器地址或重连。");
+            if (Phase == SessionPhase.Connecting && _clock.Elapsed > TimeSpan.FromSeconds(ConnectionTimeoutSeconds))
+                Fail(Target.GatewayMode == RdpGatewayMode.Never || Target.Protocol != "RDP"
+                    ? "连接超时。请检查服务器地址或重连。"
+                    : "RDP 连接超时。请检查目标主机及 RD Gateway 是否可达。");
         }
         catch (Exception exception)
         {
@@ -140,6 +143,9 @@ internal sealed class RdpSession(nint owner, ConnectionTarget target, string? pa
     private uint _cookie;
     private (RdpEvent Event, int Code)? _ended;
 
+    // Give ActiveX time to finish its own timeout and report OnDisconnected first.
+    protected override int ConnectionTimeoutSeconds => RdpOptions.ConnectionTimeoutSeconds + 5;
+
     protected override void Start(string? password)
     {
         if (!Native.AtlAxWinInit())
@@ -159,19 +165,7 @@ internal sealed class RdpSession(nint owner, ConnectionTarget target, string? pa
                 _client.PutInt32("DesktopWidth", Math.Clamp(area.Right, 640, 4096));
                 _client.PutInt32("DesktopHeight", Math.Clamp(area.Bottom, 480, 4096));
             }
-            using (var settings = _client.GetObject("AdvancedSettings9", _wrappers))
-            {
-                settings.PutInt32("RDPPort", Target.Port);
-                settings.PutBoolean("SmartSizing", true);
-                settings.PutBoolean("RedirectClipboard", Target.RedirectClipboard);
-                settings.PutBoolean("RedirectDrives", Target.RedirectDrives);
-            }
-            if (Target.Gateway.Length != 0)
-            {
-                using var gateway = _client.GetObject("TransportSettings", _wrappers);
-                gateway.PutString("GatewayHostname", Target.Gateway);
-                gateway.PutInt32("GatewayUsageMethod", 1);
-            }
+            RdpOptions.Apply(_client, _wrappers, Target);
             if (password is not null)
             {
                 var bstr = Marshal.StringToBSTR(password);
@@ -254,7 +248,7 @@ internal sealed class RdpSession(nint owner, ConnectionTarget target, string? pa
             if (_client is not null)
             {
                 using (_client)
-                    if (_client.GetInt16("Connected") != 0)
+                    if (_client.GetInt16("Connected") == 1)
                         _client.Call("Disconnect");
                 _client = null;
             }
