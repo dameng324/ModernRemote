@@ -6,6 +6,24 @@ param(
     [string]$OutputDirectory
 )
 
+function Find-VisualCppRuntime([version]$minimumVersion) {
+    $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
+    if (-not (Test-Path -LiteralPath $vswhere -PathType Leaf)) {
+        throw 'Could not locate the Visual Studio installer and its redistributable files.'
+    }
+
+    $installations = & $vswhere -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+    if ($LASTEXITCODE -ne 0) { throw 'Could not locate the Visual C++ build tool installations.' }
+    $runtime = foreach ($installation in $installations) {
+        $redist = Join-Path ([WildcardPattern]::Escape($installation)) 'VC/Redist/MSVC/*/x64/Microsoft.VC*.CRT/vcruntime140.dll'
+        Get-Item -Path $redist -ErrorAction SilentlyContinue
+    }
+    $supported = $runtime | Where-Object { [version]$_.VersionInfo.FileVersion -ge $minimumVersion } |
+        Sort-Object { [version]$_.VersionInfo.FileVersion } -Descending | Select-Object -First 1
+    if (-not $supported) { throw "Could not find x64 VCRUNTIME140.dll version $minimumVersion or newer in a Visual Studio redistributable directory." }
+    return $supported
+}
+
 $ErrorActionPreference = 'Stop'
 if (-not $IsWindows) { throw 'Build this Windows NativeAOT package on Windows with the Visual Studio C++ tools installed.' }
 
@@ -18,6 +36,8 @@ if ($PuTTYPath) { $PuTTYPath = (Resolve-Path -LiteralPath $PuTTYPath).ProviderPa
 $puttyVersion = 'v0.85.0.1x64'
 $puttyUrl = "https://github.com/mRemoteNG/PuTTYNG/releases/download/$puttyVersion/PuTTYNG.exe"
 $puttySha256 = 'ac8ec80e2317e458c594be2a96bb944b311a64402a6e088a14b1f1dc10ca8577'
+# The pinned binary imports VCRUNTIME140.dll and was linked with MSVC 14.51.
+$puttyRuntimeMinimum = [version]'14.51'
 $stage = (New-Item -ItemType Directory -Path (Join-Path $output ('.modernremote-package-' + [Guid]::NewGuid().ToString('N')))).FullName
 $zipName = 'ModernRemote-win-x64-validation.zip'
 
@@ -33,6 +53,8 @@ try {
     if ((Get-FileHash -LiteralPath $terminal -Algorithm SHA256).Hash -ne $puttySha256) {
         throw "PuTTYNG does not match the official $puttyVersion release checksum."
     }
+    $visualCppRuntime = Find-VisualCppRuntime $puttyRuntimeMinimum
+    Copy-Item -LiteralPath $visualCppRuntime.FullName -Destination (Join-Path $payload 'vcruntime140.dll')
 
     $project = Join-Path $repository 'src/ModernRemote.Windows/ModernRemote.Windows.csproj'
     $build = Join-Path $stage 'build'
@@ -91,6 +113,7 @@ try {
         AwAUI = ($awaui -split '/', 2)[-1]
         PuTTYNG = $puttyVersion
         PuTTYNGSha256 = $puttySha256
+        VisualCppRuntime = $visualCppRuntime.VersionInfo.FileVersion
     } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $payload 'build-info.json') -Encoding utf8
 
     $temporaryZip = Join-Path $stage $zipName

@@ -28,7 +28,7 @@ RDP 高级选项可以指定网关认证来源。选择独立网关凭据时，�
 
 需要补填密码、继续用 mRemoteNG 打开其他协议，或有已识别的设置无法迁移时，应用会显示导入结果。导入失败会在文件选择页显示原因。
 
-安装 Visual Studio C++ 生成工具后，在 PowerShell 7 中可生成 `artifacts/ModernRemote-win-x64-validation.zip`。解压后运行 `ModernRemote.exe`。包内含校验过的 PuTTYNG、构建信息及第三方许可。
+安装 Visual Studio C++ 生成工具及 14.51 或更新版本的 x64 Visual C++ 可再分发组件后，在 PowerShell 7 中可生成 `artifacts/ModernRemote-win-x64-validation.zip`。解压后运行 `ModernRemote.exe`。包内含校验过的 PuTTYNG、其所需的 `vcruntime140.dll`、构建信息及第三方许可。
 
 ```powershell
 pwsh -NoProfile -File build/Build-WindowsPackage.ps1

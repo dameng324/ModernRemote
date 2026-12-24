@@ -19,7 +19,7 @@
 
 ## Windows x64 验证包
 
-在 Windows 11 x64 上用 .NET SDK `11.0.101` 运行 `pwsh -NoProfile -File build/Build-WindowsPackage.ps1`。生成的 `artifacts/ModernRemote-win-x64-validation.zip` 约为 8.7 MiB，包含 .NET NativeAOT 主程序、上游签名的 PuTTYNG `v0.85.0.1x64`、构建信息和第三方许可。通过发布资产的 SHA-256 固定终端版本。另用错误的二进制复验，打包器拒绝输入且已生成的 ZIP 摘要保持一致。 [PuTTYNG 上游发布](https://github.com/mRemoteNG/PuTTYNG/releases/tag/v0.85.0.1x64) · [.NET NativeAOT 发布](https://learn.microsoft.com/en-us/dotnet/core/deploying/native-aot/index)
+在 Windows 11 x64 上用 .NET SDK `11.0.101` 运行 `pwsh -NoProfile -File build/Build-WindowsPackage.ps1`。生成的 `artifacts/ModernRemote-win-x64-validation.zip` 包含 .NET NativeAOT 主程序、上游签名的 PuTTYNG `v0.85.0.1x64`、构建信息和第三方许可。通过发布资产的 SHA-256 固定终端版本。PuTTYNG 导入 `vcruntime140.dll`，包内从 Visual Studio 的可再分发目录随附该 x64 DLL。另用错误的二进制复验，打包器拒绝输入且已生成的 ZIP 摘要保持一致。 [PuTTYNG 上游发布](https://github.com/mRemoteNG/PuTTYNG/releases/tag/v0.85.0.1x64) · [.NET NativeAOT 发布](https://learn.microsoft.com/en-us/dotnet/core/deploying/native-aot/index) · [Visual C++ 应用本地部署](https://learn.microsoft.com/en-us/cpp/windows/redistributing-visual-cpp-files)
 
 把 ZIP 解压到独立目录，使用空的测试配置，保持 PuTTYNG 路径设置及 `MODERNREMOTE_PUTTYNG` 为空。实测应用从解压目录加载 PuTTYNG，两种协议分别登录回环 xrdp 和 OpenSSH。来回切换标签、进出全屏、打开和关闭会话对话框后，RDP 断开重连期间 SSH 会话保持在线。关闭应用后嵌入的 PuTTYNG 进程退出。开发用 PDB 未进入 ZIP。
 
