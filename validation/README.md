@@ -70,6 +70,8 @@ NativeAOT 可执行文件的 `dumpbin /dependents` 匹配 Windows 系统 DLL，�
 
 在两个窗口共用独立的 `MODERNREMOTE_DATA_DIR`、分别启动后，用第一个窗口创建连接并保存合成密码，再从第二个窗口切换主题。旧构建复现了连接和凭据引用被覆盖。修复后第二个窗口提示配置已更新，重新打开后切换主题可成功，原连接及凭据引用仍在。`ConnectionStoreProbe` 还核对冲突时主文件和备份逐字节保持一致，以及目录折叠会返回其他实例最新保存的条目。
 
+用独立配置复现了旧窗口导出到自身 `connections.json` 时覆盖较新连接的问题。修复后，Windows 桌面和 Headless 均通过活动连接文件及备份的导出保护，改选独立 JSON 后成功导出。`ConnectionStoreProbe` 核对两个文件逐字节保持一致，并覆盖 Windows 路径大小写和 `\\?\` 前缀。导出提示截图为 `artifacts/workspace-export-protected-wide.png` 和 `artifacts/workspace-export-protected-compact.png`。
+
 复制回归检查了子节点先于父目录的连接文件、整个子树的新 ID、同级副本重名时编号及显式留空和凭据引用。两个存储实例依次复制同一目录后，JSON 回读保留了两份副本。Headless MCP 用 `Ctrl+D` 复制目录并用「副本」按钮复制连接，核对 `700 × 520` 与 `1180 × 940` 的界面和导出内容。Windows 验收脚本还会打开 SSH 副本，检查其独立连接 ID 和已有凭据引用，并从回环 OpenSSH 核对认证。 [mRemoteNG 目录复制实现](https://github.com/mRemoteNG/mRemoteNG/blob/068f5942e73a0b4e3c461d861216788ac5a4958a/mRemoteV1/Container/ContainerInfo.cs)
 
 将上游测试文件下载为 `artifacts/mremoteng-reference/confCons_v2_6.xml` 后追加文件参数，可以复跑实际样例。已验证 18 项连接与目录、SSH2 映射、用户名继承和 JSON 保存回读。 [mRemoteNG v1.76.20](https://github.com/mRemoteNG/mRemoteNG/releases/tag/v1.76.20) · [上游 XML v2.6 样例](https://github.com/mRemoteNG/mRemoteNG/blob/068f5942e73a0b4e3c461d861216788ac5a4958a/mRemoteNGTests/Resources/confCons_v2_6.xml)

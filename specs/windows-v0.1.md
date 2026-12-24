@@ -49,6 +49,8 @@ mRemoteNG v1.76.20 的 CSV 导出会删除字段中的分号，备注中的换�
 
 多个窗口共用连接文件时，保存连接、导入和保存工作区设置前会在写入锁内核对最新配置。旧窗口遇到冲突时提示重新打开工作区，当前文件和上一份备份保留。目录折叠和复制在最新版本上操作，并将操作后的连接列表返回当前窗口。
 
+导出使用独立的 JSON 文件。选择当前工作区的连接文件或其备份时，导出窗口提示改选路径。
+
 RDP 自定义负载均衡令牌作为 UTF-8 字节通过 ActiveX 的 `LoadBalanceInfo` 发送。连接文件保存令牌内容，保留空格和 Unicode。字节上限为 X.224 报头和可选协商数据预留空间。导入无效令牌时在导入结果中报告。 [ActiveX 负载均衡属性](https://learn.microsoft.com/en-us/windows/win32/termserv/imsrdpclientadvancedsettings-loadbalanceinfo) · [X.224 路由字段](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-rdpbcgr/18a27ef9-6f9a-4501-b000-94b1fe3c2c10)
 
 新连接及没有保存服务器身份验证策略的现有 ModernRemote 连接，在 Windows 验证失败时会显示系统提示。选择「必须验证成功」时，Windows 拒绝未经验证的服务器。RDP 启用 CredSSP，按服务端和 Windows 策略协商网络级别身份验证，导入曾关闭 CredSSP 的连接时显示提示。 [ActiveX 服务器身份验证](https://learn.microsoft.com/en-us/windows/win32/termserv/imsrdpclientadvancedsettings4-authenticationlevel) · [ActiveX CredSSP](https://learn.microsoft.com/en-us/windows/win32/termserv/imsrdpclientadvancedsettings6-enablecredsspsupport)

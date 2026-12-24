@@ -2,16 +2,19 @@ import base64
 import json
 import os
 import subprocess
+import tempfile
 import time
 from pathlib import Path
 
 root = Path(__file__).resolve().parents[1]
 (root / 'artifacts').mkdir(exist_ok=True)
+profile = Path(tempfile.mkdtemp(prefix='workspace-headless-', dir=root / 'artifacts'))
 with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') as log:
     proc = subprocess.Popen(
         ['dotnet', 'tool', 'run', 'awaui', 'debug', 'mcp', '--project', str(root / 'src/ModernRemote.Windows/ModernRemote.Windows.csproj'), '--headless', '--no-watch', '--startup-timeout', '60000'],
         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=log, text=True, encoding='utf-8', bufsize=1,
-        env={**os.environ, 'MODERNREMOTE_PREVIEW_CONSENT': 'Canceled,Unavailable,Verified,Verified,Verified,Verified'},
+        env={**os.environ, 'MODERNREMOTE_DATA_DIR': str(profile),
+             'MODERNREMOTE_PREVIEW_CONSENT': 'Canceled,Unavailable,Verified,Verified,Verified,Verified'},
     )
     request_id = 0
 
@@ -235,6 +238,28 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
 
         def exported_entry(name):
             return next(entry for entry in exported_entries() if entry['Name'] == name)
+
+        for name, width, height, label in (('connections.json', 1100, 860, 'wide'),
+                                           ('connections.json.bak', 820, 590, 'compact')):
+            tool('resize', width=width, height=height)
+            tool('click', target='.export-connections')
+            owned_file = profile / name
+            owned_file.write_text('synthetic saved profile', encoding='utf-8')
+            enter('.connection-file-path', str(owned_file))
+            tool('click', target='.confirm-file-action')
+            wait_for('请选择新路径，导出文件不能覆盖当前连接文件或其备份。')
+            assert owned_file.read_text(encoding='utf-8') == 'synthetic saved profile'
+            shot(f'workspace-export-protected-{label}.png')
+            if name == 'connections.json':
+                tool('click', target='.cancel-dialog')
+        copy = profile / 'separate-export.json'
+        tool('click', target='.connection-file-path')
+        tool('press_key', key='Ctrl+A')
+        tool('type_text', target='.connection-file-path', text=str(copy))
+        tool('click', target='.confirm-file-action')
+        wait_for('已导出连接配置。')
+        assert json.loads(copy.read_text(encoding='utf-8'))['Entries']
+        tool('resize', width=1100, height=860)
 
         assert exported_entry('Migrated; server')['PuttySession'] == 'Ops'
         connection_action('Migrated; server')

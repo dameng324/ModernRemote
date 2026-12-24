@@ -266,6 +266,29 @@ internal sealed class ConnectionStore(string directory)
         _recovered = false;
     }
 
+    internal void Export(string path, WorkspaceData data)
+    {
+        var destination = Path.GetFullPath(path);
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        var connectionFile = ComparisonPath(_path);
+        var exportFile = ComparisonPath(destination);
+        if (exportFile.Equals(connectionFile, comparison) || exportFile.Equals(connectionFile + ".bak", comparison))
+            throw new InvalidOperationException("请选择新路径，导出文件不能覆盖当前连接文件或其备份。");
+
+        Write(destination, data);
+    }
+
+    private static string ComparisonPath(string path)
+    {
+        if (!OperatingSystem.IsWindows())
+            return path;
+        if (path.StartsWith(@"\\?\UNC\", StringComparison.OrdinalIgnoreCase))
+            return @"\\" + path[8..];
+        if (path.Length >= 7 && path[5] == ':' && (path.StartsWith(@"\\?\", StringComparison.Ordinal) || path.StartsWith(@"\\.\", StringComparison.Ordinal)))
+            return path[4..];
+        return path;
+    }
+
     internal static void Write(string path, WorkspaceData data) => Write(path, data, null);
 
     private static void Write(string path, WorkspaceData data, string? backup)

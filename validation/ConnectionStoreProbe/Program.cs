@@ -43,6 +43,26 @@ try
     catch (InvalidOperationException error) when (error.Message.StartsWith("连接文件已被", StringComparison.Ordinal)) { }
     Require(File.ReadAllBytes(primary).SequenceEqual(beforeConflict) && File.ReadAllBytes(backup).SequenceEqual(backupBeforeCollapse),
         "rejecting a stale save preserves the primary and backup byte for byte");
+    var protectedPaths = new List<string> { primary, backup, Path.Combine(directory.FullName, ".", "connections.json") };
+    if (OperatingSystem.IsWindows())
+    {
+        protectedPaths.Add(Path.Combine(directory.FullName, "CONNECTIONS.JSON"));
+        protectedPaths.Add(@"\\?\" + primary);
+    }
+    foreach (var path in protectedPaths)
+    {
+        try
+        {
+            otherInstance.Export(path, stale);
+            throw new InvalidOperationException("Export replaced a protected workspace file.");
+        }
+        catch (InvalidOperationException error) when (error.Message.Contains("导出文件不能覆盖", StringComparison.Ordinal)) { }
+    }
+    Require(File.ReadAllBytes(primary).SequenceEqual(beforeConflict) && File.ReadAllBytes(backup).SequenceEqual(backupBeforeCollapse),
+        "rejecting export destinations leaves both workspace files byte for byte intact");
+    var export = Path.Combine(directory.FullName, "export.json");
+    otherInstance.Export(export, stale);
+    Require(ConnectionStore.Read(export).Entries.SequenceEqual(stale.Entries), "export can write the visible connections to a separate file");
     var updated = otherInstance.SetFolderCollapsed(folder.Id, true);
     Require(updated.Entries[0].Collapsed && updated.Entries[1] == moved,
         "a folder toggle returns the persisted entries, including another instance's edits");

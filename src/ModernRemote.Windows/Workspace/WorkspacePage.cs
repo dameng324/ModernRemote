@@ -281,7 +281,7 @@ public sealed partial class WorkspacePage
             ImportConnections(_filePath.Trim());
             return;
         }
-        ConnectionStore.Write(_filePath.Trim(), _data);
+        _store.Export(_filePath.Trim(), _data);
         _notice = "已导出连接配置。";
         CloseDialog();
     }
