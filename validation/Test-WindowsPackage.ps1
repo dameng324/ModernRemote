@@ -89,6 +89,9 @@ public static class PackageTestWindows
     [DllImport("user32.dll")] private static extern bool GetGUIThreadInfo(uint thread, ref GuiThreadInfo info);
     [DllImport("user32.dll")] private static extern bool IsChild(IntPtr parent, IntPtr child);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(IntPtr window, System.Text.StringBuilder name, int length);
+    [DllImport("advapi32.dll", EntryPoint = "CredReadW", ExactSpelling = true, CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern bool CredRead(string target, uint type, uint flags, out IntPtr value);
+    [DllImport("advapi32.dll")] private static extern void CredFree(IntPtr value);
     [StructLayout(LayoutKind.Sequential)] private struct Rect { public int Left, Top, Right, Bottom; }
     [StructLayout(LayoutKind.Sequential)] private struct Point { public int X, Y; }
     [StructLayout(LayoutKind.Sequential)] private struct GuiThreadInfo
@@ -113,6 +116,19 @@ public static class PackageTestWindows
     }
 
     public static bool HasVisibleChild(IntPtr parent, uint pid) => FindVisibleChild(parent, pid) != IntPtr.Zero;
+
+    public static bool CredentialExists(string target)
+    {
+        const uint generic = 1;
+        const int notFound = 1168;
+        if (CredRead(target, generic, 0, out var credential))
+        {
+            CredFree(credential);
+            return true;
+        }
+        var error = Marshal.GetLastWin32Error();
+        return error == notFound ? false : throw new System.ComponentModel.Win32Exception(error);
+    }
 
     public static IntPtr FindFocusedRdpInput(IntPtr parent)
     {
@@ -582,20 +598,81 @@ function Test-RdpShortcut([string]$stage) {
 function Get-SshCount { [int](Use-Docker exec $fixture sh -c 'wc -l < /home/probe/shell.log') }
 function Get-SshPtys { Use-Docker exec $fixture cut -d ' ' -f 2 /home/probe/shell.log }
 
-function Test-SshFailure([string]$name, [int]$port) {
-    $status = "127.0.0.1:$port · 终端报告未活动"
-    Open-TreeConnection $name
-    Wait-For { Has-Label $status } "$name to keep the inactive PuTTY terminal"
+function Get-OtherSshProcess {
     $terminal = Get-CimInstance Win32_Process -Filter "ParentProcessId=$($app.Id) AND Name='PuTTYNG.exe'" |
         Where-Object ProcessId -ne $ssh.Id | Select-Object -First 1
-    if (-not $terminal -or -not [PackageTestWindows]::HasVisibleChild($window, $terminal.ProcessId)) {
+    if ($terminal) { Get-Process -Id $terminal.ProcessId }
+}
+
+function Open-InactiveSshTab([string]$name, [int]$port) {
+    Open-TreeConnection $name
+    Wait-For { Has-Label "127.0.0.1:$port · 终端报告未活动" } "$name to keep the inactive PuTTY terminal"
+    $terminal = Get-OtherSshProcess
+    if (-not $terminal -or -not [PackageTestWindows]::HasVisibleChild($window, $terminal.Id)) {
         throw "$name did not retain its embedded terminal and error output."
     }
-    $failed = Get-Process -Id $terminal.ProcessId
+    return $terminal
+}
+
+function Test-SshFailure([string]$name, [int]$port) {
+    $failed = Open-InactiveSshTab $name $port
     Invoke-Button '关闭会话' (@(Find-Buttons '关闭会话').Count - 1)
     Wait-For { $failed.HasExited -and [PackageTestWindows]::HasVisibleChild($window, $ssh.Id) } "the original terminal after closing $name"
     if ((Get-SshCount) -ne 1) { throw "$name established another shell or restarted the original session." }
     Write-Output "PASS $name retained its terminal for error details and left the existing SSH session running"
+}
+
+function Test-SshCredentialRecovery {
+    $failed = Open-InactiveSshTab 'Rejected SSH' $sshPort
+    $tabCount = @(Find-Buttons '关闭会话').Count
+    if (-not [PackageTestWindows]::CredentialExists($rejectedCredentialName)) {
+        throw 'The original fixture credential is missing before the recovery test.'
+    }
+    $row = Find-TreeConnection 'Rejected SSH'
+    $rowTop = $row.Current.BoundingRectangle.Top
+    $edit = Find-Buttons '编辑' | Where-Object { [Math]::Abs($_.Current.BoundingRectangle.Top - $rowTop) -le 2 } | Select-Object -First 1
+    if (-not $edit) { throw 'The rejected connection has no edit button.' }
+    $edit.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+
+    Wait-For { Has-Label '记住新密码' } 'the connection password controls'
+    $rememberName = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, '记住新密码')
+    $remember = $root.FindFirst('Descendants', $rememberName)
+    $toggle = $null
+    if ($remember.TryGetCurrentPattern([Windows.Automation.TogglePattern]::Pattern, [ref]$toggle)) { $toggle.Toggle() }
+    else { $remember.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke() }
+    $passwordHint = '新密码将保存到 Windows 凭据管理器'
+    Wait-For { Has-Label $passwordHint } 'the field for the replacement password'
+    $fieldName = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, $passwordHint)
+    $root.FindFirst('Descendants', $fieldName).GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue($fixturePassword)
+    Invoke-Button '保存'
+    Wait-For { (Has-Label '已保存连接') -and -not (Has-Label '连接属性') } 'the saved replacement credential'
+
+    $savedProfile = [IO.File]::ReadAllText($settingsPath)
+    $entry = ($savedProfile | ConvertFrom-Json).Entries | Where-Object Id -eq $rejectedConnection
+    if (-not $entry.Credential -or $entry.Credential -eq $rejectedCredential -or $savedProfile.Contains($fixturePassword)) {
+        throw 'The connection file did not contain just the new credential reference.'
+    }
+    $newTarget = "ModernRemote/$(([Guid]$entry.Credential).ToString('N'))"
+    if (-not [PackageTestWindows]::CredentialExists($newTarget) -or [PackageTestWindows]::CredentialExists($rejectedCredentialName)) {
+        throw 'Credential Manager did not replace the synthetic password entry.'
+    }
+
+    Invoke-Button '重连'
+    Wait-For { $failed.HasExited -and (Has-Label "127.0.0.1:$sshPort · 终端已打开") -and (Get-SshCount) -eq 2 } 'a successful SSH login from the existing tab'
+    if (@(Find-Buttons '关闭会话').Count -ne $tabCount -or @(Find-Buttons 'SSH · Rejected SSH').Count -ne 1) {
+        throw 'SSH credential recovery replaced or duplicated the tab.'
+    }
+    $recovered = Get-OtherSshProcess
+    $recoveredPty = Get-SshPtys | Select-Object -Last 1
+    if (-not $recovered -or $recoveredPty -eq $initialPty) { throw 'The recovered SSH session did not get an independent terminal.' }
+    Test-TerminalText $recovered $recoveredPty 'recovered-credential'
+    Invoke-Button '关闭会话' ($tabCount - 1)
+    Wait-For { $recovered.HasExited -and [PackageTestWindows]::HasVisibleChild($window, $ssh.Id) } 'the original SSH session after closing the recovered tab'
+    Test-TerminalText $ssh $initialPty 'after-credential-recovery'
+    Invoke-Button 'RDP · Fixture RDP'
+    Wait-For { (Has-Label "127.0.0.1:$rdpPort · 已连接") -and [PackageTestWindows]::RdpViewportSize($window) } 'the original RDP desktop after recovering SSH'
+    if ((Get-RdpCount) -ne 2 -or (Get-SshCount) -ne 2) { throw 'Credential recovery unexpectedly reconnected another session.' }
+    Write-Output 'PASS saved a new SSH password in Credential Manager and reconnected the same tab while the existing SSH and RDP sessions stayed online'
 }
 
 function Test-TerminalText([Diagnostics.Process]$process, [string]$pty, [string]$stage) {
@@ -701,6 +778,8 @@ $credential = [Guid]::NewGuid()
 $credentialName = "ModernRemote/$($credential.ToString('N'))"
 $rejectedCredential = [Guid]::NewGuid()
 $rejectedCredentialName = "ModernRemote/$($rejectedCredential.ToString('N'))"
+$rejectedConnection = [Guid]::NewGuid()
+$settingsPath = Join-Path $config 'connections.json'
 $puttySession = "ModernRemote package $runId"
 $puttySessionKey = "Software\SimonTatham\PuTTY\Sessions\ModernRemote%20package%20$runId"
 $exitPuttySession = "$puttySession close on exit"
@@ -721,7 +800,8 @@ try {
     $closedPort.ExclusiveAddressUse = $true
     $closedPort.Bind([Net.IPEndPoint]::new([Net.IPAddress]::Loopback, 0))
     $refusedPort = $closedPort.LocalEndPoint.Port
-    $env:MODERNREMOTE_FIXTURE_PASSWORD = 'MR6!' + [Guid]::NewGuid().ToString('N')
+    $fixturePassword = 'MR6!' + [Guid]::NewGuid().ToString('N')
+    $env:MODERNREMOTE_FIXTURE_PASSWORD = $fixturePassword
     $recordRdp = if ($VerifyRdpKeyboard) { 1 } else { 0 }
     $singleAttempt = if ($VerifySshFailure) { 1 } else { 0 }
     $dockerDevices = @()
@@ -788,7 +868,7 @@ try {
             @{ Id = [Guid]::NewGuid(); Name = 'Refused RDP'; Host = '127.0.0.1'; Port = $refusedPort; Protocol = 'RDP'; RedirectClipboard = $false }
             if ($VerifySshFailure) {
                 @{ Id = [Guid]::NewGuid(); Name = 'Refused SSH'; Host = '127.0.0.1'; Port = $refusedPort; Protocol = 'SSH'; PuttySession = $puttySession }
-                @{ Id = [Guid]::NewGuid(); Name = 'Rejected SSH'; Host = '127.0.0.1'; Port = $sshPort; Protocol = 'SSH'; User = 'probe'; Credential = $rejectedCredential; SshHostKey = $fingerprint; PuttySession = $puttySession }
+                @{ Id = $rejectedConnection; Name = 'Rejected SSH'; Host = '127.0.0.1'; Port = $sshPort; Protocol = 'SSH'; User = 'probe'; Credential = $rejectedCredential; SshHostKey = $fingerprint; PuttySession = $puttySession }
                 @{ Id = [Guid]::NewGuid(); Name = 'Exiting SSH'; Host = '127.0.0.1'; Port = $refusedPort; Protocol = 'SSH'; PuttySession = $exitPuttySession }
             }
             if ($VerifyRdpIdle) {
@@ -809,7 +889,7 @@ try {
                 }
             }
         )
-    } | ConvertTo-Json -Depth 4 | Set-Content -Encoding utf8 (Join-Path $config 'connections.json')
+    } | ConvertTo-Json -Depth 4 | Set-Content -Encoding utf8 -LiteralPath $settingsPath
     $env:MODERNREMOTE_DATA_DIR = $config
     $env:MODERNREMOTE_PUTTYNG = $null
     $env:AWAUI_PLATFORM = $null
@@ -941,7 +1021,7 @@ try {
     }
     Invoke-Button '保存'
     Wait-For { (Has-Label '已保存连接') -and [PackageTestWindows]::HasVisibleChild($window, $ssh.Id) } 'the same terminal after saving the connection'
-    $savedRdp = (Get-Content -LiteralPath (Join-Path $config 'connections.json') -Raw | ConvertFrom-Json).Entries |
+    $savedRdp = (Get-Content -LiteralPath $settingsPath -Raw | ConvertFrom-Json).Entries |
         Where-Object Name -CEQ 'Fixture RDP'
     if ($savedRdp.Description -cne $updatedNote) { throw 'The multiline description did not survive a package UI save.' }
     Write-Output 'PASS NativeAOT connection note read and save'
@@ -1040,16 +1120,18 @@ try {
         Test-RdpShortcut 'after reconnect'
         Read-RdpKeyLog | Set-Content -LiteralPath (Join-Path $work 'rdp-key-events.log') -Encoding utf8
     }
+    if ($VerifySshFailure) { Test-SshCredentialRecovery }
     Invoke-Button '关闭会话' 0
     Wait-For { -not (Has-Label 'RDP · Fixture RDP') } 'RDP tab cleanup'
     Wait-For { Use-Docker exec $fixture sh -c 'pgrep -x -P 1 xrdp > /dev/null || echo closed' } 'the RDP server connection to close'
     if ($VerifyRdpIdle) {
+        $sshLoginsBeforeIdle = Get-SshCount
         Open-TreeConnection 'Idle fixture RDP'
         Wait-ForFixtureRdpLogin 'the idle RDP fixture login' 3
         Invoke-Button 'SSH · Fixture SSH'
         Wait-For { Has-Label '空闲断开 · Idle fixture RDP' } 'the background RDP idle notice' 150
         Wait-For { Use-Docker exec $fixture sh -c 'pgrep -x -P 1 xrdp > /dev/null || echo closed' } 'the idle RDP connection to close'
-        if ($ssh.HasExited -or (Get-SshCount) -ne 1 -or -not [PackageTestWindows]::HasVisibleChild($window, $ssh.Id)) {
+        if ($ssh.HasExited -or (Get-SshCount) -ne $sshLoginsBeforeIdle -or -not [PackageTestWindows]::HasVisibleChild($window, $ssh.Id)) {
             throw 'The background RDP idle timeout disrupted SSH.'
         }
         Invoke-Button 'RDP · Idle fixture RDP'
@@ -1076,7 +1158,17 @@ try {
     if ($ssh -and -not $ssh.HasExited) { Stop-Process -Id $ssh.Id -ErrorAction SilentlyContinue }
     if ($secondSsh -and -not $secondSsh.HasExited) { Stop-Process -Id $secondSsh.Id -ErrorAction SilentlyContinue }
     if ($saved) { & cmdkey.exe "/delete:$credentialName" | Out-Null }
-    if ($rejectedSaved) { & cmdkey.exe "/delete:$rejectedCredentialName" | Out-Null }
+    if ($rejectedSaved) {
+        & cmdkey.exe "/delete:$rejectedCredentialName" | Out-Null
+        if (Test-Path -LiteralPath $settingsPath) {
+            $entry = (Get-Content -LiteralPath $settingsPath -Raw | ConvertFrom-Json -ErrorAction SilentlyContinue).Entries |
+                Where-Object Id -eq $rejectedConnection
+            $replacement = [Guid]::Empty
+            if ([Guid]::TryParse($entry.Credential, [ref]$replacement) -and $replacement -ne $rejectedCredential) {
+                & cmdkey.exe "/delete:ModernRemote/$($replacement.ToString('N'))" | Out-Null
+            }
+        }
+    }
     if ($started) { & docker stop $fixture | Out-Null }
     if ($driveMounted) { & subst.exe "${driveLetter}:" /D | Out-Null }
     foreach ($listener in $terminalListeners.Values) { $listener.Stop() }

@@ -102,6 +102,7 @@ NativeAOT 可执行文件的 `dumpbin /dependents` 匹配 Windows 系统 DLL，�
 ## SSH 失败与终端状态
 
 - Windows 11 x64 的 NativeAOT 验收包使用 `-ConfirmLoopbackCertificate -VerifySshFailure`。脚本分别连接未监听的回环端口、向受控 OpenSSH 提交一次合成错误密码，以及用启用了「总是关闭窗口」的 PuTTY 会话连接未监听端口。前两次显示「终端报告未活动」并保留原生终端，服务端确认拒绝了合成密码。第三次显示「连接失败」及退出码 `1`。关闭失败标签后，原 SSH 的 PTY 再次收到预期的 Unicode 字节，服务端仍只记录一次成功打开 shell。 [PuTTYNG 内联错误处理](https://github.com/mRemoteNG/PuTTYNG/blob/e1185e021c2a8328feea207d590a5b2140f02af3/patches/0003-window-inline-error-output.patch) · [PuTTY 退出时关闭窗口](https://the.earth.li/~sgtatham/putty/0.85/htmldoc/Chapter4.html#config-closeonexit)
+- 同组选项还会在一条 RDP 和一条 SSH 均已连接时，再次打开失败的 SSH 标签。在连接属性勾选「记住新密码」并保存合成密码，核对连接文件只保存新凭据引用、凭据管理器里旧条目已删除。点击原标签的「重连」后，该标签登录成功且标签数保持原样。新旧 SSH 分别用独立的 PTY 收到预期的 Unicode 字节。原 RDP 返回已连接桌面，服务端登录次数未增加。 [Windows 凭据查询](https://learn.microsoft.com/en-us/windows/win32/api/wincred/nf-wincred-credreadw)
 - Headless MCP 核对了状态文字和无障碍名称，截图为 `artifacts/workspace-terminal-inactive-compact.png` 与 `artifacts/workspace-terminal-inactive-wide.png`。
 
 ## RDP 键盘
