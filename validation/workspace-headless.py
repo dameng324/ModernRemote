@@ -74,6 +74,7 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         assert '部署服务器' in tree and 'Windows 工作站' not in tree, tree[:1600]
         tool('click', target='.tree-open')
         assert 'SSH · 部署服务器' in read()
+        assert 'send-ctrl-alt-del' not in read()
         tool('click', target='.open-quick-connect')
         tool('click', target='.quick-protocol')
         tool('click', target='.quick-host')
@@ -160,13 +161,14 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         tool('click', target='.advanced-options')
         enter('.editor-gateway', 'gateway.example.test')
         tool('click', target='.editor-gateway-mode')
-        for device in ('printers', 'ports', 'smart-cards'):
+        for device in ('printers', 'ports', 'smart-cards', 'redirect-keys'):
             tool('click', target='.editor-' + device)
         tool('click', target='.save-connection')
         connection_action('新测试服务器')
         tool('click', target='.advanced-options')
         state = read()
-        assert all(label in state for label in ('直连失败时使用网关', '打印机 · 开启', '串口和并口 · 开启', '智能卡 · 开启'))
+        assert all(label in state for label in ('直连失败时使用网关', '打印机 · 开启', '串口和并口 · 开启',
+                                                '智能卡 · 开启', 'Windows 组合键重定向 · 开启'))
         shot('workspace-rdp-options.png')
         tool('resize', width=820, height=590)
         for _ in range(7):
@@ -246,7 +248,22 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         assert '请输入主机名或地址' in read() and 'workspace-dialog' in read()
         tool('press_key', key='Escape')
         assert 'workspace-dialog' not in read()
-        print('PASS workspace, reconnect, inheritance, RDP options and credential consent lifecycle')
+
+        tool('click', target='.connection-search')
+        tool('press_key', key='Ctrl+A')
+        tool('type_text', target='.connection-search', text='Windows')
+        connection_action('Windows 工作站', 'tree-open')
+        assert 'desktop.example.test:3389 · 已连接' in read()
+        tool('resize', width=700, height=520)
+        tool('wait_frames', frames=2)
+        assert '发送 Ctrl+Alt+Del 到远程会话' in json.dumps(
+            json.loads(tool('get_accessibility_tree')['content'][0]['text']), ensure_ascii=False)
+        shot('workspace-rdp-keyboard-compact.png')
+        tool('click', target='.send-ctrl-alt-del')
+        assert '已向当前会话发送 Ctrl+Alt+Del' in read()
+        tool('press_key', key='Ctrl+PageUp')
+        assert 'send-ctrl-alt-del' not in read()
+        print('PASS workspace, reconnect, inheritance, RDP controls and credential consent lifecycle')
     finally:
         proc.stdin.close()
         try:

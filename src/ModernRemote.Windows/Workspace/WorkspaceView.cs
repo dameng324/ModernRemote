@@ -108,6 +108,14 @@ public sealed partial class WorkspacePage
         _notice = "";
     }
 
+    private void SendCtrlAltDelete(OpenSession tab)
+    {
+        if (DialogOpen || Active != tab || !tab.Session.CanSendCtrlAltDelete)
+            return;
+        tab.Session.SendCtrlAltDelete();
+        _notice = "已向当前会话发送 Ctrl+Alt+Del。";
+    }
+
     private void ToggleFullScreen()
     {
         if (!_full)
@@ -175,7 +183,8 @@ public sealed partial class WorkspacePage
             $"驱动器 · {Flag(draft.Drives, effective.RedirectDrives, SourceOf(item => item.RedirectDrives.HasValue))}",
             $"打印机 · {Flag(draft.Printers, effective.RedirectPrinters, SourceOf(item => item.RedirectPrinters.HasValue))}",
             $"串口和并口 · {Flag(draft.Ports, effective.RedirectPorts, SourceOf(item => item.RedirectPorts.HasValue))}",
-            $"智能卡 · {Flag(draft.SmartCards, effective.RedirectSmartCards, SourceOf(item => item.RedirectSmartCards.HasValue))}");
+            $"智能卡 · {Flag(draft.SmartCards, effective.RedirectSmartCards, SourceOf(item => item.RedirectSmartCards.HasValue))}",
+            $"Windows 组合键重定向 · {Flag(draft.Keys, effective.RedirectKeys, SourceOf(item => item.RedirectKeys.HasValue))}");
     }
 
     private static string GatewayModeLabel(RdpGatewayMode mode) => mode switch
@@ -225,5 +234,5 @@ public sealed partial class WorkspacePage
     private sealed record EditorDescription(ConnectionEntry Entry, ConnectionTarget Effective, bool Known, string Title,
         string Location, string Protocol, string PortHint, string PasswordLabel, FieldDescription Host, FieldDescription User,
         FieldDescription Domain, FieldDescription Gateway, string GatewayMode, FieldDescription SshHostKey,
-        string Clipboard, string Drives, string Printers, string Ports, string SmartCards);
+        string Clipboard, string Drives, string Printers, string Ports, string SmartCards, string Keys);
 }

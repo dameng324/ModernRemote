@@ -74,10 +74,11 @@ try
     File.WriteAllText(gatewayXml, """
         <Connections>
           <Node Type="Container" Name="Gateway folder" Protocol="RDP" RDGatewayHostname="gateway.example.test"
-                RDGatewayUsageMethod="Detect" RedirectPorts="True" RedirectPrinters="True" RedirectSmartCards="True">
+                RDGatewayUsageMethod="Detect" RedirectPorts="True" RedirectPrinters="True" RedirectSmartCards="True" RedirectKeys="True">
             <Node Type="Connection" Name="Inherited Gateway" InheritRDGatewayUsageMethod="True"
-                  InheritRDGatewayHostname="True" InheritRedirectPorts="True" InheritRedirectSmartCards="True" RedirectPrinters="False" />
-            <Node Type="Connection" Name="No Gateway" InheritRDGatewayHostname="True" RDGatewayUsageMethod="Never" />
+                  InheritRDGatewayHostname="True" InheritRedirectPorts="True" InheritRedirectSmartCards="True"
+                  RedirectPrinters="False" InheritRedirectKeys="True" RedirectKeys="False" />
+            <Node Type="Connection" Name="No Gateway" InheritRDGatewayHostname="True" RDGatewayUsageMethod="Never" RedirectKeys="False" />
           </Node>
         </Connections>
         """);
@@ -87,21 +88,25 @@ try
     Require(detect.RedirectPorts && detect.RedirectSmartCards && !detect.RedirectPrinters, "XML device overrides and inheritance");
     var direct = ConnectionStore.Resolve(gatewayEntries[2], gatewayEntries);
     Require(direct.Gateway == detect.Gateway && direct.GatewayMode == RdpGatewayMode.Never, "explicit direct mode retains the hostname");
+    Require(detect.RedirectKeys && !direct.RedirectKeys, "XML keyboard inheritance and explicit override");
     var inheritedBlank = gatewayEntries[1] with { Gateway = "" };
     Require(ConnectionStore.Resolve(inheritedBlank, gatewayEntries).GatewayMode == RdpGatewayMode.Never,
         "legacy blank overrides a configured parent gateway mode");
     recoveryStore.Save(new(gatewayEntries));
-    Require(recoveryStore.Load(out _).Entries.SequenceEqual(gatewayEntries), "gateway modes and device settings survive JSON round trip");
+    Require(recoveryStore.Load(out _).Entries.SequenceEqual(gatewayEntries), "gateway modes and redirection settings survive JSON round trip");
 
     var gatewayCsv = Path.Combine(directory.FullName, "gateway.csv");
     File.WriteAllText(gatewayCsv,
-        "Name;Id;Parent;NodeType;Hostname;Protocol;RDGatewayHostname;RDGatewayUsageMethod;RedirectPorts;RedirectPrinters;RedirectSmartCards\n"
-        + "Gateway;rdp;;Connection;desktop.example.test;RDP;gateway.example.test;Always;False;True;True\n");
+        "Name;Id;Parent;NodeType;Hostname;Protocol;RDGatewayHostname;RDGatewayUsageMethod;RedirectPorts;RedirectPrinters;RedirectSmartCards;RedirectKeys;InheritRedirectKeys;InheritRDGatewayHostname\n"
+        + "Gateway;rdp;;Container;;RDP;gateway.example.test;Always;False;True;True;True;False;False\n"
+        + "Desktop;child;rdp;Connection;desktop.example.test;RDP;;;;;;False;True;True\n");
     var gatewayCsvRows = ConnectionCsv.Read(gatewayCsv, []);
-    var always = ConnectionStore.Resolve(gatewayCsvRows[0].Entry, []);
+    var always = ConnectionStore.Resolve(gatewayCsvRows[1].Entry, gatewayCsvRows.Select(row => row.Entry).ToList());
     Require(always.Gateway == detect.Gateway && always.GatewayMode == RdpGatewayMode.Always
         && !always.RedirectPorts && always.RedirectPrinters && always.RedirectSmartCards, "CSV gateway and device settings");
-    Console.WriteLine("PASS RDP gateway mode and device options across XML, CSV and JSON");
+    Require(gatewayCsvRows[1].Entry.RedirectKeys is null && always.RedirectKeys, "CSV keyboard inheritance");
+    Require(!ConnectionStore.Resolve(new(Guid.NewGuid(), null, false, "Legacy"), []).RedirectKeys, "missing keyboard option retains default");
+    Console.WriteLine("PASS RDP gateway mode and device and keyboard options across XML, CSV and JSON");
 
     if (args is [var upstreamFixture])
     {

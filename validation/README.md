@@ -10,7 +10,7 @@
 - 使用回环 xrdp 和 OpenSSH 在同一主窗口完成双协议登录，来回切换三轮没有重新连接。测试账户的密码通过正式应用的编辑器保存，连接文件中只保留凭据引用。SSH 的测试密码通过当前用户专用命名管道交给 PuTTYNG，服务端确认交互式 shell。
 - 声明式界面的 NativeAOT 产物在 Windows 11 x64 上复验了标题栏命中、最小化、最大化、还原、关闭，以及 xrdp 与 OpenSSH 同时连接和三轮标签切换。服务端分别记录一次 RDP 登录和一次 SSH 交互式 shell。
 - 会话生命周期在 Windows 11 x64 的 NativeAOT 产物上通过回环实测。RDP 连接到未监听的回环端口时，页面显示失败、断开代码 `516` 和控件提供的说明。停止临时 xrdp 的会话进程后，原标签显示已关闭与断开代码 `2`，重连后服务端记录第二次登录。同窗口的 OpenSSH 交互式 shell 在往返切换和 RDP 重连期间始终保持一条连接，关闭应用后对应的 PuTTYNG 进程退出。SSH 会话期间还验证了全屏进出和临时连接弹窗。 [Microsoft RDP 断开事件](https://learn.microsoft.com/en-us/windows/win32/termserv/imstscaxevents-ondisconnected)
-- Headless 增加了连接改名后重连、临时连接错误和工作区快捷键检查。重连沿用原有标签并使用新名称，其他标签保持打开。缺少主机时提示错误并留在输入弹窗，`Esc` 可关闭弹窗。Windows 锁屏期间只能检查原生窗体及登录状态，前台焦点和远程按键传递需在解锁的桌面复验。
+- Headless 增加了连接改名后重连、临时连接错误和工作区快捷键检查。重连沿用原有标签并使用新名称，其他标签保持打开。缺少主机时提示错误并留在输入弹窗，`Esc` 可关闭弹窗。前台焦点和物理键盘输入需在解锁的 Windows 桌面复验。
 
 复跑界面检查时，从仓库根目录执行 `dotnet tool restore` 和 `python validation/workspace-headless.py`。Windows 原生验证使用专用 `MODERNREMOTE_DATA_DIR`，准备两条指向回环测试端点的连接，并从应用内保存一次性密码。SSH 可在高级选项填入从测试端点读取的主机密钥指纹。分别打开会话，使用服务器日志核对每条连接的实际认证，并检查切换标签时的登录次数。
 
@@ -34,6 +34,12 @@ NativeAOT 可执行文件的 `dumpbin /dependents` 匹配 Windows 系统 DLL，�
 运行 `dotnet run --project validation/ConnectionStoreProbe` 验证文件读写、目录移动、继承与显式留空、XML 与 CSV 字段、ID 冲突重分配和损坏文件恢复。备用文件保存连接配置及凭据引用，恢复时已清理的旧凭据需要重新输入。
 
 将上游测试文件下载为 `artifacts/mremoteng-reference/confCons_v2_6.xml` 后追加文件参数，可以复跑实际样例。已验证 18 项连接与目录、SSH2 映射、用户名继承和 JSON 保存回读。 [mRemoteNG v1.76.20](https://github.com/mRemoteNG/mRemoteNG/releases/tag/v1.76.20) · [上游 XML v2.6 样例](https://github.com/mRemoteNG/mRemoteNG/blob/068f5942e73a0b4e3c461d861216788ac5a4958a/mRemoteNGTests/Resources/confCons_v2_6.xml)
+
+## RDP 键盘
+
+- Headless MCP 核对了 `Ctrl+Alt+Del` 按钮的无障碍名称、点击反馈和切换到 SSH 时的状态，并在 `700 × 520` 浅色窗口检查工具栏。连接文件回归覆盖了 `RedirectKeys` 的 XML 和 CSV 继承、显式关闭及 JSON 回读。普通 .NET 和 NativeAOT 的 RDP 控件探针均读到默认 `KeyboardHookMode=2`，开启重定向后读到 `1`。 [Windows KeyboardHookMode](https://learn.microsoft.com/en-us/windows/win32/termserv/imsrdpclientsecuredsettings-keyboardhookmode)
+- Windows 11 x64 的 NativeAOT 应用登录回环 xrdp `0.9.21.1` 后，通过 UI Automation 点击工具栏按钮。xorgxrdp `0.9.19` 的 `xinput test-xi2 --root` 记录到 Ctrl、Alt、扩展 Delete 按下及逆序释放。此驱动使用键码 `37`、`64` 和 `107`，并在 Delete 按下前插入一次释放。复跑时在下文的临时 Debian 端点安装 `xinput`，将测试用户的 `.xsession` 设为 `exec stdbuf -oL xinput test-xi2 --root > "$HOME/rdp-key-events.log" 2>&1`。登录后点击按钮，在该文件核对按键。 [ActiveX SendKeys](https://github.com/MicrosoftDocs/win32/blob/docs/desktop-src/TermServ/imsrdpclientnonscriptable-sendkeys.md) · [xorgxrdp 键码映射](https://github.com/neutrinolabs/xorgxrdp/blob/v0.9.19/xrdpkeyb/rdpKeyboard.c#L412-L415)
+- 远端 Windows 安全界面的显示，以及重定向开启时物理键盘的 Windows 组合键是否实际进入远端，仍需用解锁的桌面和 Windows RDP 服务端验证。
 
 ## RD Gateway 与设备重定向
 

@@ -74,8 +74,13 @@
                 @if (Active is { } active)
                 {
                     <div class="session-toolbar flex shrink-0 items-center gap-1 px-2">
-                        <text class="workspace-muted text-xs session-state">@($"{active.Session.Target.Host}:{active.Session.Target.Port} · {Status(active.Session.Phase)}")</text>
+                        <text class="workspace-muted min-w-0 truncate text-xs session-state">@($"{active.Session.Target.Host}:{active.Session.Target.Port} · {Status(active.Session.Phase)}")</text>
                         <div class="flex-1"></div>
+                        @if (active.Session.SupportsCtrlAltDelete)
+                        {
+                            <AwAUI.UI.Button class="command send-ctrl-alt-del shrink-0" aria-label="发送 Ctrl+Alt+Del 到远程会话"
+                                Disabled="@(!active.Session.CanSendCtrlAltDelete)" @onclick="_ => Perform(() => SendCtrlAltDelete(active))">Ctrl+Alt+Del</AwAUI.UI.Button>
+                        }
                         <AwAUI.UI.Button class="command focus-session" @onclick="_ => active.Session.Focus()">焦点</AwAUI.UI.Button>
                         <AwAUI.UI.Button class="command reconnect-session" @onclick="_ => Perform(() => Reconnect(active))">重连</AwAUI.UI.Button>
                         <AwAUI.UI.Button class="command fullscreen-session" @onclick="_ => Perform(ToggleFullScreen)">@(_full ? "退出全屏" : "全屏")</AwAUI.UI.Button>
@@ -205,6 +210,7 @@
                                         <AwAUI.UI.Button class="command editor-printers" @onclick="_ => Perform(() => draft.Printers = Next(draft.Printers))">@editor.Printers</AwAUI.UI.Button>
                                         <AwAUI.UI.Button class="command editor-ports" @onclick="_ => Perform(() => draft.Ports = Next(draft.Ports))">@editor.Ports</AwAUI.UI.Button>
                                         <AwAUI.UI.Button class="command editor-smart-cards" @onclick="_ => Perform(() => draft.SmartCards = Next(draft.SmartCards))">@editor.SmartCards</AwAUI.UI.Button>
+                                        <AwAUI.UI.Button class="command editor-redirect-keys" @onclick="_ => Perform(() => draft.Keys = Next(draft.Keys))">@editor.Keys</AwAUI.UI.Button>
                                     </div>
                                 }
                                 @if (editor.Effective.Protocol == "SSH" || draft.Entry.Folder)

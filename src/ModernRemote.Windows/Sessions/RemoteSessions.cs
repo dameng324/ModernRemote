@@ -16,15 +16,20 @@ internal abstract class RemoteSession(ConnectionTarget target) : IDisposable
     internal SessionPhase Phase { get; private protected set; }
     internal string? Message { get; private protected set; }
     internal virtual bool AuthenticationPending => false;
+    internal virtual bool SupportsCtrlAltDelete => false;
+    internal bool CanSendCtrlAltDelete => SupportsCtrlAltDelete && Phase == SessionPhase.Connected && !AuthenticationPending;
     internal virtual void Tick() { }
     internal virtual void Focus() { }
+    internal virtual void SendCtrlAltDelete() => throw new InvalidOperationException("当前会话无法发送 Ctrl+Alt+Del。");
     public abstract void Dispose();
 }
 
 internal sealed class PreviewSession(ConnectionTarget target) : RemoteSession(target)
 {
     internal override nint Handle => 0;
+    internal override bool SupportsCtrlAltDelete => Target.Protocol == "RDP";
     internal override void Tick() => Phase = SessionPhase.Connected;
+    internal override void SendCtrlAltDelete() { }
     public override void Dispose() { }
 }
 
@@ -160,12 +165,23 @@ internal sealed class RdpSession(nint owner, ConnectionTarget target, string? pa
     private const string ClientClass = "{A0C63C30-F08D-4AB4-907C-34905D770C7D}";
     private readonly StrategyBasedComWrappers _wrappers = new();
     private Automation? _client;
+    private IRdpNonScriptable? _input;
     private IConnectionPoint? _events;
     private uint _cookie;
     private (RdpEvent Event, int Code)? _ended;
 
     // Give ActiveX time to finish its own timeout and report OnDisconnected first.
     protected override int ConnectionTimeoutSeconds => RdpOptions.ConnectionTimeoutSeconds + 5;
+    internal override bool SupportsCtrlAltDelete => true;
+
+    internal override void SendCtrlAltDelete()
+    {
+        if (!CanSendCtrlAltDelete || _input is not { } input || Handle == 0)
+            throw new InvalidOperationException("请先连接远程桌面，再发送 Ctrl+Alt+Del。");
+        var result = RdpKeyboard.SendCtrlAltDelete(input);
+        if (result < 0)
+            throw new InvalidOperationException($"RDP 控件无法发送 Ctrl+Alt+Del（0x{result:X8}）。");
+    }
 
     protected override void Start(string? password)
     {
@@ -177,6 +193,7 @@ internal sealed class RdpSession(nint owner, ConnectionTarget target, string? pa
             Native.Check(result);
             var wrapper = _wrappers.GetOrCreateObjectForComInstance(control, CreateObjectFlags.UniqueInstance);
             _client = new((IDispatchAbi)wrapper);
+            _input = (IRdpNonScriptable)wrapper;
             Subscribe((IConnectionPoints)wrapper);
             Native.Check(((IRdpWindowOwner)wrapper).PutUiParentWindowHandle(OwnerWindow));
             _client.PutString("Server", Target.Host);
@@ -269,6 +286,7 @@ internal sealed class RdpSession(nint owner, ConnectionTarget target, string? pa
 
     protected override void Release()
     {
+        _input = null;
         try
         {
             if (_events is not null && _cookie != 0)

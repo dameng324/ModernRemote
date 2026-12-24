@@ -419,7 +419,7 @@ public sealed partial class WorkspacePage
             Gateway = entry.Gateway, SshHostKey = entry.SshHostKey;
         internal RdpGatewayMode? GatewayMode = entry.GatewayMode;
         internal bool? Clipboard = entry.RedirectClipboard, Drives = entry.RedirectDrives, Printers = entry.RedirectPrinters,
-            Ports = entry.RedirectPorts, SmartCards = entry.RedirectSmartCards;
+            Ports = entry.RedirectPorts, SmartCards = entry.RedirectSmartCards, Keys = entry.RedirectKeys;
         internal bool Advanced, ChoosingParent;
         internal bool RememberPassword;
         internal PasswordChoice PasswordSource;
@@ -439,6 +439,7 @@ public sealed partial class WorkspacePage
                 User = User?.Trim(), Domain = Domain?.Trim(), Gateway = Gateway?.Trim(), GatewayMode = GatewayMode,
                 SshHostKey = SshHostKey?.Trim(), RedirectClipboard = Clipboard, RedirectDrives = Drives,
                 RedirectPrinters = Printers, RedirectPorts = Ports, RedirectSmartCards = SmartCards,
+                RedirectKeys = Keys,
                 Credential = PasswordSource == PasswordChoice.Original ? Entry.Credential : null,
                 RequiresPassword = PasswordSource == PasswordChoice.Original && Entry.RequiresPassword,
                 IgnoreInheritedPassword = PasswordSource == PasswordChoice.Ignore || PasswordSource == PasswordChoice.Original && Entry.IgnoreInheritedPassword,

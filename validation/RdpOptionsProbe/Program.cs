@@ -72,7 +72,11 @@ internal static class Program
         Require(settings.GetBoolean("RedirectClipboard") && !settings.GetBoolean("RedirectDrives")
             && !settings.GetBoolean("RedirectPrinters") && !settings.GetBoolean("RedirectPorts")
             && !settings.GetBoolean("RedirectSmartCards"), "default device options reset the control");
-        Console.WriteLine("PASS ActiveX readback of three gateway modes, explicit profile and five device redirection settings");
+        using var secured = client.GetObject("SecuredSettings2", wrappers);
+        Require(secured.GetInt32("KeyboardHookMode") == 2, "default keyboard mode remains full-screen only");
+        RdpOptions.Apply(client, wrappers, target with { RedirectKeys = true });
+        Require(secured.GetInt32("KeyboardHookMode") == 1, "opted-in shortcuts use the remote keyboard mode");
+        Console.WriteLine("PASS ActiveX readback of gateway modes, explicit profile, five device options and keyboard redirection");
     }
 
     private static void Require(bool condition, string description)

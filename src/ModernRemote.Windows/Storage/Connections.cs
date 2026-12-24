@@ -23,6 +23,7 @@ internal sealed record ConnectionEntry(Guid Id, Guid? Parent, bool Folder, strin
     public bool? RedirectPrinters { get; init; }
     public bool? RedirectPorts { get; init; }
     public bool? RedirectSmartCards { get; init; }
+    public bool? RedirectKeys { get; init; }
     public Guid? Credential { get; init; }
     public bool RequiresPassword { get; init; }
     public bool IgnoreInheritedPassword { get; init; }
@@ -38,6 +39,7 @@ internal sealed record ConnectionTarget(string Name, string Protocol, string Hos
     public bool RedirectPrinters { get; init; }
     public bool RedirectPorts { get; init; }
     public bool RedirectSmartCards { get; init; }
+    public bool RedirectKeys { get; init; }
 
     internal static int DefaultPort(string protocol) => protocol == "SSH" ? 22 : 3389;
     internal static bool Supports(string protocol) => protocol is "RDP" or "SSH";
@@ -129,6 +131,7 @@ internal sealed class ConnectionStore(string directory)
             RedirectPrinters = chain.Select(item => item.RedirectPrinters).FirstOrDefault(value => value.HasValue) ?? false,
             RedirectPorts = chain.Select(item => item.RedirectPorts).FirstOrDefault(value => value.HasValue) ?? false,
             RedirectSmartCards = chain.Select(item => item.RedirectSmartCards).FirstOrDefault(value => value.HasValue) ?? false,
+            RedirectKeys = chain.Select(item => item.RedirectKeys).FirstOrDefault(value => value.HasValue) ?? false,
         };
     }
 
@@ -201,6 +204,7 @@ internal static class ConnectionImport
                 RedirectPrinters = ReadFlag(node, "RedirectPrinters"),
                 RedirectPorts = ReadFlag(node, "RedirectPorts"),
                 RedirectSmartCards = ReadFlag(node, "RedirectSmartCards"),
+                RedirectKeys = ReadFlag(node, "RedirectKeys"),
                 RequiresPassword = !string.IsNullOrEmpty(password),
                 IgnoreInheritedPassword = password == "",
             });

@@ -20,7 +20,7 @@ dotnet run --project src/ModernRemote.Windows/ModernRemote.Windows.csproj
 
 使用 SSH 时，在设置里选择 PuTTYNG 的路径，也可以把 `PuTTYNG.exe` 放在应用同目录。连接配置保存在 `%LOCALAPPDATA%\ModernRemote`。在属性中勾选「记住新密码」可将密码存进当前用户的 Windows 凭据管理器。之后点击查看或复制，需经 Windows Hello 验证。
 
-工作区有焦点时，`Ctrl+T` 打开临时连接，`Ctrl+PageUp` 和 `Ctrl+PageDown` 切换会话，`Esc` 关闭当前弹窗或退出全屏。将焦点移入远程会话后，由协议客户端接收键盘输入。
+工作区有焦点时，`Ctrl+T` 打开临时连接，`Ctrl+PageUp` 和 `Ctrl+PageDown` 切换会话，`Esc` 关闭当前弹窗或退出全屏。将焦点移入远程会话后，由协议客户端接收键盘输入。已连接的 RDP 标签可从工具栏发送 `Ctrl+Alt+Del`，连接属性也可启用 Windows 组合键重定向。
 
 导入支持 mRemoteNG XML、mRemoteNG CSV 和 ModernRemote JSON。XML 导入连接、目录与已支持的配置字段，受保护的密码标记为需要重新输入。经 mRemoteNG 正常导出并包含密码的 CSV 可将这些密码存入 Windows 凭据管理器。导出的 ModernRemote JSON 记录凭据引用，导入外部 JSON 时需要重新绑定凭据。本地保存保留上一份可读取的连接文件备份。
 

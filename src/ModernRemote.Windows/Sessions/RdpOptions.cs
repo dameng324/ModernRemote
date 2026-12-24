@@ -21,6 +21,12 @@ internal static class RdpOptions
             settings.PutBoolean("RedirectSmartCards", target.RedirectSmartCards);
         }
 
+        if (target.RedirectKeys)
+        {
+            using var secured = client.GetObject("SecuredSettings2", wrappers);
+            secured.PutInt32("KeyboardHookMode", 1); // Apply Windows shortcut keys to the remote session.
+        }
+
         using var gateway = client.GetObject("TransportSettings", wrappers);
         gateway.PutUInt32("GatewayUsageMethod", target.GatewayMode switch
         {

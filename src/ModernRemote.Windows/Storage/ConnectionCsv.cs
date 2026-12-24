@@ -58,6 +58,7 @@ internal static class ConnectionCsv
                 RedirectPrinters = ParseBoolean(Value("RedirectPrinters")),
                 RedirectPorts = ParseBoolean(Value("RedirectPorts")),
                 RedirectSmartCards = ParseBoolean(Value("RedirectSmartCards")),
+                RedirectKeys = ParseBoolean(Value("RedirectKeys")),
                 IgnoreInheritedPassword = password == "",
             };
             rows.Add((new(entry, string.IsNullOrEmpty(password) ? null : password), Get("Parent")));
