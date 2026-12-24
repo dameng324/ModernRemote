@@ -30,25 +30,16 @@
 }
 
 .window-titlebar {
-    height: 35px;
     border-bottom: 1px solid var(--border);
 }
 
 .caption-mark {
-    width: 23px;
-    height: 22px;
     background: var(--surface);
     color: var(--accent);
     font-size: 12px;
 }
 
-.caption-controls {
-    width: 138px;
-}
-
 .caption-button {
-    width: 46px;
-    height: 34px;
     padding: 0;
     border: 0;
     border-radius: 0;

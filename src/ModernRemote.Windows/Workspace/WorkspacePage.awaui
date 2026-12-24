@@ -4,14 +4,14 @@
 
 <div class="workspace relative h-full w-full" data-theme="@(_data.Dark ? "dark" : "light")" data-revision="@_revision.Value" @onkeydown="OnWorkspaceKey">
     <div class="workspace-frame flex h-full w-full flex-col">
-        <div class="window-titlebar flex shrink-0 items-center gap-2 pl-3" data-window-region="caption">
-            <div class="caption-mark flex items-center justify-center rounded font-bold"><text>&gt;_</text></div>
+        <div class="window-titlebar flex h-[35px] shrink-0 items-center gap-2 pl-3" data-window-region="caption">
+            <div class="caption-mark flex h-[22px] w-[23px] items-center justify-center rounded font-bold"><text>&gt;_</text></div>
             <text class="caption-title text-xs font-semibold">ModernRemote</text>
             <div class="flex-1"></div>
-            <div class="caption-controls flex h-full shrink-0">
-                <AwAUI.UI.Button class="caption-button window-minimize" data-window-region="minimize" aria-label="最小化" @onclick="_ => _window.Minimize()">−</AwAUI.UI.Button>
-                <AwAUI.UI.Button class="caption-button window-maximize" data-window-region="maximize" aria-label="@(_window.IsMaximized ? "还原" : "最大化")" @onclick="_ => _window.ToggleMaximize()">@(_window.IsMaximized ? "❐" : "□")</AwAUI.UI.Button>
-                <AwAUI.UI.Button class="caption-button caption-close window-close" data-window-region="close" aria-label="关闭窗口" @onclick="_ => _window.Close()">×</AwAUI.UI.Button>
+            <div class="caption-controls flex h-full w-[138px] shrink-0">
+                <AwAUI.UI.Button class="caption-button window-minimize h-[34px] w-[46px]" data-window-region="minimize" aria-label="最小化" @onclick="_ => _window.Minimize()">−</AwAUI.UI.Button>
+                <AwAUI.UI.Button class="caption-button window-maximize h-[34px] w-[46px]" data-window-region="maximize" aria-label="@(_window.IsMaximized ? "还原" : "最大化")" @onclick="_ => _window.ToggleMaximize()">@(_window.IsMaximized ? "❐" : "□")</AwAUI.UI.Button>
+                <AwAUI.UI.Button class="caption-button caption-close window-close h-[34px] w-[46px]" data-window-region="close" aria-label="关闭窗口" @onclick="_ => _window.Close()">×</AwAUI.UI.Button>
             </div>
         </div>
 
