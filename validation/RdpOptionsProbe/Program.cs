@@ -21,6 +21,7 @@ internal static class Program
             {
                 Native.Check(result);
                 var wrappers = new StrategyBasedComWrappers();
+                CheckLoginEvent(wrappers);
                 var instance = wrappers.GetOrCreateObjectForComInstance(control, CreateObjectFlags.UniqueInstance);
                 using var client = new Automation((IDispatchAbi)instance);
                 var owner = (IRdpWindowOwner)instance;
@@ -42,6 +43,37 @@ internal static class Program
             if (host != 0) Native.DestroyWindow(host);
             Native.OleUninitialize();
         }
+    }
+
+    private static unsafe void CheckLoginEvent(ComWrappers wrappers)
+    {
+        var events = new List<(RdpEvent Event, int Code)>();
+        var unknown = wrappers.GetOrCreateComInterfaceForObject(new RdpEvents((kind, code) => events.Add((kind, code))),
+            CreateComInterfaceFlags.None);
+        try
+        {
+            var eventId = RdpEvents.Id;
+            Native.Check(Marshal.QueryInterface(unknown, in eventId, out var dispatch));
+            try
+            {
+                // IDispatch::Invoke follows IUnknown and the three type/name methods in the COM vtable.
+                var invoke = (delegate* unmanaged[Stdcall]<nint, int, Guid*, uint, ushort, DispatchArgs*, nint, nint, nint, int>)
+                    (*(nint**)dispatch)[6];
+                var iidNull = Guid.Empty;
+                DispatchArgs args = default;
+                Native.Check(invoke(dispatch, 2, &iidNull, 0, 1, &args, 0, 0, 0));
+                Require(events.Count == 0, "OnConnected does not signal a completed login");
+                args.Count = 1;
+                Native.Check(invoke(dispatch, 3, &iidNull, 0, 1, &args, 0, 0, 0));
+                Require(events.Count == 0, "an argument-bearing dispatch is not OnLoginComplete");
+                args = default;
+                Native.Check(invoke(dispatch, 3, &iidNull, 0, 1, &args, 0, 0, 0));
+                Require(events is [(RdpEvent.LoginComplete, 0)], "DISPID 3 reaches the generated COM login event sink");
+            }
+            finally { Marshal.Release(dispatch); }
+        }
+        finally { Marshal.Release(unknown); }
+        Console.WriteLine("PASS generated COM sink distinguishes OnConnected from OnLoginComplete");
     }
 
     private static void CheckOptions(Automation client, ComWrappers wrappers)

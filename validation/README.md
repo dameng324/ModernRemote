@@ -100,6 +100,14 @@ pwsh -NoProfile -File validation/Test-RdpRoutingToken.ps1 -Executable artifacts/
 - Windows 11 上的 ActiveX 控件初始值为 `AuthenticationLevel=0` 且 CredSSP 关闭。普通 .NET 和 NativeAOT 选项探针读取了应用实际生效的两个策略，默认警告为 `2`，要求验证成功为 `1`，两者都启用 CredSSP。存储回归覆盖 XML、CSV、继承、旧版跳过验证提示以及 JSON 保存回读。Headless MCP 复验了宽窄窗口中的配置及导出回读。 [ActiveX 服务器身份验证](https://learn.microsoft.com/en-us/windows/win32/termserv/imsrdpclientadvancedsettings4-authenticationlevel)
 - 在 Windows 11 x64 上，NativeAOT 连接使用临时自签名证书的回环 xrdp。严格模式显示不可继续的证书拒绝对话框，关闭提示后显示断开代码 `263`。默认模式显示证书警告，取消后结束连接。两轮 xrdp 均未登录。服务端日志显示客户端提供 `HYBRID` 和 `HYBRID_EX`，所测端点选择 TLS。验证过程中保持系统信任存储原样，并完成 OpenSSH 实际登录和退出清理。
 - 使用 `Test-WindowsPackage.ps1 -RejectUntrustedRdp` 可复跑上述检查。批准已知测试证书后的完整双协议用例及 Windows 服务端的 NLA 登录仍需在解锁的测试桌面验收。
+- 在普通 .NET 和 NativeAOT 的 `RdpOptionsProbe` 中，经由源生成 COM 包装器的 `IDispatch::Invoke` 分别发送 DISPID `2` 和 `3`。只有无入参的 DISPID `3` 到达登录完成处理。Headless 验证模拟 RDP 登录后显示「已连接 · 已登录」，切回 SSH 后不显示 RDP 登录状态。在 `700 × 520` 的会话工具栏中，登录状态显示在可截断的主机地址之前。截图为 `artifacts/workspace-rdp-keyboard-compact.png`。真实 Windows 服务端发出的登录事件仍待复验。 [Microsoft ActiveX 事件分派 ID](https://learn.microsoft.com/en-us/windows/win32/termserv/imstscaxevents-interface)
+
+### Windows RDP 与网关的登录验收
+
+1. 在解锁的 Windows 11 客户端从验证包启动应用，使用独立的 `MODERNREMOTE_DATA_DIR`。为受控 Windows RDP 服务端创建两条连接，一条直连，另一条指定「始终使用」RD Gateway。测试服务器和网关使用客户端信任的证书，主机名与证书匹配。若测独立网关凭据，在属性中分别录入 Windows 登录与网关测试账户。
+2. 先打开一条测试 SSH 会话，再打开直连 RDP。记录「已连接 · 已登录」出现的时间，并在 Windows RDP 服务端核对同一账户的远程交互登录。通过事件查看器的安全日志核对事件 `4624`，登录类型为 `10`。在远端注销后核对客户端断开状态，再用「重连」检查新一次登录。两次切回 SSH 时检查原终端及服务端会话仍在。 [Windows 远程交互登录审计](https://learn.microsoft.com/en-us/windows/security/threat-protection/auditing/event-4624)
+3. 关闭直连 RDP 标签，再打开网关连接。记录客户端登录状态，并在网关端 `Microsoft-Windows-TerminalServices-Gateway/Operational` 日志核对本次通往目标主机的连接记录。在 Windows RDP 服务端核对对应的远程交互登录。验证直连失败时使用网关的方式时，选用同一客户端无法直达、网关可达的测试主机，核对相同记录。 [Microsoft RD Gateway 运维日志说明](https://learn.microsoft.com/en-us/answers/questions/1661404/rd-gateway-problem)
+4. 保存客户端、网关、服务端和 SSH 的时间范围、脱敏的账号与目标、事件摘要和客户端截图。关闭应用后，确认对应的网关隧道、RDP 连接和 PuTTYNG 进程退出。
 
 ## RD Gateway 与设备重定向
 

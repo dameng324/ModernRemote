@@ -70,6 +70,7 @@ internal partial interface IRdpEvents : IDispatchAbi;
 
 internal enum RdpEvent
 {
+    LoginComplete = 3,
     Disconnected = 4,
     FatalError = 10,
     AuthenticationWarningDisplayed = 18,
@@ -88,7 +89,8 @@ internal sealed partial class RdpEvents(Action<RdpEvent, int> received) : IRdpEv
     public unsafe int Invoke(int dispid, in Guid riid, uint lcid, ushort flags, in DispatchArgs args, nint result, nint exception, nint badArg)
     {
         var kind = (RdpEvent)dispid;
-        if (kind is RdpEvent.AuthenticationWarningDisplayed or RdpEvent.AuthenticationWarningDismissed && args.Count == 0)
+        if (kind is RdpEvent.LoginComplete or RdpEvent.AuthenticationWarningDisplayed or RdpEvent.AuthenticationWarningDismissed
+            && args.Count == 0)
             received(kind, 0);
         else if (kind is RdpEvent.Disconnected or RdpEvent.FatalError
             && args is { Count: 1, Arguments: not 0 } && ((Variant*)args.Arguments)->Type == 3)

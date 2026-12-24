@@ -75,7 +75,8 @@
                 @if (Active is { } active)
                 {
                     <div class="session-toolbar flex h-[42px] shrink-0 items-center gap-1 px-2">
-                        <text class="workspace-muted min-w-0 truncate text-xs session-state">@($"{active.Session.Target.Host}:{active.Session.Target.Port} · {Status(active.Session.Phase)}")</text>
+                        @{ var address = $"{active.Session.Target.Host}:{active.Session.Target.Port}"; var status = Status(active.Session.Phase); }
+                        <text class="workspace-muted min-w-0 truncate text-xs session-state" aria-label="@($"{address} · {status}")">@($"{status} · {address}")</text>
                         <div class="flex-1"></div>
                         @if (active.Session.SupportsCtrlAltDelete)
                         {

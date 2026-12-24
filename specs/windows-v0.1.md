@@ -43,6 +43,8 @@ RDP 自定义负载均衡令牌作为 UTF-8 字节通过 ActiveX 的 `LoadBalanc
 
 新连接及没有保存服务器身份验证策略的现有 ModernRemote 连接，在 Windows 验证失败时会显示系统提示。选择「必须验证成功」时，Windows 拒绝未经验证的服务器。RDP 启用 CredSSP，按服务端和 Windows 策略协商网络级别身份验证，导入曾关闭 CredSSP 的连接时显示提示。 [ActiveX 服务器身份验证](https://learn.microsoft.com/en-us/windows/win32/termserv/imsrdpclientadvancedsettings4-authenticationlevel) · [ActiveX CredSSP](https://learn.microsoft.com/en-us/windows/win32/termserv/imsrdpclientadvancedsettings6-enablecredsspsupport)
 
+RDP 会话建立后显示「已连接」。ActiveX 发出 `OnLoginComplete` 后，状态更新为「已连接 · 已登录」。使用「重连」时创建新的控件，重新等待登录事件。 [ActiveX 登录完成事件](https://learn.microsoft.com/en-us/windows/win32/termserv/imstscaxevents-onlogincomplete)
+
 PuTTYNG 先读取保存的会话，再应用 ModernRemote 的 SSH 协议、主机和端口。填写了用户名时使用连接条目的用户名。终端、密钥文件、代理等其余选项沿用本机 PuTTY 会话。主机身份按连接条目的目标核对。连接指纹和 PuTTY 会话的手动信任清单同时存在时，提示用户选择一处配置，避免 PuTTYNG 将两份清单合并。会话不存在或名称超出当前 Windows 代码页时，连接会显示具体原因。 [mRemoteNG 的 PuTTY 参数](https://github.com/mRemoteNG/mRemoteNG/blob/068f5942e73a0b4e3c461d861216788ac5a4958a/mRemoteV1/Connection/Protocol/PuttyBase.cs)
 
 升级旧版 ModernRemote 配置时，只有非空网关地址的条目仍会始终使用网关，显式留空仍可覆盖继承。显式选择使用网关但缺少地址时，连接界面会提示补全。 [Windows ActiveX 网关模式](https://learn.microsoft.com/en-us/windows/win32/termserv/imsrdpclienttransportsettings-gatewayusagemethod)

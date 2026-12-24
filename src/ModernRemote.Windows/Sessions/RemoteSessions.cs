@@ -8,7 +8,7 @@ using ModernRemote.Storage;
 
 namespace ModernRemote.Sessions;
 
-internal enum SessionPhase { Starting, Connecting, Connected, Terminal, Closed, Failed }
+internal enum SessionPhase { Starting, Connecting, Connected, LoggedOn, Terminal, Closed, Failed }
 
 internal abstract class RemoteSession(ConnectionTarget target) : IDisposable
 {
@@ -18,7 +18,7 @@ internal abstract class RemoteSession(ConnectionTarget target) : IDisposable
     internal string? Message { get; private protected set; }
     internal virtual bool AuthenticationPending => false;
     internal virtual bool SupportsCtrlAltDelete => false;
-    internal bool CanSendCtrlAltDelete => SupportsCtrlAltDelete && Phase == SessionPhase.Connected && !AuthenticationPending;
+    internal bool CanSendCtrlAltDelete => SupportsCtrlAltDelete && Phase is (SessionPhase.Connected or SessionPhase.LoggedOn) && !AuthenticationPending;
     internal virtual void Tick() { }
     internal virtual void Focus() { }
     internal virtual void SendCtrlAltDelete() => throw new InvalidOperationException("当前会话无法发送 Ctrl+Alt+Del。");
@@ -29,7 +29,7 @@ internal sealed class PreviewSession(ConnectionTarget target) : RemoteSession(ta
 {
     internal override nint Handle => 0;
     internal override bool SupportsCtrlAltDelete => Target.Protocol == "RDP";
-    internal override void Tick() => Phase = SessionPhase.Connected;
+    internal override void Tick() => Phase = Target.Protocol == "RDP" ? SessionPhase.LoggedOn : SessionPhase.Connected;
     internal override void SendCtrlAltDelete() { }
     public override void Dispose() { }
 }
@@ -175,6 +175,7 @@ internal sealed class RdpSession(nint owner, ConnectionTarget target, string? pa
     private IConnectionPoint? _events;
     private uint _cookie;
     private (RdpEvent Event, int Code)? _ended;
+    private bool _loginComplete;
     private (int Width, int Height) _requestedSize;
     private (int Width, int Height) _observedSize;
     private long _displaySizeChangedAt;
@@ -235,6 +236,9 @@ internal sealed class RdpSession(nint owner, ConnectionTarget target, string? pa
         {
             switch (kind)
             {
+                case RdpEvent.LoginComplete:
+                    _loginComplete = true;
+                    break;
                 case RdpEvent.AuthenticationWarningDisplayed:
                     SetAuthenticationPending(true);
                     break;
@@ -272,7 +276,7 @@ internal sealed class RdpSession(nint owner, ConnectionTarget target, string? pa
         }
         else if (_client!.GetInt16("Connected") == 1)
         {
-            Phase = SessionPhase.Connected;
+            Phase = _loginComplete ? SessionPhase.LoggedOn : SessionPhase.Connected;
             if (Target.RdpAutomaticResize && Target.RdpDisplay.FitsWindow)
                 ResizeRemoteDesktop(_client);
         }

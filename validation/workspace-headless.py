@@ -329,9 +329,9 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         assert '2 个会话' in read() and 'SSH · temp.example.test' in read()
 
         tool('press_key', key='Ctrl+PageDown')
-        assert 'temp.example.test:2200 · 已连接' in read()
+        assert '已连接 · temp.example.test:2200' in read()
         tool('press_key', key='Ctrl+PageUp')
-        assert 'ssh.example.test:22 · 已连接' in read()
+        assert '已连接 · ssh.example.test:22' in read()
         tool('press_key', key='Ctrl+T')
         assert 'workspace-dialog' in read()
         tool('click', target='.quick-connect')
@@ -343,7 +343,7 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         tool('press_key', key='Ctrl+A')
         tool('type_text', target='.connection-search', text='Windows')
         connection_action('Windows 工作站', 'tree-open')
-        assert 'desktop.example.test:3389 · 已连接' in read()
+        assert '已连接 · 已登录 · desktop.example.test:3389' in read()
         tool('resize', width=700, height=520)
         tool('wait_frames', frames=2)
         assert '发送 Ctrl+Alt+Del 到远程会话' in json.dumps(
@@ -373,7 +373,7 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         tool('press_key', key='Escape')
         assert 'connection-sidebar' in read() and session_surface_ref() == surface
         tool('press_key', key='Ctrl+PageUp')
-        assert 'send-ctrl-alt-del' not in read()
+        assert 'send-ctrl-alt-del' not in read() and '已登录' not in read()
 
         tool('resize', width=1180, height=940)
         connection_action('Windows 工作站')

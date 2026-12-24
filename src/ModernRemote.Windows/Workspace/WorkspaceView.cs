@@ -331,7 +331,8 @@ public sealed partial class WorkspacePage
     private static bool? Next(bool? value) => value switch { true => false, false => null, _ => true };
     private static string Status(SessionPhase phase) => phase switch
     {
-        SessionPhase.Connected => "已连接", SessionPhase.Terminal => "终端已打开", SessionPhase.Closed => "已关闭",
+        SessionPhase.Connected => "已连接", SessionPhase.LoggedOn => "已连接 · 已登录",
+        SessionPhase.Terminal => "终端已打开", SessionPhase.Closed => "已关闭",
         SessionPhase.Failed => "连接失败", _ => "正在连接",
     };
 
