@@ -1,0 +1,227 @@
+#Requires -Version 7.2
+
+[CmdletBinding()]
+param([string]$Package = (Join-Path $PSScriptRoot '../artifacts/ModernRemote-win-x64-validation.zip'))
+
+$ErrorActionPreference = 'Stop'
+if (-not $IsWindows) { throw 'Run the package test in a Windows desktop session with a local Linux Docker engine.' }
+$archive = (Resolve-Path -LiteralPath $Package).Path
+$runId = [Guid]::NewGuid().ToString('N')
+$artifacts = Join-Path $PSScriptRoot '../artifacts'
+$work = (New-Item -ItemType Directory -Path (Join-Path $artifacts "package-test-$runId")).FullName
+$payload = Join-Path $work 'payload'
+$config = (New-Item -ItemType Directory -Path (Join-Path $work 'config')).FullName
+Expand-Archive -LiteralPath $archive -DestinationPath $payload
+
+$executable = Join-Path $payload 'ModernRemote.exe'
+$terminal = Join-Path $payload 'PuTTYNG.exe'
+$runtime = Join-Path $payload 'vcruntime140.dll'
+foreach ($path in $executable, $terminal, $runtime) {
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Package file missing: $path" }
+}
+$build = Get-Content -LiteralPath (Join-Path $payload 'build-info.json') -Raw | ConvertFrom-Json
+if ($build.Target -ne 'win-x64' -or -not $build.NativeAotRuntime) { throw 'Expected Windows x64 NativeAOT build information.' }
+if ((Get-FileHash -LiteralPath $terminal -Algorithm SHA256).Hash -ne $build.PuTTYNGSha256) { throw 'Packaged PuTTYNG hash differs from build information.' }
+$browser = 'webview2|^msedge(?:webview2)?\.exe$|^chrome\.(exe|dll)$|^libcef\.dll$'
+$unexpected = Get-ChildItem -LiteralPath $payload -Recurse -File |
+    Where-Object { $_.Extension -eq '.pdb' -or $_.Name -match $browser }
+if ($unexpected) { throw "Unexpected package files: $($unexpected.Name -join ', ')" }
+Write-Output "PACKAGE bytes=$((Get-Item -LiteralPath $archive).Length) sha256=$((Get-FileHash -LiteralPath $archive).Hash) source=$($build.SourceCommit)"
+Write-Output "PROBE directory=$work"
+
+function Wait-For([scriptblock]$condition, [string]$description) {
+    $deadline = [DateTime]::UtcNow.AddSeconds(40)
+    while ($true) {
+        try { if (& $condition) { return } }
+        catch [Windows.Automation.ElementNotAvailableException] { } # A render can replace the UI Automation tree.
+        if ([DateTime]::UtcNow -gt $deadline) { throw "Timed out waiting for $description." }
+        Start-Sleep -Milliseconds 200
+    }
+}
+
+function Use-Docker {
+    & docker @args
+    if ($LASTEXITCODE) { throw "Docker $($args[0]) failed with exit code $LASTEXITCODE." }
+}
+
+Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
+Add-Type @'
+using System;
+using System.Runtime.InteropServices;
+
+public static class PackageTestWindows
+{
+    private delegate bool ChildCallback(IntPtr child, IntPtr state);
+    [DllImport("user32.dll")] private static extern bool EnumChildWindows(IntPtr parent, ChildCallback action, IntPtr state);
+    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr window, out uint pid);
+    [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr window);
+
+    public static bool HasVisibleChild(IntPtr parent, uint pid)
+    {
+        var visible = false;
+        EnumChildWindows(parent, (child, _) =>
+        {
+            GetWindowThreadProcessId(child, out var owner);
+            visible = owner == pid && IsWindowVisible(child);
+            return !visible;
+        }, IntPtr.Zero);
+        return visible;
+    }
+}
+'@
+
+function Invoke-Button([string]$name, [int]$index = 0) {
+    $condition = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, $name)
+    $root = [Windows.Automation.AutomationElement]::FromHandle($window)
+    $buttons = @($root.FindAll('Descendants', $condition) |
+        Where-Object { $_.Current.ControlType -eq [Windows.Automation.ControlType]::Button })
+    if ($buttons.Count -le $index) { throw "Missing button $name ($index)." }
+    $buttons[$index].GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+}
+
+function Has-Label([string]$prefix) {
+    $root = [Windows.Automation.AutomationElement]::FromHandle($window)
+    $root.FindAll('Descendants', [Windows.Automation.Condition]::TrueCondition) |
+        ForEach-Object { $_.Current.Name } | Where-Object { ([string]$_).StartsWith($prefix, [StringComparison]::Ordinal) } | Select-Object -First 1
+}
+
+function Get-RdpCount { [int](Use-Docker exec $fixture sh -c 'grep -c "xrdp_wm_log_msg: login successful" /var/log/xrdp.log || :') }
+function Get-SshCount { [int](Use-Docker exec $fixture sh -c 'wc -l < /home/probe/shell.log') }
+
+function Write-MemorySample([string]$stage) {
+    $app.Refresh()
+    Write-Output "METRIC $stage startup_ms=$($clock.ElapsedMilliseconds) app_working_MiB=$([Math]::Round($app.WorkingSet64 / 1MB,1))"
+}
+
+$image = 'modernremote-validation:bookworm'
+$fixture = "modernremote-test-$runId"
+$credential = [Guid]::NewGuid()
+$credentialName = "ModernRemote/$($credential.ToString('N'))"
+$puttySession = "ModernRemote package $runId"
+$puttySessionKey = "Software\SimonTatham\PuTTY\Sessions\ModernRemote%20package%20$runId"
+$oldDataDirectory = $env:MODERNREMOTE_DATA_DIR
+$oldPutty = $env:MODERNREMOTE_PUTTYNG
+$oldPassword = $env:MODERNREMOTE_FIXTURE_PASSWORD
+$oldPlatform = $env:AWAUI_PLATFORM
+$closedPort = [Net.Sockets.Socket]::new('InterNetwork', 'Stream', 'Tcp')
+$app = $ssh = $root = $null
+$started = $saved = $sessionSaved = $false
+try {
+    Use-Docker build --tag $image (Join-Path $PSScriptRoot 'package-fixture') | Out-Host
+    $closedPort.ExclusiveAddressUse = $true
+    $closedPort.Bind([Net.IPEndPoint]::new([Net.IPAddress]::Loopback, 0))
+    $refusedPort = $closedPort.LocalEndPoint.Port
+    $env:MODERNREMOTE_FIXTURE_PASSWORD = 'MR6!' + [Guid]::NewGuid().ToString('N')
+    Use-Docker run --rm --detach --name $fixture --env MODERNREMOTE_FIXTURE_PASSWORD --publish 127.0.0.1::3389 --publish 127.0.0.1::22 $image | Out-Null
+    $started = $true
+    $rdpPort = [int]((Use-Docker port $fixture '3389/tcp') -split ':')[-1]
+    $sshPort = [int]((Use-Docker port $fixture '22/tcp') -split ':')[-1]
+    Wait-For { Use-Docker exec $fixture sh -c 'pgrep -x xrdp > /dev/null && pgrep -x sshd > /dev/null && echo ready || :' } 'the isolated servers'
+    $fingerprint = ((Use-Docker exec $fixture ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub) -split ' ')[1]
+    & cmdkey.exe "/generic:$credentialName" /user:probe "/pass:$env:MODERNREMOTE_FIXTURE_PASSWORD" | Out-Null
+    if ($LASTEXITCODE) { throw 'Could not store the disposable test credential.' }
+    $saved = $true
+    $env:MODERNREMOTE_FIXTURE_PASSWORD = $oldPassword
+    $key = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey($puttySessionKey)
+    $sessionSaved = $true
+    try { $key.SetValue('TerminalType', 'modernremote-package-test') }
+    finally { $key.Dispose() }
+    @{
+        Entries = @(
+            @{ Id = [Guid]::NewGuid(); Name = 'Fixture RDP'; Host = '127.0.0.1'; Port = $rdpPort; Protocol = 'RDP'; User = 'probe'; Credential = $credential; RedirectClipboard = $false }
+            @{ Id = [Guid]::NewGuid(); Name = 'Fixture SSH'; Host = '127.0.0.1'; Port = $sshPort; Protocol = 'SSH'; User = 'probe'; Credential = $credential; SshHostKey = $fingerprint; PuttySession = $puttySession }
+            @{ Id = [Guid]::NewGuid(); Name = 'Refused RDP'; Host = '127.0.0.1'; Port = $refusedPort; Protocol = 'RDP'; RedirectClipboard = $false }
+        )
+    } | ConvertTo-Json -Depth 4 | Set-Content -Encoding utf8 (Join-Path $config 'connections.json')
+    $env:MODERNREMOTE_DATA_DIR = $config
+    $env:MODERNREMOTE_PUTTYNG = $null
+    $env:AWAUI_PLATFORM = $null
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    $app = Start-Process -FilePath $executable -PassThru
+    Wait-For { $app.Refresh(); $app.MainWindowHandle -ne 0 } 'the unpacked ModernRemote window'
+    $window = $app.MainWindowHandle
+    $root = [Windows.Automation.AutomationElement]::FromHandle($window)
+    Wait-For { Has-Label '新建连接' } 'the workspace'
+    $clock.Stop()
+    Write-MemorySample 'empty'
+
+    Invoke-Button '打开' 0
+    Wait-For { (Has-Label "127.0.0.1:$rdpPort · 已连接") -and (Get-RdpCount) -eq 1 } 'the xrdp session'
+    Write-MemorySample 'rdp'
+    Invoke-Button '打开' 1
+    Wait-For {
+        Get-CimInstance Win32_Process -Filter "ParentProcessId=$($app.Id) AND Name='PuTTYNG.exe'"
+    } 'the packaged PuTTYNG process'
+    $child = Get-CimInstance Win32_Process -Filter "ParentProcessId=$($app.Id) AND Name='PuTTYNG.exe'"
+    if (-not $child -or $child.ExecutablePath -ne $terminal) { throw 'ModernRemote did not start the packaged terminal.' }
+    $ssh = Get-Process -Id $child.ProcessId
+    Wait-For { (Has-Label "127.0.0.1:$sshPort · 终端已打开") -and (Get-SshCount) -eq 1 } 'the OpenSSH interactive shell'
+    if ((Use-Docker exec $fixture cat /home/probe/shell.log) -notmatch '^modernremote-package-test /dev/pts/\d+$') {
+        throw 'SSH did not open an interactive PTY with the saved terminal settings.'
+    }
+    $runtimeModule = $ssh.Modules | Where-Object ModuleName -eq 'vcruntime140.dll'
+    if ($runtimeModule.FileName -ne $runtime) { throw 'PuTTYNG did not load the app-local Visual C++ runtime.' }
+    $app.Refresh()
+    if ('mstscax.dll' -notin $app.Modules.ModuleName) { throw 'The Windows RDP ActiveX module is missing.' }
+    $unexpectedModules = ($app.Modules.ModuleName + $ssh.Modules.ModuleName) |
+        Where-Object { $_ -match "$browser|^(coreclr|hostfxr|hostpolicy)\.dll$" }
+    if ($unexpectedModules) { throw "Unexpected runtime modules: $($unexpectedModules -join ', ')" }
+    Write-MemorySample 'rdp+ssh'
+    Write-Output 'PASS native dual session, saved terminal settings, app-local PuTTYNG and Visual C++ runtime'
+
+    Invoke-Button '全屏'
+    Wait-For { Has-Label '退出全屏' } 'fullscreen'
+    Invoke-Button '退出全屏'
+    Wait-For { (Has-Label '新建连接') -and [PackageTestWindows]::HasVisibleChild($window, $ssh.Id) } 'the restored terminal'
+    Invoke-Button '＋ 临时连接'
+    Wait-For { (Has-Label '主机地址，可附加端口') -and -not [PackageTestWindows]::HasVisibleChild($window, $ssh.Id) } 'the dialog above the terminal'
+    Invoke-Button '取消'
+    Wait-For { [PackageTestWindows]::HasVisibleChild($window, $ssh.Id) } 'the terminal after canceling the dialog'
+    for ($round = 0; $round -lt 3; $round++) {
+        Invoke-Button 'RDP · Fixture RDP'
+        Wait-For { (Has-Label "127.0.0.1:$rdpPort · 已连接") -and -not [PackageTestWindows]::HasVisibleChild($window, $ssh.Id) } 'the RDP tab'
+        Invoke-Button 'SSH · Fixture SSH'
+        Wait-For { (Has-Label "127.0.0.1:$sshPort · 终端已打开") -and [PackageTestWindows]::HasVisibleChild($window, $ssh.Id) } 'the SSH tab'
+    }
+    if ((Get-RdpCount) -ne 1 -or (Get-SshCount) -ne 1) { throw 'Changing tabs restarted a session.' }
+    Write-Output 'PASS fullscreen, dialog and three tab round trips without reconnecting'
+
+    Invoke-Button '打开' 2
+    Wait-For { Has-Label "127.0.0.1:$refusedPort · 连接失败" } 'connection failure against a closed loopback port'
+    Wait-For { Has-Label 'RDP 连接已断开（' } 'the failed session diagnostics'
+    Invoke-Button '关闭会话' 2
+    Invoke-Button 'RDP · Fixture RDP'
+    Use-Docker exec $fixture pkill -TERM -x -P 1 xrdp
+    Wait-For { Has-Label "127.0.0.1:$rdpPort · 已关闭" } 'the server-initiated RDP disconnect'
+    Invoke-Button '重连'
+    Wait-For { (Has-Label "127.0.0.1:$rdpPort · 已连接") -and (Get-RdpCount) -eq 2 } 'the RDP reconnect'
+    if ($ssh.HasExited -or (Get-SshCount) -ne 1) { throw 'RDP reconnection disrupted SSH.' }
+    Invoke-Button '关闭会话' 0
+    Wait-For { -not (Has-Label 'RDP · Fixture RDP') } 'RDP tab cleanup'
+    Wait-For { Use-Docker exec $fixture sh -c 'pgrep -x -P 1 xrdp > /dev/null || echo closed' } 'the RDP server connection to close'
+    Invoke-Button '关闭窗口'
+    Wait-For { $app.HasExited -and $ssh.HasExited } 'ModernRemote and PuTTYNG to exit'
+    Write-Output 'PASS refused RDP, disconnect and reconnect, independent tab close and process cleanup'
+} catch {
+    if ($started) {
+        & docker logs $fixture 2>&1 | Set-Content -LiteralPath (Join-Path $work 'servers.log') -Encoding utf8
+        & docker exec $fixture cat /home/probe/shell.log 2>&1 | Set-Content -LiteralPath (Join-Path $work 'ssh-shell.log') -Encoding utf8
+    }
+    if ($root -and -not $app.HasExited) {
+        $root.FindAll('Descendants', [Windows.Automation.Condition]::TrueCondition) |
+            ForEach-Object { $_.Current.Name } | Where-Object { $_ } |
+            Set-Content -LiteralPath (Join-Path $work 'workspace.log') -Encoding utf8
+    }
+    throw
+} finally {
+    if ($app -and -not $app.HasExited) { Stop-Process -Id $app.Id -ErrorAction SilentlyContinue }
+    if ($ssh -and -not $ssh.HasExited) { Stop-Process -Id $ssh.Id -ErrorAction SilentlyContinue }
+    if ($saved) { & cmdkey.exe "/delete:$credentialName" | Out-Null }
+    if ($started) { & docker stop $fixture | Out-Null }
+    $closedPort.Dispose()
+    $env:MODERNREMOTE_DATA_DIR = $oldDataDirectory
+    $env:MODERNREMOTE_PUTTYNG = $oldPutty
+    $env:MODERNREMOTE_FIXTURE_PASSWORD = $oldPassword
+    $env:AWAUI_PLATFORM = $oldPlatform
+    if ($sessionSaved) { [Microsoft.Win32.Registry]::CurrentUser.DeleteSubKeyTree($puttySessionKey, $false) }
+}

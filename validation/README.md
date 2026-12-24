@@ -23,6 +23,20 @@
 
 把 ZIP 解压到独立目录，使用空的测试配置，保持 PuTTYNG 路径设置及 `MODERNREMOTE_PUTTYNG` 为空。实测应用从解压目录加载 PuTTYNG，两种协议分别登录回环 xrdp 和 OpenSSH。来回切换标签、进出全屏、打开和关闭会话对话框后，RDP 断开重连期间 SSH 会话保持在线。关闭应用后嵌入的 PuTTYNG 进程退出。开发用 PDB 未进入 ZIP。
 
+### 复跑验收包的端到端检查
+
+在 Windows 桌面使用 PowerShell 7 和本机 Docker Desktop 的 Linux 容器模式。首次运行会构建 Debian 测试镜像。若验收包使用默认输出路径，可省略 `-Package`。
+
+```powershell
+pwsh -NoProfile -File validation/Test-WindowsPackage.ps1 -Package artifacts/ModernRemote-win-x64-validation.zip
+```
+
+脚本将验收包解压到独立目录，启动仅绑定到 `127.0.0.1` 的 xrdp 和 OpenSSH。它从服务端核对登录次数、交互式 PTY 及已保存的 PuTTY 终端设置，并核对进程实际加载的 RDP ActiveX、PuTTYNG 路径和包内 Visual C++ 运行库。运行中检查 WebView、Chromium 和共享 .NET 运行时模块。通过 UI Automation 验证全屏、弹窗遮挡、三轮标签切换、RDP 连接失败、断开重连与原生进程退出。
+
+每轮创建独立配置、临时 Windows 凭据和 PuTTY 会话，结束后清理合成凭据、会话和容器。解压文件及失败时的诊断日志保存在 `artifacts/package-test-*`。这项自动检查使用 xrdp，Windows RDP 服务端、RD Gateway、Windows Hello PIN、前台输入和跨显示器 DPI 继续按首版规格单独验收。
+
+使用源码版本 `98e05c5` 的 8.86 MiB 验收包完成整套检查。单次采样中，工作区用时 395 ms，空工作区和双会话应用工作集分别为 70.0 MiB 和 107.1 MiB。另用替换过 PuTTYNG 的副本复验，脚本在启动应用前报告摘要不匹配。
+
 ### 正式应用发布体积和运行采样
 
 同一台 Windows 11 x64 主机使用回环 xrdp 和 OpenSSH。启动耗时从启动进程到 UI Automation 读取工作区控件。工作集在空工作区就绪、RDP 登录、SSH 打开并显示后三个时点各采样一次。文件体积排除 PDB，应用工作集不计 PuTTYNG。
