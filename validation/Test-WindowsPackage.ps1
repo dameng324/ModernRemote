@@ -99,6 +99,16 @@ public static class PackageTestWindows
         return true;
     }
 
+    public static bool SendTerminalEnter(IntPtr parent, uint pid)
+    {
+        var window = FindVisibleChild(parent, pid);
+        const uint keyDown = 0x0100, keyUp = 0x0101, abortIfHung = 0x0002;
+        var enter = (IntPtr)0x0D;
+        return window != IntPtr.Zero &&
+            SendMessageTimeoutW(window, keyDown, enter, (IntPtr)0x001C0001, abortIfHung, 2000, out _) != IntPtr.Zero &&
+            SendMessageTimeoutW(window, keyUp, enter, (IntPtr)unchecked((int)0xC01C0001), abortIfHung, 2000, out _) != IntPtr.Zero;
+    }
+
     public static bool CloseOwnedDialog(IntPtr window, uint pid)
     {
         const uint close = 0x0010;
@@ -249,7 +259,8 @@ function Test-LegacyTerminal([string]$protocol, [Net.Sockets.TcpListener]$listen
         }
         Wait-For { [PackageTestWindows]::HasVisibleChild($window, $terminalChild.ProcessId) } "the visible $protocol native window"
         $packet = 'terminal-probe'
-        if (-not [PackageTestWindows]::SendTerminalText($window, $terminalChild.ProcessId, "$packet`r")) {
+        if (-not [PackageTestWindows]::SendTerminalText($window, $terminalChild.ProcessId, $packet) -or
+            -not [PackageTestWindows]::SendTerminalEnter($window, $terminalChild.ProcessId)) {
             throw "Could not send test input to $protocol."
         }
         $bytes = [Collections.Generic.List[byte]]::new()

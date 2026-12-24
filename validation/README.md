@@ -83,6 +83,7 @@ NativeAOT 可执行文件的 `dumpbin /dependents` 匹配 Windows 系统 DLL，�
 
 - 连接文件回归检查了 mRemoteNG CSV 中的协议、PuTTY 会话继承、自定义端口与默认端口。Headless MCP 检查了 `1180 × 940` 的临时连接协议列表、Telnet 与 Rlogin 的默认端口，以及 `820 × 590` 属性页保存并打开 RAW 会话。截图为 `artifacts/workspace-protocol-picker-wide.png` 和 `artifacts/workspace-raw-editor-compact.png`。 [PuTTY 命令行](https://the.earth.li/~sgtatham/putty/0.85/htmldoc/Chapter3.html)
 - 验收脚本使用 `-VerifyLegacyTerminals` 为三个协议各启动一个仅监听 `127.0.0.1` 的端点。脚本核对 Telnet 回显协商、Rlogin 握手、RAW 直接发送文本和关闭标签的进程清理，并检查原 OpenSSH 会话保持在线。可追加 `-RejectUntrustedRdp` 单独覆盖 RDP 的证书失败路径。
+- Windows 11 x64 上，源码 `cb60697` 的 NativeAOT 验收包通过三种协议的回环检查。PuTTYNG 进程复用应用目录下的二进制，从同一本机会话读取终端设置。RAW 的默认本地行编辑会在收到回车键后发送整行，测试通过原生回车键消息完成提交。 [PuTTY 本地行编辑](https://the.earth.li/~sgtatham/putty/0.85/htmldoc/Chapter4.html#config-localedit)
 
 ## SSH Unicode 输入
 
