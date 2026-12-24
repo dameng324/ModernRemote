@@ -134,6 +134,15 @@
     color: var(--accent);
 }
 
+.password-revealed {
+    user-select: none;
+    overflow-wrap: anywhere;
+}
+
+.remember-password {
+    align-self: flex-start;
+}
+
 .command, .workspace-input {
     border: 1px solid var(--border);
     border-radius: 5px;

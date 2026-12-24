@@ -61,7 +61,7 @@ public sealed partial class WorkspacePage
     private void ActivateTab(OpenSession tab)
     {
         _active = tab.Id;
-        _revealed = null;
+        ResetPasswordAccess();
     }
 
     private void OnWorkspaceKey(KeyEvent key)
@@ -186,13 +186,6 @@ public sealed partial class WorkspacePage
 
     private void OverrideText(Func<string?> read, Action<string?> write, string effective)
         => Perform(() => write(read() is null ? effective : null));
-
-    private void SetPasswordSource(ConnectionDraft draft, PasswordChoice choice)
-    {
-        _revealed = null;
-        draft.Password = "";
-        draft.PasswordSource = choice;
-    }
 
     private static string Flag(bool? value, bool effective, string source)
         => value.HasValue ? (value.Value ? "开启" : "关闭") : $"{source} · {(effective ? "开启" : "关闭")}";

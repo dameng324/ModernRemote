@@ -28,8 +28,6 @@ public sealed partial class WorkspacePage
     private string _notice = "";
     private string? _fileAction;
     private string _filePath = "";
-    private string? _revealed;
-    private DateTimeOffset _hidePassword;
     private string _putty;
     private bool _settings;
 
@@ -39,7 +37,7 @@ public sealed partial class WorkspacePage
         _preview = preview;
         _store = new(Environment.GetEnvironmentVariable("MODERNREMOTE_DATA_DIR")
             ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ModernRemote"));
-        _credentials = new WindowsCredentials(() => Owner);
+        _credentials = preview ? new PreviewCredentials() : new WindowsCredentials(() => Owner);
         _putty = "";
         if (preview)
         {
@@ -70,7 +68,12 @@ public sealed partial class WorkspacePage
     private OpenSession? Active => _sessions.FirstOrDefault(session => session.Id == _active);
     private bool DialogOpen => _draft is not null || _fileAction is not null || _settings || _quickDialog;
     private void Refresh() => _revision.Value++;
-    internal void WindowChanged() => Refresh();
+    internal void WindowChanged()
+    {
+        if (_window.WindowState == WindowState.Minimized)
+            ResetPasswordAccess();
+        Refresh();
+    }
 
     private void Perform(Action action)
     {
@@ -95,6 +98,7 @@ public sealed partial class WorkspacePage
     private void Add(bool folder)
     {
         var selected = _data.Entries.Find(entry => entry.Id == _selected);
+        ResetPasswordAccess();
         _draft = new(new(Guid.NewGuid(), selected?.Folder == true ? selected.Id : selected?.Parent, folder, ""));
         _notice = "";
     }
@@ -110,7 +114,7 @@ public sealed partial class WorkspacePage
     {
         _selected = entry.Id;
         _draft = new(entry);
-        _revealed = null;
+        ResetPasswordAccess();
         _notice = "";
     }
 
@@ -118,7 +122,7 @@ public sealed partial class WorkspacePage
     {
         draft.Parent = id;
         draft.ChoosingParent = false;
-        _revealed = null;
+        ResetPasswordAccess();
     }
 
     private void CloseDialog()
@@ -127,7 +131,7 @@ public sealed partial class WorkspacePage
         _fileAction = null;
         _settings = false;
         _quickDialog = false;
-        _revealed = null;
+        ResetPasswordAccess();
     }
 
     private void SaveDraft()
@@ -137,8 +141,10 @@ public sealed partial class WorkspacePage
         var entries = _data.Entries.ToList();
         var index = entries.FindIndex(item => item.Id == entry.Id);
         Guid? created = null;
-        if (draft.Password.Length > 0 && !_preview)
+        if (draft.RememberPassword)
         {
+            if (draft.Password.Length == 0)
+                throw new ArgumentException("请输入要记住的新密码，或取消勾选。");
             created = Guid.NewGuid();
             _credentials.Save(created.Value, draft.Password);
             entry = entry with { Credential = created, RequiresPassword = false, IgnoreInheritedPassword = false };
@@ -152,7 +158,7 @@ public sealed partial class WorkspacePage
                 TryDeleteUnusedCredential(id);
             throw;
         }
-        var cleaned = _preview || draft.Entry.Credential is not { } old || old == entry.Credential || TryDeleteUnusedCredential(old);
+        var cleaned = draft.Entry.Credential is not { } old || old == entry.Credential || TryDeleteUnusedCredential(old);
         foreach (var folder in _data.Entries.Lineage(entry).Skip(1))
             _collapsed.Remove(folder.Id);
         _selected = entry.Id;
@@ -166,7 +172,7 @@ public sealed partial class WorkspacePage
         if (_data.Entries.Exists(item => item.Parent == entry.Id))
             throw new InvalidOperationException("请先移走目录中的连接。");
         Commit(_data with { Entries = _data.Entries.Where(item => item.Id != entry.Id).ToList() });
-        var cleaned = _preview || entry.Credential is not { } credential || TryDeleteUnusedCredential(credential);
+        var cleaned = entry.Credential is not { } credential || TryDeleteUnusedCredential(credential);
         _selected = null;
         CloseDialog();
         _notice = cleaned ? "已删除。" : "已删除连接。无法清理原凭据，请检查 Windows 凭据管理器。";
@@ -178,55 +184,6 @@ public sealed partial class WorkspacePage
             return true;
         try { _credentials.Delete(id); return true; }
         catch (System.ComponentModel.Win32Exception) { return false; }
-    }
-
-    private async Task RevealAsync(bool copy)
-    {
-        var draft = _draft;
-        if (draft is null)
-            return;
-        var id = ConnectionStore.Resolve(draft.Preview(), _data.Entries).Credential;
-        if (id is null || _preview)
-            return;
-        _revealed = null;
-        Refresh();
-        try
-        {
-            var verified = await _credentials.VerifyAsync(copy ? "复制远程连接密码" : "查看远程连接密码");
-            OnUi(() =>
-            {
-                if (_closed || _draft != draft || ConnectionStore.Resolve(draft.Preview(), _data.Entries).Credential != id)
-                    return;
-                Perform(() =>
-                {
-                    if (!verified)
-                    {
-                        _notice = "Windows Hello 未确认身份。";
-                        return;
-                    }
-                    var value = _credentials.Read(id.Value) ?? throw new InvalidOperationException("凭据已不存在，请重新输入密码。");
-                    if (copy)
-                        _credentials.Copy(value);
-                    else
-                    {
-                        _revealed = value;
-                        _hidePassword = DateTimeOffset.UtcNow.AddSeconds(15);
-                    }
-                    _notice = copy ? "密码已复制。" : "密码将在 15 秒后隐藏。";
-                });
-            });
-        }
-        catch (Exception)
-        {
-            OnUi(() =>
-            {
-                if (!_closed && _draft == draft)
-                {
-                    _notice = "无法完成 Windows Hello 验证。";
-                    Refresh();
-                }
-            });
-        }
     }
 
     private void OnUi(Action action)
@@ -309,11 +266,6 @@ public sealed partial class WorkspacePage
                 if (row.Password is null)
                 {
                     items.Add(row.Entry);
-                    continue;
-                }
-                if (_preview)
-                {
-                    items.Add(row.Entry with { RequiresPassword = true });
                     continue;
                 }
                 var id = Guid.NewGuid();
@@ -425,11 +377,6 @@ public sealed partial class WorkspacePage
             session.Tick();
             changed |= old != (session.Phase, session.Handle);
         }
-        if (_revealed is not null && DateTimeOffset.UtcNow >= _hidePassword)
-        {
-            _revealed = null;
-            changed = true;
-        }
         if (changed)
             Refresh();
     }
@@ -456,6 +403,7 @@ public sealed partial class WorkspacePage
             Gateway = entry.Gateway, SshHostKey = entry.SshHostKey;
         internal bool? Clipboard = entry.RedirectClipboard, Drives = entry.RedirectDrives;
         internal bool Advanced, ChoosingParent;
+        internal bool RememberPassword;
         internal PasswordChoice PasswordSource;
 
         internal ConnectionEntry Create()

@@ -1,6 +1,8 @@
 import base64
 import json
+import os
 import subprocess
+import time
 from pathlib import Path
 
 root = Path(__file__).resolve().parents[1]
@@ -9,6 +11,7 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
     proc = subprocess.Popen(
         ['dotnet', 'tool', 'run', 'awaui', 'debug', 'mcp', '--project', str(root / 'src/ModernRemote.Windows/ModernRemote.Windows.csproj'), '--headless', '--no-watch', '--startup-timeout', '60000'],
         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=log, text=True, encoding='utf-8', bufsize=1,
+        env={**os.environ, 'MODERNREMOTE_PREVIEW_CONSENT': 'Canceled,Unavailable,Verified,Verified,Verified'},
     )
     request_id = 0
 
@@ -37,6 +40,15 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         tool('wait_frames', frames=2)
         def read():
             return json.dumps(json.loads(tool('get_tree')['content'][0]['text']), ensure_ascii=False)
+
+        def wait_for(text, seconds=3):
+            deadline = time.monotonic() + seconds
+            while time.monotonic() < deadline:
+                state = read()
+                if text in state:
+                    return state
+                time.sleep(0.05)
+            raise AssertionError(f'Missing workspace state: {text}')
 
         def shot(name):
             image = next(item['data'] for item in tool('screenshot')['content'] if item['type'] == 'image')
@@ -84,6 +96,14 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         tool('click', target='.editor-host')
         tool('type_text', target='.editor-host', text='test.example.test')
         shot('workspace-editor-compact.png')
+        assert 'editor-password' not in read()
+        tool('click', target='.remember-password')
+        tool('click', target='.save-connection')
+        assert '请输入要记住的新密码' in read()
+        tool('click', target='.editor-password')
+        tool('type_text', target='.editor-password', text='Synthetic workspace password')
+        assert 'Synthetic workspace password' not in tool('get_accessibility_tree')['content'][0]['text']
+        shot('workspace-password-compact.png')
         tool('click', target='.save-connection')
         assert '已保存连接' in read()
         tool('click', target='.add-connection')
@@ -118,6 +138,34 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
             edit = next(node['ref'] for node in nodes if node.get('parent') == row['ref'] and 'tree-edit' in node.get('classes', '').split())
             tool('click', target=edit)
 
+        edit_connection('新测试服务器')
+        state = read()
+        assert '密码 · 已保存' in state and 'Synthetic workspace password' not in state
+        tool('click', target='.remove-password')
+        tool('click', target='.save-connection')
+        edit_connection('新测试服务器')
+        state = read()
+        assert '密码 · 无' in state and 'show-password' not in state
+        tool('click', target='.cancel-dialog')
+
+        edit_connection('Migrated; server')
+        assert 'fixture-only' not in read()
+        tool('click', target='.show-password')
+        assert 'fixture-only' not in wait_for('已取消 Windows Hello 验证')
+        tool('click', target='.copy-password')
+        assert '密码已复制' not in wait_for('当前无法使用 Windows Hello 验证')
+        tool('click', target='.show-password')
+        wait_for('fixture-only')
+        assert 'fixture-only' not in wait_for('密码已隐藏', seconds=17)
+        tool('click', target='.copy-password')
+        assert 'fixture-only' not in wait_for('密码已复制')
+        tool('click', target='.show-password')
+        tool('click', target='.cancel-dialog')
+        edit_connection('Migrated; server')
+        time.sleep(0.5)
+        assert 'fixture-only' not in read()
+        tool('click', target='.cancel-dialog')
+
         tool('click', target='.add-folder')
         enter('.editor-name', '运维组')
         tool('click', target='.advanced-options')
@@ -128,15 +176,16 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         tool('click', target='.choose-parent')
         nodes = json.loads(read())['nodes']
         by_ref = {node['ref']: node for node in nodes}
-        destination = next(node for node in nodes if node.get('text') == '运维组')
+        folder_path = 'Migrated folder / 运维组'
+        destination = next(node for node in nodes if node.get('text') == folder_path)
         while 'destination-folder' not in destination.get('classes', '').split():
             destination = by_ref[destination['parent']]
         tool('click', target=destination['ref'])
         tool('click', target='.editor-user-inherit')
         tree = read()
-        assert '目录 · 运维组' in tree
+        assert '目录 · ' + folder_path in tree
         a11y = json.dumps(json.loads(tool('get_accessibility_tree')['content'][0]['text']), ensure_ascii=False)
-        assert '运维组 · relay' in a11y
+        assert folder_path + ' · relay' in a11y
         tool('click', target='.save-connection')
         edit_connection('部署服务器')
         tool('click', target='.editor-user-inherit')
@@ -170,7 +219,7 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         assert '请输入主机名或地址' in read() and 'workspace-dialog' in read()
         tool('press_key', key='Escape')
         assert 'workspace-dialog' not in read()
-        print('PASS title bar, a11y, search, SSH tabs, editor, theme, CSV, inheritance, reconnect and invalid connection')
+        print('PASS workspace, reconnect, inheritance and credential consent lifecycle')
     finally:
         proc.stdin.close()
         try:

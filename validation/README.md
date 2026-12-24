@@ -26,6 +26,8 @@
 
 NativeAOT 可执行文件的 `dumpbin /dependents` 匹配 Windows 系统 DLL，发布目录包含可执行文件及调试符号。普通 .NET 发布目录也未包含 WebView、Chromium 或 CEF 文件。双协议复验使用 Windows RDP ActiveX 和外置 PuTTYNG。
 
+加入密码验证界面后，NativeAOT 可执行文件约 18.42 MiB。回环双协议复跑时，应用工作集为 106.4 MiB，外置 PuTTYNG 为 18.2 MiB。
+
 ## 连接文件回归
 
 运行 `dotnet run --project validation/ConnectionStoreProbe` 验证文件读写、目录移动、继承与显式留空、XML 与 CSV 字段、ID 冲突重分配和损坏文件恢复。备用文件保存连接配置及凭据引用，恢复时已清理的旧凭据需要重新输入。
@@ -48,7 +50,11 @@ NativeAOT 可执行文件的 `dumpbin /dependents` 匹配 Windows 系统 DLL，�
 
 ## Windows 凭据 API 验证
 
-在当前 Windows 11 用户会话中，用唯一的测试条目写入、读回和删除了合成通用凭据，并确认删除后查无该条目。`UserConsentVerifier.CheckAvailabilityAsync()` 返回 `Available`，桌面应用的 `RequestVerificationForWindowAsync` 已通过 .NET 编译验证。真实 PIN、指纹或人脸弹窗与应用内查看、复制流程仍待集成验证。
+- `dotnet run --project validation/WindowsCredentialProbe` 直接执行应用使用的 Windows 凭据管理器适配器。实测合成 Unicode 密码回读、保留前后空格、超长写入拒绝、删除和删除后重新输入。当前会话的 `UserConsentVerifier.CheckAvailabilityAsync()` 返回 `Available`。
+- 在 Windows x64 NativeAOT 应用中用独立连接文件通过 UI Automation 勾选「记住新密码」、输入一次性合成密码并保存。核对系统凭据条目存在，改名后引用保持，使用「不使用保存的密码」后系统条目删除，重新输入会创建新条目。主连接文件及备份均未保存密码，测试结束清理了合成凭据。
+- Headless 用内存凭据和模拟的验证结果，覆盖取消、不可用、成功查看、成功复制、超时遮蔽及关闭后重开属性页。普通无障碍树中不显示正在输入的密码。原生 Windows Hello 弹窗的成功及取消，以及 Windows 剪贴板历史和云同步行为，仍需使用解锁的桌面和合成密码端到端验证。
+
+手动复验时，用独立 `MODERNREMOTE_DATA_DIR` 创建测试连接，使用合成密码保存。分别点击查看和复制，每次操作独立接受或取消 Windows Hello。对查看检查 15 秒后及关闭属性页后重新遮蔽。对复制检查当前剪贴板可粘贴，并在启用历史的测试环境核对该条目。结束后从属性中删除合成凭据。
 
 ## NativeAOT 与自包含发布验证
 

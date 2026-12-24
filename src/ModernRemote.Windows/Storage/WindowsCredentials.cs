@@ -9,8 +9,13 @@ internal interface ICredentials
     string? Read(Guid id);
     void Save(Guid id, string password);
     void Delete(Guid id);
-    Task<bool> VerifyAsync(string message);
+    Task<CredentialVerification> VerifyAsync(string message, CancellationToken cancellation);
     void Copy(string value);
+}
+
+internal enum CredentialVerification
+{
+    Unavailable, Verified, Canceled, Busy, NotConfigured, DisabledByPolicy, RetriesExhausted,
 }
 
 internal sealed class WindowsCredentials(Func<nint> owner) : ICredentials
@@ -55,39 +60,62 @@ internal sealed class WindowsCredentials(Func<nint> owner) : ICredentials
             throw new Win32Exception(Marshal.GetLastWin32Error());
     }
 
-    public async Task<bool> VerifyAsync(string message)
+    public async Task<CredentialVerification> VerifyAsync(string message, CancellationToken cancellation)
     {
+        cancellation.ThrowIfCancellationRequested();
         var window = owner();
         if (window == 0)
-            return false;
-        return await UserConsentVerifierInterop.RequestVerificationForWindowAsync(window, message)
-            == UserConsentVerificationResult.Verified;
+            return CredentialVerification.Unavailable;
+        var operation = UserConsentVerifierInterop.RequestVerificationForWindowAsync(window, message);
+        return await operation.AsTask(cancellation).ConfigureAwait(false) switch
+        {
+            UserConsentVerificationResult.Verified => CredentialVerification.Verified,
+            UserConsentVerificationResult.Canceled => CredentialVerification.Canceled,
+            UserConsentVerificationResult.DeviceBusy => CredentialVerification.Busy,
+            UserConsentVerificationResult.NotConfiguredForUser => CredentialVerification.NotConfigured,
+            UserConsentVerificationResult.DisabledByPolicy => CredentialVerification.DisabledByPolicy,
+            UserConsentVerificationResult.RetriesExhausted => CredentialVerification.RetriesExhausted,
+            _ => CredentialVerification.Unavailable,
+        };
     }
 
     public void Copy(string value)
     {
+        const uint unicodeText = 13;
+        var exclude = RegisterClipboardFormat("ExcludeClipboardContentFromMonitorProcessing");
+        if (exclude == 0)
+            throw new Win32Exception(Marshal.GetLastWin32Error());
         if (!OpenClipboard(owner()))
             throw new Win32Exception(Marshal.GetLastWin32Error());
         try
         {
-            var text = value + '\0';
-            var data = GlobalAlloc(2, checked((nuint)text.Length * 2));
-            if (data == 0)
+            if (!EmptyClipboard())
                 throw new Win32Exception(Marshal.GetLastWin32Error());
-            try
-            {
-                var pointer = GlobalLock(data);
-                if (pointer == 0)
-                    throw new Win32Exception(Marshal.GetLastWin32Error());
-                Marshal.Copy(text.ToCharArray(), 0, pointer, text.Length);
-                GlobalUnlock(data);
-                if (!EmptyClipboard() || SetClipboardData(13, data) == 0)
-                    throw new Win32Exception(Marshal.GetLastWin32Error());
-                data = 0;
-            }
-            finally { if (data != 0) GlobalFree(data); }
+            SetClipboardContent(exclude, "");
+            SetClipboardContent(unicodeText, value);
         }
         finally { CloseClipboard(); }
+    }
+
+    private static unsafe void SetClipboardContent(uint format, string text)
+    {
+        const uint movableZeroed = 0x42;
+        var length = checked(text.Length + 1);
+        var data = GlobalAlloc(movableZeroed, checked((nuint)length * 2));
+        if (data == 0)
+            throw new Win32Exception(Marshal.GetLastWin32Error());
+        try
+        {
+            var pointer = GlobalLock(data);
+            if (pointer == 0)
+                throw new Win32Exception(Marshal.GetLastWin32Error());
+            try { text.AsSpan().CopyTo(new Span<char>((void*)pointer, length)); }
+            finally { GlobalUnlock(data); }
+            if (SetClipboardData(format, data) == 0)
+                throw new Win32Exception(Marshal.GetLastWin32Error());
+            data = 0;
+        }
+        finally { if (data != 0) GlobalFree(data); }
     }
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
@@ -117,6 +145,8 @@ internal sealed class WindowsCredentials(Func<nint> owner) : ICredentials
     private static extern bool EmptyClipboard();
     [DllImport("user32.dll", SetLastError = true)]
     private static extern nint SetClipboardData(uint format, nint data);
+    [DllImport("user32.dll", EntryPoint = "RegisterClipboardFormatW", ExactSpelling = true, CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern uint RegisterClipboardFormat(string format);
     [DllImport("user32.dll")]
     private static extern bool CloseClipboard();
     [DllImport("kernel32.dll", SetLastError = true)]

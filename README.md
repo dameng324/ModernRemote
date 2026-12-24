@@ -18,7 +18,7 @@ ModernRemote 是面向 Windows 11 x64 的远程连接管理器。正式应用使
 dotnet run --project src/ModernRemote.Windows/ModernRemote.Windows.csproj
 ```
 
-使用 SSH 时，在设置里选择 PuTTYNG 的路径，也可以把 `PuTTYNG.exe` 放在应用同目录。连接配置保存在 `%LOCALAPPDATA%\ModernRemote`，记住的密码保存在当前用户的 Windows 凭据管理器。
+使用 SSH 时，在设置里选择 PuTTYNG 的路径，也可以把 `PuTTYNG.exe` 放在应用同目录。连接配置保存在 `%LOCALAPPDATA%\ModernRemote`。在属性中勾选「记住新密码」可将密码存进当前用户的 Windows 凭据管理器。之后点击查看或复制，需经 Windows Hello 验证。
 
 工作区有焦点时，`Ctrl+T` 打开临时连接，`Ctrl+PageUp` 和 `Ctrl+PageDown` 切换会话，`Esc` 关闭当前弹窗或退出全屏。将焦点移入远程会话后，由协议客户端接收键盘输入。
 

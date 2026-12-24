@@ -10,7 +10,7 @@
 | 会话标签 | 支持并行会话、切换、关闭、重连和全屏。切换标签保持会话在线。重连保存的连接时读取当前配置，沿用已有标签。会话工具栏显示连接状态，RDP 断开后保留系统原因供排查。停靠和浮动窗口等现有工作流可先沿用上游界面，后续按使用频率逐步迁移。 |
 | 属性编辑 | 常用字段直接可见，高级选项按协议分组。明确展示属性的继承来源和当前有效值。 |
 | 连接文件 | 以 mRemoteNG v1.76.20 和上游 XML v2.6 示例为兼容基准，验证读取、编辑、保存和回读。保留文件夹层级、连接 ID、继承和已支持的协议设置。本地保存保留上一份文件备份。通过正常解锁和导出获得的密码迁移到 Windows 凭据管理器。遇到未知格式或不可迁移凭据时给出具体提示。 |
-| 保存和查看密码 | 勾选记住密码时保存到 Windows 凭据管理器。连接时可自动使用已保存密码。在 ModernRemote 内点击查看或复制密码时，由 Windows Hello 验证当前用户。 |
+| 保存和查看密码 | 勾选「记住新密码」并保存属性时，把输入的密码保存到 Windows 凭据管理器。已有凭据可用于连接。点击查看或复制密码时，由 Windows Hello 验证当前用户。 |
 | 协议与工具 | 优先接入 RDP 和 SSH。其余协议、外部工具、导入导出、插件和特殊配置通过所选上游版本列清单。允许暂用旧界面维持相应工作流，正式发布前逐项核对。 |
 | 视觉与操作 | 使用 AwAUI `ExtendClientArea` 和 `data-window-region` 绘制标题栏，由框架处理拖动、双击和窗口按钮的命中区域。最小化、最大化／还原和关闭按钮均有悬停反馈，关闭按钮悬停时显示红色。使用紧凑的桌面布局、深浅主题和可辨识的焦点状态，保证键盘可访问的连接树、标签和对话框。 |
 
@@ -43,11 +43,12 @@ Headless MCP 用于 Debug 开发，正式构建关闭诊断会话。记录空壳
 ## Windows 凭据
 
 - 使用 Windows 凭据管理器的通用凭据 `CRED_TYPE_GENERIC`，按当前用户和本机保存。条目名使用 ModernRemote 前缀及稳定的凭据 ID，连接文件和导出文件仅保存凭据引用。连接改名或移动时保留引用。系统策略禁止保存或条目被删除时，提示重新输入密码。
-- 属性页默认遮蔽密码。查看和复制分别由显式操作触发，通过应用窗口调用 Windows Hello 的 `RequestVerificationForWindowAsync`，仅在返回 `Verified` 后完成对应操作。PIN、指纹和人脸由系统按用户配置和策略提供。取消、失败或不可用时保持遮蔽。查看后在切换连接、关闭详情或超时后重新遮蔽。
+- 属性页默认遮蔽密码。查看和复制分别由显式操作触发，通过应用窗口调用 Windows Hello 的 `RequestVerificationForWindowAsync`，仅在返回 `Verified` 后完成对应操作。同一时间只发起一次验证，离开属性页或修改凭据来源会使待处理请求失效。PIN、指纹和人脸由系统按用户配置和策略提供。取消、失败或不可用时保持遮蔽。查看后在切换连接、关闭详情、最小化窗口或查看满 15 秒时重新遮蔽。
+- 复制成功后，当前 Windows 剪贴板可供粘贴。复制时登记 Windows 的剪贴板历史与云同步排除格式。
 - Windows Hello 门禁作用于 ModernRemote 的查看和复制入口。协议适配器仍可在连接时使用已保存密码。Windows 通用凭据的读取权限跟随用户登录令牌，因此同一用户身份下有相应访问权限的进程可能读取该条目。
 - 迁移时保留 mRemoteNG 原文件。按选定基准版本正常解锁并读取可迁移的密码，成功保存到 Windows 凭据管理器后再提交对应引用。原主密码未知、来源不可读取或系统策略拒绝存储时，保留连接资料并明确标记凭据状态。
 
-[Windows 通用凭据](https://learn.microsoft.com/en-us/windows/win32/api/wincred/ns-wincred-credentialw) · [读取凭据的用户范围](https://learn.microsoft.com/en-us/windows/win32/api/wincred/nf-wincred-credreadw) · [桌面应用发起 Windows Hello 验证](https://learn.microsoft.com/en-us/uwp/api/windows.security.credentials.ui.userconsentverifier)
+[Windows 通用凭据](https://learn.microsoft.com/en-us/windows/win32/api/wincred/ns-wincred-credentialw) · [读取凭据的用户范围](https://learn.microsoft.com/en-us/windows/win32/api/wincred/nf-wincred-credreadw) · [桌面应用发起 Windows Hello 验证](https://learn.microsoft.com/en-us/uwp/api/windows.security.credentials.ui.userconsentverifier) · [剪贴板历史与云同步格式](https://learn.microsoft.com/en-us/windows/win32/dataxchg/clipboard-formats#cloud-clipboard-and-clipboard-history-formats)
 
 ## 实施顺序
 
