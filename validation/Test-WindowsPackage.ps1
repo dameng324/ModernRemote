@@ -374,6 +374,13 @@ function Read-XrdpDesktopSize([string]$display) {
     throw 'Could not read the xrdp Xorg desktop size.'
 }
 
+function Test-XrdpDesktopSize([string]$viewport, [string]$desktop) {
+    if ($desktop -eq $viewport) { return $true }
+    # With this fixture ActiveX can align the width down to a multiple of four on the wire.
+    $width, $height = $viewport -split 'x'
+    return $desktop -eq "$([int]$width -band (-bnot 3))x$height"
+}
+
 function Test-RdpDisplayUpdate {
     Invoke-Button 'RDP · Fixture RDP'
     Wait-For { [PackageTestWindows]::RdpViewportSize($window) } 'the visible RDP viewport'
@@ -384,7 +391,9 @@ function Test-RdpDisplayUpdate {
     if (-not [PackageTestWindows]::Resize($window, 1180, 830)) { throw 'Could not resize the RDP validation window.' }
     Wait-For {
         $expected = [PackageTestWindows]::RdpViewportSize($window)
-        $expected -and $expected -ne $before -and (Read-XrdpDesktopSize $display) -eq $expected
+        if (-not $expected) { return $false }
+        $desktop = Read-XrdpDesktopSize $display
+        $desktop -ne $before -and (Test-XrdpDesktopSize $expected $desktop)
     } 'the resized Xorg desktop to match the physical RDP viewport'
     $resized = Read-XrdpDesktopSize $display
     $firstDpi = [PackageTestWindows]::GetDpiForWindow($window)
@@ -392,11 +401,19 @@ function Test-RdpDisplayUpdate {
 
     $firstMonitor = [PackageTestWindows]::WindowMonitor($window)
     if ([PackageTestWindows]::MoveToOtherDisplay($window, 1470, 990)) {
-        Wait-For {
-            $expected = [PackageTestWindows]::RdpViewportSize($window)
-            [PackageTestWindows]::WindowMonitor($window) -ne $firstMonitor -and $expected -and $expected -ne $resized -and
-                (Read-XrdpDesktopSize $display) -eq $expected
-        } 'the Xorg desktop to match the viewport on the other monitor'
+        try {
+            Wait-For {
+                $expected = [PackageTestWindows]::RdpViewportSize($window)
+                if ([PackageTestWindows]::WindowMonitor($window) -eq $firstMonitor -or -not $expected) { return $false }
+                $desktop = Read-XrdpDesktopSize $display
+                $desktop -ne $resized -and (Test-XrdpDesktopSize $expected $desktop)
+            } 'the Xorg desktop to match the viewport on the other monitor'
+        } catch {
+            $monitorChanged = [PackageTestWindows]::WindowMonitor($window) -ne $firstMonitor
+            $viewport = [PackageTestWindows]::RdpViewportSize($window)
+            Write-Output "Monitor changed=$monitorChanged, viewport=$viewport, xrdp=$(Read-XrdpDesktopSize $display)"
+            throw
+        }
         $secondDpi = [PackageTestWindows]::GetDpiForWindow($window)
         Write-Output "PASS xrdp desktop resized to $(Read-XrdpDesktopSize $display) after moving to the $secondDpi DPI display"
     } else {
