@@ -56,19 +56,20 @@
             }
 
             <div class="flex min-h-0 min-w-0 flex-1 flex-col">
-                <div class="session-strip flex shrink-0 items-end gap-1 overflow-auto px-2">
-                    @foreach (var tab in _sessions)
-                    {
-                        <div @key="@(tab.Id.ToString())" class="session-tab-frame flex shrink-0 items-center" data-active="@(tab.Id == _active ? "true" : "false")">
-                            <AwAUI.UI.Button class="command session-tab" @onclick="_ => Perform(() => ActivateTab(tab))">@(tab.Session.Target.Protocol + " · " + tab.Session.Target.Name)</AwAUI.UI.Button>
-                            <AwAUI.UI.Button class="command close-session" aria-label="关闭会话" @onclick="_ => Perform(() => CloseTab(tab))">×</AwAUI.UI.Button>
-                        </div>
-                    }
-                    @if (_sessions.Count == 0)
-                    {
-                        <text class="workspace-muted p-2 text-sm">会话</text>
-                    }
-                    <div class="flex-1"></div>
+                <div class="session-strip flex shrink-0 items-end gap-1 px-2">
+                    <div class="session-tabs flex h-full min-w-0 flex-1 items-end gap-1 overflow-x-auto overflow-y-hidden" @onwheel="ScrollSessionTabs">
+                        @foreach (var tab in _sessions)
+                        {
+                            <div @key="@(tab.Id.ToString())" class="session-tab-frame flex shrink-0 items-center" data-active="@(tab.Id == _active ? "true" : "false")">
+                                <AwAUI.UI.Button class="command session-tab" @onclick="_ => Perform(() => ActivateTab(tab))">@(tab.Session.Target.Protocol + " · " + tab.Session.Target.Name)</AwAUI.UI.Button>
+                                <AwAUI.UI.Button class="command close-session" aria-label="关闭会话" @onclick="_ => Perform(() => CloseTab(tab))">×</AwAUI.UI.Button>
+                            </div>
+                        }
+                        @if (_sessions.Count == 0)
+                        {
+                            <text class="workspace-muted p-2 text-sm">会话</text>
+                        }
+                    </div>
                     <AwAUI.UI.Button class="command open-quick-connect mb-1 shrink-0" title="临时连接 (Ctrl+T)" @onclick="_ => Perform(OpenQuickDialog)">＋ 临时连接</AwAUI.UI.Button>
                 </div>
                 @if (Active is { } active)

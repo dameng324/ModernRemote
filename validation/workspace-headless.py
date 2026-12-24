@@ -258,9 +258,20 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         tool('wait_frames', frames=2)
         assert '发送 Ctrl+Alt+Del 到远程会话' in json.dumps(
             json.loads(tool('get_accessibility_tree')['content'][0]['text']), ensure_ascii=False)
+        def rdp_tab_x():
+            return next(node['x'] for node in json.loads(read())['nodes']
+                        if node.get('text') == 'RDP · Windows 工作站' and 'session-tab' in node.get('classes', '').split())
+
+        before_scroll = rdp_tab_x()
+        tool('scroll', target='.session-tabs', deltaY=-420)
+        tool('wait_frames', frames=2)
+        assert rdp_tab_x() < before_scroll, 'Overflowing tabs should scroll horizontally with the mouse wheel'
         shot('workspace-rdp-keyboard-compact.png')
         tool('click', target='.send-ctrl-alt-del')
         assert '已向当前会话发送 Ctrl+Alt+Del' in read()
+        tool('click', target='.open-quick-connect')
+        assert 'workspace-dialog' in read()
+        tool('press_key', key='Escape')
         tool('press_key', key='Ctrl+PageUp')
         assert 'send-ctrl-alt-del' not in read()
         print('PASS workspace, reconnect, inheritance, RDP controls and credential consent lifecycle')

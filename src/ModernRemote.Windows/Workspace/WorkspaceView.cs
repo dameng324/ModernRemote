@@ -64,6 +64,19 @@ public sealed partial class WorkspacePage
         ResetPasswordAccess();
     }
 
+    private static void ScrollSessionTabs(WheelEvent wheel)
+    {
+        if (wheel.IsPrecise || wheel.DeltaX != 0 || wheel.DeltaY == 0 || wheel.CurrentTarget is not { } strip)
+            return;
+
+        var scroll = strip.ScrollController;
+        if (scroll.MaxOffset.X <= 0)
+            return;
+
+        wheel.PreventDefault();
+        scroll.JumpTo(scroll.OffsetX + wheel.DeltaY, 0);
+    }
+
     private void OnWorkspaceKey(KeyEvent key)
     {
         if (key.DefaultPrevented || key.IsComposing || key.IsRepeat || key.Target is NativeViewHostElement)
