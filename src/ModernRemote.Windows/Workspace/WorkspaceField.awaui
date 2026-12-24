@@ -10,8 +10,16 @@
             }
         </div>
     }
-    <input class="@InputClass" value="@Value" placeholder="@Hint" aria-label="@(AccessibleName ?? Hint)" type="@(Password ? "password" : "text")"
-           @oninput="e => Change?.Invoke(e.Value)" @onsubmit="_ => Submit?.Invoke()" />
+    @if (Multiline)
+    {
+        <textarea class="@InputClass" value="@Value" placeholder="@Hint" aria-label="@(AccessibleName ?? Hint)" readonly="@ReadOnly"
+                  @oninput="e => Change?.Invoke(e.Value)"></textarea>
+    }
+    else
+    {
+        <input class="@InputClass" value="@Value" placeholder="@Hint" aria-label="@(AccessibleName ?? Hint)" readonly="@ReadOnly" type="@(Password ? "password" : "text")"
+               @oninput="e => Change?.Invoke(e.Value)" @onsubmit="_ => Submit?.Invoke()" />
+    }
 </div>
 
 @code {
@@ -21,9 +29,11 @@
     public string Hint { get; set; } = "";
     public string? AccessibleName { get; set; }
     public bool Password { get; set; }
+    public bool Multiline { get; set; }
+    public bool ReadOnly { get; set; }
     public string OverrideLabel { get; set; } = "";
     public Action? ChangeOverride { get; set; }
     public Action<string>? Change { get; set; }
     public Action? Submit { get; set; }
-    private string InputClass => "workspace-input " + Selector;
+    private string InputClass => Multiline ? $"workspace-input workspace-multiline {Selector}" : $"workspace-input {Selector}";
 }

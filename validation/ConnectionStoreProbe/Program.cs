@@ -55,9 +55,11 @@ try
     var xml = Path.Combine(directory.FullName, "sample.xml");
     File.WriteAllText(xml, $"""
         <Connections ConfVersion="2.6" xmlns="http://mremoteng.org">
-          <Node Type="Container" Name="Imported" Id="{folder.Id}" Protocol="SSH2" Username="deploy" Password="protected-fixture" PuttySession="Ops &amp; QA" Expanded="False">
-            <Node Type="Connection" Name="Inherited" Id="{child.Id}" Hostname="first.example.test" InheritProtocol="True" InheritUsername="True" InheritPassword="True" InheritPuttySession="True" Expanded="False" />
-            <Node Type="Connection" Name="Blank" Hostname="second.example.test" Username="" Password="" InheritProtocol="True" PuttySession="Default Settings" />
+          <Node Type="Container" Name="Imported" Id="{folder.Id}" Protocol="SSH2" Username="deploy" Password="protected-fixture" PuttySession="Ops &amp; QA" Expanded="False"
+                Descr="Deploy &amp; verify&#10;后续检查" UserField="OPS-101">
+            <Node Type="Connection" Name="Inherited" Id="{child.Id}" Hostname="first.example.test" InheritProtocol="True" InheritUsername="True" InheritPassword="True" InheritPuttySession="True" Expanded="False"
+                  Descr="Stale description" InheritDescription="True" UserField="stale-value" InheritUserField="True" />
+            <Node Type="Connection" Name="Blank" Hostname="second.example.test" Username="" Password="" InheritProtocol="True" PuttySession="Default Settings" Descr="" UserField="" />
           </Node>
         </Connections>
         """);
@@ -69,6 +71,9 @@ try
     var restoredFolderState = ConnectionImport.ReadModern(folderStateExport, imported.Select(entry => entry.Id));
     Require(restoredFolderState[0].Collapsed && restoredFolderState[0].Id != imported[0].Id
         && restoredFolderState[1].Parent == restoredFolderState[0].Id, "JSON export and import keep collapse state with remapped IDs");
+    Require(restoredFolderState[0] is { Description: "Deploy & verify\n后续检查", UserField: "OPS-101" }
+        && restoredFolderState[1] is { Description: null, UserField: null }
+        && restoredFolderState[2] is { Description: "", UserField: "" }, "XML Descr and UserField preserve content, inheritance, and blanks through JSON");
     var protectedTarget = ConnectionStore.Resolve(imported[1], imported);
     Require(protectedTarget.RequiresPassword && protectedTarget.User == "deploy" && protectedTarget.Port == 22, "XML inherits marked password and supported fields");
     var blankTarget = ConnectionStore.Resolve(imported[2], imported);
@@ -76,10 +81,10 @@ try
     Require(protectedTarget.PuttySession == "Ops & QA" && blankTarget.PuttySession == "", "XML named PuTTY inheritance and default override");
 
     var csv = Path.Combine(directory.FullName, "sample.csv");
-    File.WriteAllText(csv, "Name;Id;Parent;NodeType;Hostname;Protocol;Password;InheritPassword;PuttySession;InheritPuttySession\n"
-        + "Folder;1;;Container;;SSH2;synthetic-password;False;Ops & QA;False\n"
-        + "Child;2;1;Connection;one.example.test;SSH2;;True;;True\n"
-        + "Blank;3;1;Connection;two.example.test;SSH2;;False;Default Settings;False\n");
+    File.WriteAllText(csv, "Name;Id;Parent;NodeType;Hostname;Protocol;Password;InheritPassword;PuttySession;InheritPuttySession;Description;InheritDescription;UserField;InheritUserField\n"
+        + "Folder;1;;Container;;SSH2;synthetic-password;False;Ops & QA;False;\"Deploy; verify\n后续检查\";False;OPS-101;False\n"
+        + "Child;2;1;Connection;one.example.test;SSH2;;True;;True;stale;True;stale;True\n"
+        + "Blank;3;1;Connection;two.example.test;SSH2;;False;Default Settings;False;;False;;False\n");
     var csvRows = ConnectionCsv.Read(csv, []);
     Require(csvRows[0].Password == "synthetic-password" && csvRows[1].Entry.Parent == csvRows[0].Entry.Id, "CSV hierarchy and password columns");
     Require(!csvRows[0].Entry.Collapsed, "CSV without an expansion field defaults to expanded");
@@ -89,6 +94,9 @@ try
     var reloaded = recoveryStore.Load(out _).Entries;
     Require(ConnectionStore.Resolve(reloaded[1], reloaded).PuttySession == "Ops & QA" &&
         ConnectionStore.Resolve(reloaded[2], reloaded).PuttySession == "", "CSV PuTTY inheritance and default override survive JSON round trip");
+    Require(reloaded[0] is { Description: "Deploy; verify\n后续检查", UserField: "OPS-101" }
+        && reloaded[1] is { Description: null, UserField: null } && reloaded[2] is { Description: "", UserField: "" },
+        "CSV preserves multiline descriptions, user fields and the difference between inheritance and blank values");
     var upstreamCsv = Path.Combine(directory.FullName, "mremoteng-inheritance.csv");
     File.WriteAllText(upstreamCsv, "Name;Id;Parent;NodeType;Hostname;Protocol;Port;InheritProtocol;InheritSoundQuality\n"
         + "Server;2;1;Connection;one.example.test;RDP;22;True;False;\n"
@@ -402,6 +410,7 @@ try
             "upstream v2.6 silent playback and dynamic quality are preserved");
         Require(upstreamChild.RdpPerformance == new RdpPerformance(16, false, false, false, false, false),
             "upstream v2.6 desktop appearance and bitmap cache settings are preserved");
+        Require(upstreamChild is { Description: "", UserField: "" }, "upstream v2.6 blank description and user field are preserved");
         var upstreamExport = Path.Combine(directory.FullName, "upstream.json");
         ConnectionStore.Write(upstreamExport, new(upstream));
         Require(upstream.SequenceEqual(ConnectionStore.Read(upstreamExport).Entries), "upstream import round trip");

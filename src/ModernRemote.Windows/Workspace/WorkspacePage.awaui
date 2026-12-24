@@ -26,7 +26,7 @@
                             <AwAUI.UI.Button class="command command-primary add-connection" @onclick="_ => Perform(() => Add(false))">新建连接</AwAUI.UI.Button>
                         </div>
                         <div class="flex items-center gap-1">
-                            <WorkspaceField Selector="connection-search" Value="@_search" Hint="搜索连接或主机" Change="@(value => { _search = value; Refresh(); })" />
+                            <WorkspaceField Selector="connection-search" Value="@_search" Hint="搜索连接、主机或备注" Change="@(value => { _search = value; Refresh(); })" />
                             <AwAUI.UI.Button class="command duplicate-connection shrink-0" aria-label="创建所选连接或目录的副本" title="创建副本 (Ctrl+D)"
                                 Disabled="@(SelectedEntry is null)" @onclick="_ => Perform(() => { if (SelectedEntry is { } entry) Duplicate(entry.Id); })">副本</AwAUI.UI.Button>
                         </div>
@@ -203,7 +203,23 @@
                                     <text class="accent-text password-revealed">@_revealed</text>
                                 }
                             }
-                            <AwAUI.UI.Button class="command advanced-options" @onclick="_ => Perform(() => ToggleAdvancedOptions(draft))">@(draft.Advanced ? "收起高级选项" : "高级选项")</AwAUI.UI.Button>
+                            <div class="flex gap-2">
+                                <AwAUI.UI.Button class="command editor-metadata flex-1" aria-expanded="@(draft.EditingMetadata ? "true" : "false")"
+                                    @onclick="_ => Perform(() => draft.EditingMetadata = !draft.EditingMetadata)">@(draft.EditingMetadata ? "收起备注" : "备注")</AwAUI.UI.Button>
+                                <AwAUI.UI.Button class="command advanced-options flex-1" aria-expanded="@(draft.Advanced ? "true" : "false")"
+                                    @onclick="_ => Perform(() => ToggleAdvancedOptions(draft))">@(draft.Advanced ? "收起高级选项" : "高级选项")</AwAUI.UI.Button>
+                            </div>
+                            @if (draft.EditingMetadata)
+                            {
+                                <WorkspaceField Selector="editor-description" Multiline="true" Label="@editor.Description.Hint" AccessibleName="@editor.Description.Hint"
+                                    Value="@editor.Description.Effective" ReadOnly="@(draft.Description is null)" OverrideLabel="@editor.Description.Label"
+                                    Change="@(value => draft.Description = value)"
+                                    ChangeOverride="@(() => OverrideText(() => draft.Description, value => draft.Description = value, editor.Description.Effective))" />
+                                <WorkspaceField Selector="editor-user-field" Label="@editor.UserField.Hint" AccessibleName="@editor.UserField.Hint"
+                                    Value="@editor.UserField.Effective" ReadOnly="@(draft.UserField is null)" OverrideLabel="@editor.UserField.Label"
+                                    Change="@(value => draft.UserField = value)"
+                                    ChangeOverride="@(() => OverrideText(() => draft.UserField, value => draft.UserField = value, editor.UserField.Effective))" />
+                            }
                             @if (draft.Advanced)
                             {
                                 @if (editor.Effective.Protocol == "RDP" || draft.Entry.Folder)

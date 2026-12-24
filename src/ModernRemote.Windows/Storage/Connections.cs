@@ -82,6 +82,10 @@ internal sealed record ConnectionEntry(Guid Id, Guid? Parent, bool Folder, strin
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool Collapsed { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Description { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? UserField { get; init; }
     public string? Protocol { get; init; }
     public string? Host { get; init; }
     public int? Port { get; init; }
@@ -380,6 +384,8 @@ internal static class ConnectionImport
             result.Add(new(id, parent, folder, (string?)node.Attribute("Name") ?? "未命名")
             {
                 Collapsed = folder && ReadCollapsed((string?)node.Attribute("Expanded"), diagnostics),
+                Description = ReadValue(node, "Description", "Descr"),
+                UserField = ReadValue(node, "UserField"),
                 Protocol = protocol,
                 Host = ReadValue(node, "Hostname"),
                 Port = ReadPort(ReadValue(node, "Port"), diagnostics),
@@ -417,8 +423,9 @@ internal static class ConnectionImport
         }
     }
 
-    private static string? ReadValue(XElement node, string name)
-        => bool.TryParse((string?)node.Attribute("Inherit" + name), out var inherit) && inherit ? null : (string?)node.Attribute(name);
+    private static string? ReadValue(XElement node, string name, string? legacyAttribute = null)
+        => bool.TryParse((string?)node.Attribute("Inherit" + name), out var inherit) && inherit
+            ? null : (legacyAttribute is null ? null : (string?)node.Attribute(legacyAttribute)) ?? (string?)node.Attribute(name);
 
     private static bool? ReadFlag(XElement node, string name)
         => bool.TryParse(ReadValue(node, name), out var enabled) ? enabled : null;

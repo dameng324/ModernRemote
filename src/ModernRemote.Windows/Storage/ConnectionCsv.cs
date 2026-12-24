@@ -64,6 +64,8 @@ internal static class ConnectionCsv
             diagnostics?.CheckFields(Value);
             var entry = new ConnectionEntry(id, null, folder, Value("Name") ?? "未命名")
             {
+                Description = Value("Description"),
+                UserField = Value("UserField"),
                 Protocol = protocol == "SSH2" ? "SSH" : protocol,
                 Host = Value("Hostname"),
                 Port = ConnectionImport.ReadPort(Value("Port"), diagnostics),

@@ -253,6 +253,7 @@ try {
             @{
                 Id = [Guid]::NewGuid(); Name = 'Fixture RDP'; Host = '127.0.0.1'; Port = $rdpPort; Protocol = 'RDP'
                 User = 'probe'; Credential = $credential; RedirectClipboard = $false; RdpLoadBalanceInfo = 'tsv://fixture'
+                Description = "Loopback fixture`nInitial note"
                 RdpServerAuthentication = $rdpAuthentication; RdpPerformance = @{ ColorDepth = 24; CacheBitmaps = $false; Wallpaper = $false }
             }
             @{ Id = [Guid]::NewGuid(); Name = 'Fixture SSH'; Host = '127.0.0.1'; Port = $sshPort; Protocol = 'SSH'; User = 'probe'; Credential = $credential; SshHostKey = $fingerprint; PuttySession = $puttySession }
@@ -358,6 +359,16 @@ try {
     if (-not [PackageTestWindows]::Resize($window, 820, 590)) { throw 'Could not resize the test workspace.' }
     Invoke-Button '编辑' 0
     Wait-For { (Has-Label '连接属性') -and -not [PackageTestWindows]::HasVisibleChild($window, $ssh.Id) } 'the connection editor above the terminal'
+    Invoke-Button '备注'
+    Wait-For { Has-Label '收起备注' } 'the expanded connection notes'
+    $noteName = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, '备注')
+    $notes = [Windows.Automation.AutomationElement]::FromHandle($window).FindAll('Descendants', $noteName) |
+        Where-Object { $_.Current.ControlType -eq [Windows.Automation.ControlType]::Edit } | Select-Object -First 1
+    $noteValue = $notes.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern)
+    if ($noteValue.Current.Value -cne "Loopback fixture`nInitial note") { throw 'The packaged app did not load the multiline note.' }
+    $updatedNote = "Loopback fixture`nUpdated note"
+    $noteValue.SetValue($updatedNote)
+    Invoke-Button '收起备注'
     Invoke-Button '高级选项'
     Wait-For { Has-Label '收起高级选项' } 'the expanded editor'
     $windowBounds = [Windows.Automation.AutomationElement]::FromHandle($window).Current.BoundingRectangle
@@ -370,6 +381,10 @@ try {
     }
     Invoke-Button '保存'
     Wait-For { (Has-Label '已保存连接') -and [PackageTestWindows]::HasVisibleChild($window, $ssh.Id) } 'the same terminal after saving the connection'
+    $savedRdp = (Get-Content -LiteralPath (Join-Path $config 'connections.json') -Raw | ConvertFrom-Json).Entries |
+        Where-Object Name -CEQ 'Fixture RDP'
+    if ($savedRdp.Description -cne $updatedNote) { throw 'The multiline description did not survive a package UI save.' }
+    Write-Output 'PASS NativeAOT connection note read and save'
     if (-not [PackageTestWindows]::Resize($window, $windowSize[0], $windowSize[1])) { throw 'Could not restore the test workspace dimensions.' }
     Write-Output 'PASS compact connection editor actions remain visible above an embedded terminal'
 

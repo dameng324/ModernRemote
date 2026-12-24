@@ -511,6 +511,7 @@ public sealed partial class WorkspacePage
         internal ConnectionEntry Entry { get; } = entry;
         internal Guid? Parent = entry.Parent;
         internal string Name = entry.Name, Port = entry.Port?.ToString() ?? "", Password = "";
+        internal string? Description = entry.Description, UserField = entry.UserField;
         internal string? Protocol = entry.Protocol, Host = entry.Host, User = entry.User, Domain = entry.Domain,
             Gateway = entry.Gateway, SshHostKey = entry.SshHostKey, GatewayUser = entry.GatewayUser, GatewayDomain = entry.GatewayDomain;
         internal string? PuttySession = entry.PuttySession;
@@ -529,6 +530,7 @@ public sealed partial class WorkspacePage
         internal bool? Clipboard = entry.RedirectClipboard, Drives = entry.RedirectDrives, Printers = entry.RedirectPrinters,
             Ports = entry.RedirectPorts, SmartCards = entry.RedirectSmartCards, Keys = entry.RedirectKeys;
         internal bool Advanced, ChoosingParent, EditingRdpLoadBalanceInfo, EditingRdpPerformance;
+        internal bool EditingMetadata;
         internal bool RememberPassword;
         internal PasswordChoice PasswordSource;
         internal string GatewayPassword = "";
@@ -554,6 +556,7 @@ public sealed partial class WorkspacePage
         internal ConnectionEntry Preview() => Entry with
             {
                 Name = Name.Trim(), Parent = Parent, Protocol = Protocol, Host = Host?.Trim(), Port = ParsePort(),
+                Description = Description, UserField = UserField,
                 User = User?.Trim(), Domain = Domain?.Trim(), Gateway = Gateway?.Trim(), GatewayMode = GatewayMode,
                 RdpDisplay = DisplayMode switch
                 {

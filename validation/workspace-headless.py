@@ -135,10 +135,10 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         xml.write_text('''<Connections ConfVersion="2.6">
           <Node Name="Protected folder" Type="Container" Protocol="RDP" Hostname="inherited.example.test" Password="protected-fixture" RedirectSound="DoNotPlay" SoundQuality="High" Expanded="False"
                 Colors="Colors24Bit" CacheBitmaps="False" DisplayWallpaper="False" DisplayThemes="True" EnableFontSmoothing="True" EnableDesktopComposition="False"
-                RDPMinutesToIdleTimeout="15" RDPAlertIdleTimeout="True">
-            <Node Name="Build desktop" Type="Connection" Hostname="build.example.test" InheritHostname="True" InheritPassword="True" InheritRedirectSound="True" InheritSoundQuality="True" Colors="Colors16Bit" InheritColors="True" />
-            <Node Name="QA desktop" Type="Connection" Hostname="qa.example.test" InheritPassword="True" />
-            <Node Name="Open desktop" Type="Connection" Hostname="" Password="" />
+                RDPMinutesToIdleTimeout="15" RDPAlertIdleTimeout="True" Descr="Moonstone downtime&#10;周三维护窗口" UserField="OPS-101">
+            <Node Name="Build desktop" Type="Connection" Hostname="build.example.test" InheritHostname="True" InheritPassword="True" InheritRedirectSound="True" InheritSoundQuality="True" Colors="Colors16Bit" InheritColors="True" InheritDescription="True" InheritUserField="True" />
+            <Node Name="QA desktop" Type="Connection" Hostname="qa.example.test" InheritPassword="True" Descr="" InheritUserField="True" />
+            <Node Name="Open desktop" Type="Connection" Hostname="" Password="" Descr="" UserField="" />
           </Node>
         </Connections>''', encoding='utf-8')
         tool('click', target='.import-connections')
@@ -661,9 +661,51 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         tool('click', target='.save-connection')
         idle = exported_entry('Build desktop')
         assert idle['RdpIdleMinutes'] == 0 and idle['RdpAlertOnIdle'] is False
+
+        def search_rows(term):
+            tool('click', target='.connection-search')
+            tool('press_key', key='Ctrl+A')
+            tool('type_text', target='.connection-search', text=term)
+            return tool('get_tree', target='.connection-tree')['content'][0]['text']
+
+        assert 'Description' not in idle and 'UserField' not in idle
+        rows = search_rows('moonstone downtime')
+        assert 'Build desktop' in rows and 'QA desktop' not in rows and 'Open desktop' not in rows
+        tool('resize', width=1180, height=940)
+        connection_action('Build desktop')
+        tool('click', target='.editor-metadata')
+        nodes = json.loads(tool('get_accessibility_tree')['content'][0]['text'])['a11yNodes']
+        assert {'备注 · Protected folder', '自定义字段 · Protected folder'}.issubset({node.get('name') for node in nodes})
+        shot('workspace-metadata-wide.png')
+        tool('resize', width=820, height=590)
+        scroll_dialog_end()
+        tool('click', target='.editor-description-inherit')
+        tool('click', target='.editor-description')
+        tool('press_key', key='Ctrl+A')
+        tool('type_text', target='.editor-description', text='Build maintenance')
+        tool('press_key', key='Enter')
+        tool('type_text', target='.editor-description', text='周五回归')
+        tool('click', target='.editor-user-field-inherit')
+        tool('click', target='.editor-user-field')
+        tool('press_key', key='Ctrl+A')
+        tool('press_key', key='Backspace')
+        editor_chrome(590)
+        shot('workspace-metadata-compact.png')
+        tool('click', target='.save-connection')
+        note = exported_entry('Build desktop')
+        assert note['Description'] == 'Build maintenance\n周五回归' and note['UserField'] == ''
+        rows = search_rows('ops-101')
+        assert 'Build desktop' not in rows and 'QA desktop' in rows and 'Open desktop' not in rows
+        assert 'Build desktop' in search_rows('周五回归')
+        connection_action('Build desktop')
+        tool('click', target='.editor-metadata')
+        scroll_dialog_end()
+        tool('click', target='.editor-user-field-inherit')
+        tool('click', target='.save-connection')
+        assert 'UserField' not in exported_entry('Build desktop') and 'Build desktop' in search_rows('OPS-101')
         logs = tool('get_console_logs')['content']
         (root / 'artifacts' / 'workspace-console-logs.json').write_text(json.dumps(logs, ensure_ascii=False), encoding='utf-8')
-        print('PASS workspace, reconnect, inheritance, RDP display and idle settings, and credential consent lifecycle')
+        print('PASS workspace, reconnect, metadata and settings inheritance, and credential consent lifecycle')
     finally:
         proc.stdin.close()
         try:

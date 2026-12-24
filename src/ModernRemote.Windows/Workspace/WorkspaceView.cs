@@ -44,22 +44,24 @@ public sealed partial class WorkspacePage
         var children = _data.Entries.ToLookup(entry => entry.Parent);
         var matches = new Dictionary<Guid, bool>();
 
-        bool Matches(ConnectionEntry entry, string host)
+        bool Matches(ConnectionEntry entry, SearchFields fields)
         {
             if (!matches.TryGetValue(entry.Id, out var found))
             {
                 found = _search.Length == 0 || entry.Name.Contains(_search, StringComparison.OrdinalIgnoreCase)
-                    || host.Contains(_search, StringComparison.OrdinalIgnoreCase)
-                    || (entry.Folder && children[entry.Id].Any(child => Matches(child, child.Host ?? host)));
+                    || fields.Host.Contains(_search, StringComparison.OrdinalIgnoreCase)
+                    || fields.Description.Contains(_search, StringComparison.OrdinalIgnoreCase)
+                    || fields.UserField.Contains(_search, StringComparison.OrdinalIgnoreCase)
+                    || (entry.Folder && children[entry.Id].Any(child => Matches(child, fields.For(child))));
                 matches.Add(entry.Id, found);
             }
             return found;
         }
 
-        void AddRow(ConnectionEntry entry, int depth, string inheritedHost, string inheritedProtocol)
+        void AddRow(ConnectionEntry entry, int depth, SearchFields inheritedFields, string inheritedProtocol)
         {
-            var host = entry.Host ?? inheritedHost;
-            if (!Matches(entry, host))
+            var fields = inheritedFields.For(entry);
+            if (!Matches(entry, fields))
                 return;
             var protocol = entry.Protocol ?? inheritedProtocol;
             var closed = entry.Collapsed && _search.Length == 0;
@@ -68,11 +70,11 @@ public sealed partial class WorkspacePage
                 entry.Folder && _search.Length == 0 ? (closed ? "false" : "true") : null));
             if (entry.Folder && !closed)
                 foreach (var child in children[entry.Id])
-                    AddRow(child, depth + 1, host, protocol);
+                    AddRow(child, depth + 1, fields, protocol);
         }
 
         foreach (var root in children[null])
-            AddRow(root, 0, "", "RDP");
+            AddRow(root, 0, new("", "", ""), "RDP");
         return rows;
     }
 
@@ -251,6 +253,12 @@ public sealed partial class WorkspacePage
         var effective = ConnectionStore.Resolve(entry, _data.Entries);
         string Source(ConnectionEntry? item) => item is null ? "默认值" : _data.Entries.FolderPath(item.Id);
         string SourceOf(Predicate<ConnectionEntry> match) => Source(inherited.Find(match));
+        FieldDescription MetadataField(Func<ConnectionEntry, string?> read, string label)
+        {
+            var origin = chain.Find(item => read(item) is not null);
+            return new(origin is not null && origin.Id != entry.Id ? $"{label} · {Source(origin)}" : label,
+                read(entry) is null ? "自定义" : "使用继承", origin is null ? "" : read(origin)!);
+        }
         var gatewaySource = chain.Find(ConnectionStore.DefinesGatewayMode) ?? chain.Find(item => item.Gateway is not null);
         var gatewayMode = GatewayModeLabel(effective.GatewayMode);
         if (draft.GatewayMode is null)
@@ -294,6 +302,7 @@ public sealed partial class WorkspacePage
         }
 
         return new(entry, effective, known, title, $"目录 · {_data.Entries.FolderPath(draft.Parent)}",
+            MetadataField(item => item.Description, "备注"), MetadataField(item => item.UserField, "自定义字段"),
             draft.Protocol ?? $"{SourceOf(item => item.Protocol is not null)} · {effective.Protocol}",
             $"{SourceOf(item => item.Port.HasValue)} · {effective.Port}", passwordLabel,
             DescribeField(draft.Host, effective.Host, SourceOf(item => item.Host is not null)),
@@ -484,11 +493,17 @@ public sealed partial class WorkspacePage
     };
 
     private sealed record TreeRow(ConnectionEntry Entry, string Style, string Caption, bool Selected, string? Expanded);
+    private readonly record struct SearchFields(string Host, string Description, string UserField)
+    {
+        internal SearchFields For(ConnectionEntry entry)
+            => new(entry.Host ?? Host, entry.Description ?? Description, entry.UserField ?? UserField);
+    }
     private sealed record FieldDescription(string Hint, string Label, string Effective);
     private sealed record RdpPerformanceEditor(string ColorDepth, string CacheBitmaps, string Wallpaper,
         string Themes, string FontSmoothing, string DesktopComposition);
     private sealed record EditorDescription(ConnectionEntry Entry, ConnectionTarget Effective, bool Known, string Title,
-        string Location, string Protocol, string PortHint, string PasswordLabel, FieldDescription Host, FieldDescription User,
+        string Location, FieldDescription Description, FieldDescription UserField, string Protocol, string PortHint, string PasswordLabel,
+        FieldDescription Host, FieldDescription User,
         FieldDescription Domain, FieldDescription Gateway, FieldDescription RdpLoadBalanceInfo, string ServerAuthentication, string GatewayMode, string GatewayAuthentication,
         string GatewayPasswordLabel, FieldDescription GatewayUser, FieldDescription GatewayDomain, FieldDescription SshHostKey,
         FieldDescription PuttySession,

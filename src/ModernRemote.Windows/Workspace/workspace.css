@@ -155,6 +155,10 @@
     background: var(--canvas);
 }
 
+.workspace-input.workspace-multiline {
+    @apply h-24 py-2;
+}
+
 .dialog-backdrop {
     background: #080b10a8;
 }
