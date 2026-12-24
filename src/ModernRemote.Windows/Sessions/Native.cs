@@ -184,6 +184,17 @@ internal sealed unsafe class Automation(IDispatchAbi dispatch) : IDisposable
         finally { Native.Check(Native.VariantClear(ref result)); }
     }
 
+    internal void UpdateRdpDesktopSize(int width, int height)
+    {
+        // IDispatch passes positional arguments in reverse order. Leave physical size and scale unspecified.
+        Variant* values = stackalloc Variant[7];
+        for (int index = 0; index < 7; index++)
+            values[index] = new() { Type = VtUInt32 };
+        values[5].UInt32 = (uint)height;
+        values[6].UInt32 = (uint)width;
+        Dispatch("UpdateSessionDisplaySettings", Method, new DispatchArgs { Arguments = (nint)values, Count = 7 }, null);
+    }
+
     internal Automation GetObject(string member, ComWrappers wrappers)
     {
         Variant result = default;
@@ -276,6 +287,8 @@ internal static class Native
     internal static extern nint GetWindow(nint window, uint command);
     [DllImport("user32.dll")]
     internal static extern bool IsWindowVisible(nint window);
+    [DllImport("user32.dll")]
+    internal static extern bool IsIconic(nint window);
     [DllImport("user32.dll")]
     internal static extern bool GetClientRect(nint window, out Rect rect);
     [DllImport("user32.dll", EntryPoint = "FindWindowExW", CharSet = CharSet.Unicode, ExactSpelling = true)]

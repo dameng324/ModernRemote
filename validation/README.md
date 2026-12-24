@@ -42,6 +42,12 @@ NativeAOT 可执行文件的 `dumpbin /dependents` 匹配 Windows 系统 DLL，�
 - Windows 11 x64 的 NativeAOT 应用登录回环 xrdp `0.9.21.1` 后，通过 UI Automation 点击工具栏按钮。xorgxrdp `0.9.19` 的 `xinput test-xi2 --root` 记录到 Ctrl、Alt、扩展 Delete 按下及逆序释放。此驱动使用键码 `37`、`64` 和 `107`，并在 Delete 按下前插入一次释放。复跑时在下文的临时 Debian 端点安装 `xinput`，将测试用户的 `.xsession` 设为 `exec stdbuf -oL xinput test-xi2 --root > "$HOME/rdp-key-events.log" 2>&1`。登录后点击按钮，在该文件核对按键。 [ActiveX SendKeys](https://github.com/MicrosoftDocs/win32/blob/docs/desktop-src/TermServ/imsrdpclientnonscriptable-sendkeys.md) · [xorgxrdp 键码映射](https://github.com/neutrinolabs/xorgxrdp/blob/v0.9.19/xrdpkeyb/rdpKeyboard.c#L412-L415)
 - 远端 Windows 安全界面的显示，以及重定向开启时物理键盘的 Windows 组合键是否实际进入远端，仍需用解锁的桌面和 Windows RDP 服务端验证。
 
+## 会话缩放与全屏
+
+- Windows 11 x64 的普通 .NET 和 NativeAOT 发布产物均通过回环同时连接 xrdp Xorg 和 OpenSSH。调整窗口及进出全屏时，核对了原生子窗口的可见性，并从端点读取尺寸。RDP 远端分辨率依次为 `640 × 480`、`792 × 585`、`3818 × 1916`、`792 × 585`。SSH 在宽、窄窗口的 PTY 行列数从 `40 × 109` 更新为 `19 × 44`，全屏和恢复时分别读到 `86 × 315` 和 `26 × 63`。两端服务各记录一次登录。
+- 在另一轮 NativeAOT 测试中将 xrdp 的 `drdynvc` 设为 `false`，远端固定在初次登录的 `1344 × 896`，视口随窗口调整，RDP 原生子窗口在全屏和还原后均可见，两条会话仍各登录一次。由于 Windows 桌面当时锁屏，本轮核对的是子窗口可见性和尺寸。真实 Windows RDP 服务端的显示更新及双屏 DPI 切换仍待交互验收。
+- 复跑时按下文启动回环端点，在 xrdp 容器安装 `x11-xserver-utils` 并用测试用户在对应的 Xorg 显示器运行 `xrandr --current`。在 SSH 终端运行 `stty size` 核对行列数。在 ModernRemote 先缩放窗口，再进出全屏，核对远端尺寸和服务端登录次数。Headless 回归另行检查全屏进出时会话显示区域的元素引用保持一致。
+
 ## RD Gateway 与设备重定向
 
 - 连接文件回归覆盖三种网关模式、网关地址及各自的继承行为、旧版 ModernRemote 非空或显式空网关、XML 与 CSV 的设备重定向，以及 JSON 保存回读。Headless MCP 验证了网关缺地址提示、高级选项修改和保存后重新打开。

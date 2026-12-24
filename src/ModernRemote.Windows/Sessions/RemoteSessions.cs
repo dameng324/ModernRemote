@@ -163,12 +163,16 @@ internal abstract class WindowsSession : RemoteSession
 internal sealed class RdpSession(nint owner, ConnectionTarget target, string? password) : WindowsSession(owner, target, password)
 {
     private const string ClientClass = "{A0C63C30-F08D-4AB4-907C-34905D770C7D}";
+    private const int DisplayResizeDelayMilliseconds = 250;
     private readonly StrategyBasedComWrappers _wrappers = new();
     private Automation? _client;
     private IRdpNonScriptable? _input;
     private IConnectionPoint? _events;
     private uint _cookie;
     private (RdpEvent Event, int Code)? _ended;
+    private (int Width, int Height) _requestedSize;
+    private (int Width, int Height) _observedSize;
+    private long _displaySizeChangedAt;
 
     // Give ActiveX time to finish its own timeout and report OnDisconnected first.
     protected override int ConnectionTimeoutSeconds => RdpOptions.ConnectionTimeoutSeconds + 5;
@@ -199,10 +203,11 @@ internal sealed class RdpSession(nint owner, ConnectionTarget target, string? pa
             _client.PutString("Server", Target.Host);
             _client.PutString("UserName", Target.User);
             _client.PutString("Domain", Target.Domain);
-            if (Native.GetClientRect(Handle, out var area))
+            if (ReadDesktopSize() is { } size)
             {
-                _client.PutInt32("DesktopWidth", Math.Clamp(area.Right, 640, 4096));
-                _client.PutInt32("DesktopHeight", Math.Clamp(area.Bottom, 480, 4096));
+                _client.PutInt32("DesktopWidth", size.Width);
+                _client.PutInt32("DesktopHeight", size.Height);
+                _requestedSize = size;
             }
             RdpOptions.Apply(_client, _wrappers, Target);
             if (password is not null)
@@ -265,7 +270,40 @@ internal sealed class RdpSession(nint owner, ConnectionTarget target, string? pa
             }
         }
         else if (_client!.GetInt16("Connected") == 1)
+        {
             Phase = SessionPhase.Connected;
+            ResizeRemoteDesktop(_client);
+        }
+    }
+
+    private (int Width, int Height)? ReadDesktopSize()
+    {
+        if (!Native.GetClientRect(Handle, out var area) || area.Right <= 0 || area.Bottom <= 0)
+            return null;
+        return (Math.Clamp(area.Right, 640, 4096) & ~1, Math.Clamp(area.Bottom, 480, 4096));
+    }
+
+    private void ResizeRemoteDesktop(Automation client)
+    {
+        if (!Native.IsWindowVisible(Handle) || Native.IsIconic(OwnerWindow) || ReadDesktopSize() is not { } size)
+        {
+            _observedSize = default;
+            return;
+        }
+
+        if (size != _observedSize)
+        {
+            _observedSize = size;
+            _displaySizeChangedAt = Environment.TickCount64;
+            return;
+        }
+
+        if (size == _requestedSize || Environment.TickCount64 - _displaySizeChangedAt < DisplayResizeDelayMilliseconds)
+            return;
+
+        _requestedSize = size;
+        try { client.UpdateRdpDesktopSize(size.Width, size.Height); }
+        catch (COMException) { /* SmartSizing still fits the current desktop when display updates are unavailable. */ }
     }
 
     private string DisconnectMessage(int reason)

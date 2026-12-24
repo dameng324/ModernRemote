@@ -272,6 +272,16 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         tool('click', target='.open-quick-connect')
         assert 'workspace-dialog' in read()
         tool('press_key', key='Escape')
+        def session_surface_ref():
+            return next(node['ref'] for node in json.loads(read())['nodes']
+                        if 'session-surface' in node.get('classes', '').split())
+
+        surface = session_surface_ref()
+        tool('click', target='.fullscreen-session')
+        assert '退出全屏' in read() and 'connection-sidebar' not in read()
+        assert session_surface_ref() == surface, 'Entering fullscreen should preserve the mounted session surface'
+        tool('press_key', key='Escape')
+        assert 'connection-sidebar' in read() and session_surface_ref() == surface
         tool('press_key', key='Ctrl+PageUp')
         assert 'send-ctrl-alt-del' not in read()
         print('PASS workspace, reconnect, inheritance, RDP controls and credential consent lifecycle')
