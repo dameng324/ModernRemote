@@ -138,11 +138,15 @@ function Invoke-Button([string]$name, [int]$index = 0) {
     $buttons[$index].GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
 }
 
-function Open-TreeConnection([string]$name) {
+function Find-TreeConnection([string]$name) {
     $root = [Windows.Automation.AutomationElement]::FromHandle($window)
-    $row = $root.FindAll('Descendants', [Windows.Automation.Condition]::TrueCondition) |
+    $root.FindAll('Descendants', [Windows.Automation.Condition]::TrueCondition) |
         Where-Object { $_.Current.ControlType -eq [Windows.Automation.ControlType]::Button -and
             ([string]$_.Current.Name).EndsWith($name, [StringComparison]::Ordinal) } | Select-Object -First 1
+}
+
+function Open-TreeConnection([string]$name) {
+    $row = Find-TreeConnection $name
     if (-not $row) { throw "Missing connection row for $name." }
     $box = $row.Current.BoundingRectangle
     if ($box.IsEmpty -or -not [PackageTestWindows]::DoubleClick($window, [int]($box.Left + $box.Width / 2), [int]($box.Top + $box.Height / 2))) {
@@ -354,7 +358,18 @@ try {
         Write-MemorySample 'ssh'
         Write-Output 'PASS SSH after RDP authentication failure, saved terminal settings and app-local Visual C++ runtime'
         if (-not [PackageTestWindows]::Resize($window, 700, 520)) { throw 'Could not narrow the workspace for the session strip.' }
-        Open-TreeConnection $longSshName
+        $sourceRow = Find-TreeConnection $longSshName
+        $sourceRow.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+        Invoke-Button '创建所选连接或目录的副本'
+        $copyName = "$longSshName（副本）"
+        Wait-For { Find-TreeConnection $copyName } 'the duplicate SSH connection row'
+        $entries = (Get-Content -LiteralPath (Join-Path $config 'connections.json') -Raw | ConvertFrom-Json).Entries
+        $source = $entries | Where-Object Name -ceq $longSshName
+        $copy = $entries | Where-Object Name -ceq $copyName
+        if (-not $copy -or $copy.Id -eq $source.Id -or $copy.Credential -ne $source.Credential -or $copy.Credential -ne $credential) {
+            throw 'The duplicate must have its own connection ID and reuse the saved credential reference.'
+        }
+        Open-TreeConnection $copyName
         Wait-For { (Get-SshCount) -eq 2 -and -not [PackageTestWindows]::HasVisibleChild($window, $ssh.Id) } 'the second SSH session to be active'
         $second = Get-CimInstance Win32_Process -Filter "ParentProcessId=$($app.Id) AND Name='PuTTYNG.exe'" |
             Where-Object ProcessId -ne $ssh.Id
@@ -363,9 +378,10 @@ try {
         $secondPty = Get-SshPtys | Select-Object -Last 1
         if ($secondPty -eq $initialPty) { throw 'The two SSH connections did not open distinct PTYs.' }
         Test-TerminalText $secondSsh $secondPty 'second'
+        Write-Output 'PASS duplicated SSH connection authenticated with its existing credential reference'
 
         function Find-ActiveCloseButton {
-            $tab = Find-Buttons "SSH · $longSshName" | Select-Object -First 1
+            $tab = Find-Buttons "SSH · $copyName" | Select-Object -First 1
             $quick = Find-Buttons '＋ 临时连接' | Select-Object -First 1
             if (-not $tab -or -not $quick -or $tab.Current.IsOffscreen) { return }
             $tabBounds = $tab.Current.BoundingRectangle

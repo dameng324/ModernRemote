@@ -100,6 +100,34 @@ try
         "CSV inheritance export accepts a terminal delimiter and child-first order");
     Console.WriteLine("PASS saved IDs, directory moves, inheritance, XML and CSV, and backup recovery");
 
+    var duplicateDirectory = Path.Combine(directory.FullName, "duplicates");
+    var duplicateStore = new ConnectionStore(duplicateDirectory);
+    var nested = new ConnectionEntry(Guid.NewGuid(), folder.Id, true, "Nested") { Collapsed = true };
+    var leaf = child with { Parent = nested.Id, User = "", GatewayCredential = Guid.NewGuid() };
+    var reserved = folder with { Id = Guid.NewGuid(), Name = "Operations（副本）", Credential = null };
+    duplicateStore.Save(new([leaf, nested, folder, reserved]));
+    var otherDuplicateStore = new ConnectionStore(duplicateDirectory);
+    Require(otherDuplicateStore.Load(out _).Entries.Count == 4, "second instance loads the tree before duplication");
+    var (copiedData, copiedFolder) = duplicateStore.Duplicate(folder.Id);
+    var copiedNested = copiedData.Entries.Single(entry => entry.Parent == copiedFolder.Id);
+    var copiedLeaf = copiedData.Entries.Single(entry => entry.Parent == copiedNested.Id);
+    Require(copiedFolder.Name == "Operations（副本 2）" && copiedFolder.Id != folder.Id
+        && copiedFolder.Parent == folder.Parent && copiedFolder.Credential == folder.Credential,
+        "folder duplicate is adjacent and selects an unused name with the original credential reference");
+    Require(copiedData.Entries.IndexOf(copiedFolder) == copiedData.Entries.IndexOf(folder) + 1, "duplicate is placed below its source");
+    Require(copiedNested.Id != nested.Id && copiedLeaf.Id != leaf.Id
+        && (copiedNested with { Id = nested.Id, Parent = folder.Id }) == nested
+        && (copiedLeaf with { Id = leaf.Id, Parent = nested.Id }) == leaf,
+        "child-first input copies the entire subtree with new IDs, settings, and overrides");
+    var (updatedDuplicates, nextCopy) = otherDuplicateStore.Duplicate(folder.Id);
+    Require(nextCopy.Name == "Operations（副本 3）" && updatedDuplicates.Entries.Contains(copiedFolder),
+        "another instance duplicates from the persisted tree and keeps the previous copy");
+    var (singleCopyData, singleCopy) = duplicateStore.Duplicate(leaf.Id);
+    Require(singleCopy.Parent == nested.Id && singleCopy.Id != leaf.Id && singleCopy.GatewayCredential == leaf.GatewayCredential
+        && singleCopyData.Entries.Count == 11 && duplicateStore.Load(out _).Entries.SequenceEqual(singleCopyData.Entries),
+        "single connection duplication and JSON readback");
+    Console.WriteLine("PASS connection and directory duplicates preserve inheritance, names, and credential references");
+
     var gatewayXml = Path.Combine(directory.FullName, "gateway.xml");
     File.WriteAllText(gatewayXml, """
         <Connections>

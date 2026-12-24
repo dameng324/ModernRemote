@@ -25,7 +25,11 @@
                             <AwAUI.UI.Button class="command add-folder" @onclick="_ => Perform(() => Add(true))">新建目录</AwAUI.UI.Button>
                             <AwAUI.UI.Button class="command command-primary add-connection" @onclick="_ => Perform(() => Add(false))">新建连接</AwAUI.UI.Button>
                         </div>
-                        <WorkspaceField Selector="connection-search" Value="@_search" Hint="搜索连接或主机" Change="@(value => { _search = value; Refresh(); })" />
+                        <div class="flex items-center gap-1">
+                            <WorkspaceField Selector="connection-search" Value="@_search" Hint="搜索连接或主机" Change="@(value => { _search = value; Refresh(); })" />
+                            <AwAUI.UI.Button class="command duplicate-connection shrink-0" aria-label="创建所选连接或目录的副本" title="创建副本 (Ctrl+D)"
+                                Disabled="@(SelectedEntry is null)" @onclick="_ => Perform(() => { if (SelectedEntry is { } entry) Duplicate(entry.Id); })">副本</AwAUI.UI.Button>
+                        </div>
                     </div>
                     <div class="connection-tree min-h-0 flex-1 overflow-auto px-2 py-1">
                         @{ var rows = GetVisibleRows(); }

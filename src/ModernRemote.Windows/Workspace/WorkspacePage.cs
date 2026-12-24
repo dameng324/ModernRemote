@@ -104,6 +104,23 @@ public sealed partial class WorkspacePage
         _notice = "";
     }
 
+    private void Duplicate(Guid id)
+    {
+        ConnectionEntry copy;
+        if (_preview)
+        {
+            var entries = _data.Entries.ToList();
+            copy = EntryLookup.Duplicate(entries, id);
+            Commit(_data with { Entries = entries });
+        }
+        else
+        {
+            (_data, copy) = _store.Duplicate(id);
+        }
+        _selected = copy.Id;
+        _notice = copy.Folder ? "已复制目录及其连接。" : "已复制连接。";
+    }
+
     private void Select(ConnectionEntry entry)
     {
         _selected = entry.Id;

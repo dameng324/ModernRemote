@@ -40,6 +40,8 @@ RDP 默认在 Windows 无法验证服务器身份时询问。可在高级选项�
 
 在连接树中双击连接，或将焦点移到连接后按 `Enter`，即可打开会话。还可以用目录继承的主机地址搜索连接。
 
+选中连接或目录后点击「副本」，也可以在连接树中按 `Ctrl+D`。复制目录会带上子目录和连接，副本继续使用已有的 Windows 凭据引用。
+
 需要补填密码、继续用 mRemoteNG 打开其他协议，或有已识别的设置无法迁移时，应用会显示导入结果。导入失败会在文件选择页显示原因。
 
 安装 Visual Studio C++ 生成工具及 14.51 或更新版本的 x64 Visual C++ 可再分发组件后，在 PowerShell 7 中可生成 `artifacts/ModernRemote-win-x64-validation.zip`。解压后运行 `ModernRemote.exe`。包内含校验过的 PuTTYNG、其所需的 `vcruntime140.dll`、构建信息及第三方许可。

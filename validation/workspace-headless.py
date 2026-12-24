@@ -221,15 +221,17 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
             button = next(node for node in nodes if node['role'] == 'button' and (node.get('name') or '').endswith(name))
             return 'Expanded' in (button.get('states') or '')
 
-        def exported_entry(name):
+        def exported_entries():
             path = root / 'artifacts' / 'workspace-connections-export.json'
             path.unlink(missing_ok=True)
             tool('click', target='.export-connections')
             enter('.connection-file-path', str(path))
             tool('click', target='.confirm-file-action')
             assert '已导出连接配置' in read()
-            entries = json.loads(path.read_text(encoding='utf-8'))['Entries']
-            return next(entry for entry in entries if entry['Name'] == name)
+            return json.loads(path.read_text(encoding='utf-8'))['Entries']
+
+        def exported_entry(name):
+            return next(entry for entry in exported_entries() if entry['Name'] == name)
 
         assert exported_entry('Migrated; server')['PuttySession'] == 'Ops'
         connection_action('Migrated; server')
@@ -572,6 +574,36 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         shot('workspace-active-tab-compact.png')
         tool('click', target='.session-tab-frame[data-active="true"] .close-session')
         assert_tab_visible('RDP · Build desktop')
+
+        tool('click', target='.connection-search')
+        tool('press_key', key='Ctrl+A')
+        tool('type_text', target='.connection-search', text='Migrated folder')
+        connection_action('Migrated folder', 'tree-select')
+        tool('press_key', key='Ctrl+D')
+        assert '已复制目录及其连接' in read()
+        copies = exported_entries()
+        source_folder = next(entry for entry in copies if entry['Name'] == 'Migrated folder')
+        copied_folder = next(entry for entry in copies if entry['Name'] == 'Migrated folder（副本）')
+        copied_nested = next(entry for entry in copies if entry['Name'] == '运维组' and entry['Parent'] == copied_folder['Id'])
+        moved_copy = next(entry for entry in copies if entry['Name'] == '部署服务器 (更新)' and entry['Parent'] == copied_nested['Id'])
+        source_entry = next(entry for entry in copies if entry['Name'] == 'Migrated; server' and entry['Parent'] == source_folder['Id'])
+        copied_entry = next(entry for entry in copies if entry['Name'] == 'Migrated; server' and entry['Parent'] == copied_folder['Id'])
+        assert copied_folder['Id'] != source_folder['Id'] and moved_copy['Id'] != copied_entry['Id']
+        assert copied_entry['Id'] != source_entry['Id'] and copied_entry['Credential'] == source_entry['Credential']
+        assert any(node.get('name') == '创建所选连接或目录的副本' and node['role'] == 'button'
+                   for node in json.loads(tool('get_accessibility_tree')['content'][0]['text'])['a11yNodes'])
+        shot('workspace-duplicate-compact.png')
+
+        tool('resize', width=1180, height=940)
+        tool('click', target='.connection-search')
+        tool('press_key', key='Ctrl+A')
+        tool('type_text', target='.connection-search', text='Migrated; server')
+        connection_action('Migrated; server', 'tree-select')
+        tool('click', target='.duplicate-connection')
+        assert '已复制连接' in read()
+        single_copy = exported_entry('Migrated; server（副本）')
+        assert single_copy['Parent'] == source_folder['Id'] and single_copy['Credential'] == source_entry['Credential']
+        shot('workspace-duplicate-wide.png')
         logs = tool('get_console_logs')['content']
         (root / 'artifacts' / 'workspace-console-logs.json').write_text(json.dumps(logs, ensure_ascii=False), encoding='utf-8')
         print('PASS workspace, reconnect, inheritance, RDP controls, display settings and credential consent lifecycle')

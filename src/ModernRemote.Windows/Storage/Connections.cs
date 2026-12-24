@@ -180,6 +180,15 @@ internal sealed class ConnectionStore(string directory)
         SaveCore(data, preserveBackup: true);
     }
 
+    internal (WorkspaceData Data, ConnectionEntry Copy) Duplicate(Guid id)
+    {
+        using var writer = LockForSave();
+        var data = Load(out _);
+        var copy = EntryLookup.Duplicate(data.Entries, id);
+        SaveCore(data, preserveBackup: false);
+        return (data, copy);
+    }
+
     private FileStream LockForSave()
     {
         Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
@@ -541,6 +550,33 @@ internal static class EntryLookup
     internal static string FolderPath(this IReadOnlyList<ConnectionEntry> entries, Guid? id)
         => id is { } parent && entries.FindFolder(parent) is { } folder
             ? string.Join(" / ", entries.Lineage(folder).Reverse().Select(item => item.Name)) : "根目录";
+
+    internal static ConnectionEntry Duplicate(List<ConnectionEntry> entries, Guid id)
+    {
+        var index = entries.FindIndex(entry => entry.Id == id);
+        if (index < 0)
+            throw new InvalidOperationException("所选连接或目录已从连接文件中移除。");
+
+        var source = entries[index];
+        var children = entries.ToLookup(entry => entry.Parent);
+        var siblingNames = children[source.Parent].Select(entry => entry.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var name = $"{source.Name}（副本）";
+        for (var number = 2; siblingNames.Contains(name); number++)
+            name = $"{source.Name}（副本 {number}）";
+
+        var copies = new List<ConnectionEntry>();
+        var copy = source with { Id = Guid.NewGuid(), Name = name };
+        void AddBranch(ConnectionEntry original, ConnectionEntry duplicate)
+        {
+            copies.Add(duplicate);
+            foreach (var child in children[original.Id])
+                AddBranch(child, child with { Id = Guid.NewGuid(), Parent = duplicate.Id });
+        }
+
+        AddBranch(source, copy);
+        entries.InsertRange(index + 1, copies);
+        return copy;
+    }
 
     internal static void Validate(IReadOnlyList<ConnectionEntry>? entries)
     {

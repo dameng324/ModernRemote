@@ -10,6 +10,7 @@ public sealed partial class WorkspacePage
     private static readonly KeyGesture OpenQuickGesture = KeyGesture.Parse("Mod+T");
     private static readonly KeyGesture PreviousSessionGesture = KeyGesture.Parse("Mod+PageUp");
     private static readonly KeyGesture NextSessionGesture = KeyGesture.Parse("Mod+PageDown");
+    private static readonly KeyGesture DuplicateConnectionGesture = KeyGesture.Parse("Mod+D");
     private readonly Ref<Element> _sessionTabs = new();
     private (Guid? Active, float ViewportWidth, float ContentWidth) _tabLayout;
 
@@ -87,8 +88,16 @@ public sealed partial class WorkspacePage
 
     private void OnTreeKey(ConnectionEntry entry, KeyEvent key)
     {
-        if (entry.Folder || key.DefaultPrevented || key.IsComposing || key.Modifiers != KeyModifiers.None
-            || key.PhysicalKey is not (PhysicalKey.Enter or PhysicalKey.NumpadEnter))
+        if (key.DefaultPrevented || key.IsComposing)
+            return;
+        if (key.Matches(DuplicateConnectionGesture))
+        {
+            key.PreventDefault();
+            if (!key.IsRepeat)
+                Perform(() => Duplicate(entry.Id));
+            return;
+        }
+        if (entry.Folder || key.Modifiers != KeyModifiers.None || key.PhysicalKey is not (PhysicalKey.Enter or PhysicalKey.NumpadEnter))
             return;
         key.PreventDefault();
         if (!key.IsRepeat)
