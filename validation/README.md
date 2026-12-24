@@ -9,6 +9,7 @@
 - 自绘标题栏改用 Tailwind 尺寸类后，复跑了同一组 Windows 命中测试和按钮操作。在 `1180 × 760` 深色与 `820 × 590` 浅色工作区复验了按钮悬停。截图为 `artifacts/workspace-caption-hover.png` 与 `artifacts/workspace-light-compact.png`。
 - 会话栏、状态栏和弹窗改用 Tailwind 布局工具类，按钮、输入框和表单行改用 `@apply` 后，复跑了整套 Headless 回归。截图核对了宽窗口深色工作区和紧凑窗口浅色会话页、滚动属性页。Windows 11 x64 的 NativeAOT 产物通过窗口命中测试与 UI Automation 检查了标题栏拖动命中、最大化／还原、最小化和关闭。
 - 在 `700 × 520` 浅色工作区打开三个会话后，Headless MCP 验证了用鼠标滚轮横移标签，以及滚动后仍可点击会话栏右侧的「临时连接」。截图为 `artifacts/workspace-rdp-keyboard-compact.png`。
+- 在 `700 × 520` 和 `820 × 590` 核对打开、切换或关闭当前会话时，新选中的标签完整进入会话栏可见范围。缩窄窗口时当前标签也保持可见，手动滚动仍可浏览其他标签。验证了长名称和可点击的关闭按钮。截图为 `artifacts/workspace-active-tab-compact.png`。 [AwAUI 滚动 API](https://github.com/AwAUI/AwAUI/blob/v0.3.16/src/AwAUI.UI/Scrolling/ScrollController.cs)
 - 使用回环 xrdp 和 OpenSSH 在同一主窗口完成双协议登录，来回切换三轮没有重新连接。测试账户的密码通过正式应用的编辑器保存，连接文件中只保留凭据引用。SSH 的测试密码通过当前用户专用命名管道交给 PuTTYNG，服务端确认交互式 shell。
 - 声明式界面的 NativeAOT 产物在 Windows 11 x64 上复验了标题栏命中、最小化、最大化、还原、关闭，以及 xrdp 与 OpenSSH 同时连接和三轮标签切换。服务端分别记录一次 RDP 登录和一次 SSH 交互式 shell。
 - 会话生命周期在 Windows 11 x64 的 NativeAOT 产物上通过回环实测。RDP 连接到未监听的回环端口时，页面显示失败、断开代码 `516` 和控件提供的说明。停止临时 xrdp 的会话进程后，原标签显示已关闭与断开代码 `2`，重连后服务端记录第二次登录。同窗口的 OpenSSH 交互式 shell 在往返切换和 RDP 重连期间始终保持一条连接，关闭应用后对应的 PuTTYNG 进程退出。SSH 会话期间还验证了全屏进出和临时连接弹窗。 [Microsoft RDP 断开事件](https://learn.microsoft.com/en-us/windows/win32/termserv/imstscaxevents-ondisconnected)
@@ -34,7 +35,7 @@
 pwsh -NoProfile -File validation/Test-WindowsPackage.ps1 -Package artifacts/ModernRemote-win-x64-validation.zip
 ```
 
-完整双协议测试需要可交互的桌面。回环 xrdp 每轮生成独立 TLS 证书，脚本打印其指纹。Windows 显示证书提示时，核对本轮证书后可确认这次连接。追加 `-RejectUntrustedRdp` 可验证严格拒绝、默认警告及取消，随后复验 SSH 和退出清理，无需接受证书。
+完整双协议测试需要可交互的桌面。回环 xrdp 每轮生成独立 TLS 证书，脚本打印其指纹。Windows 显示证书提示时，核对本轮证书后可确认这次连接。追加 `-RejectUntrustedRdp` 可验证严格拒绝、默认警告及取消，随后用两条 SSH 会话检查窄窗口标签、关闭和终端恢复，再复验退出清理。
 
 脚本将验收包解压到独立目录，启动仅绑定到 `127.0.0.1` 的 xrdp 和 OpenSSH。它通过主窗口的鼠标消息双击 SSH 连接行，核对单个 PuTTYNG 进程和服务端交互式登录。脚本还检查已保存的 PuTTY 终端设置、进程加载的 RDP ActiveX、PuTTYNG 路径和包内 Visual C++ 运行库。运行中检查 WebView、Chromium 和共享 .NET 运行时模块。通过 UI Automation 验证全屏、弹窗遮挡、三轮标签切换、RDP 连接失败、断开重连与原生进程退出。
 

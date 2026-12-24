@@ -10,6 +10,20 @@ public sealed partial class WorkspacePage
     private static readonly KeyGesture OpenQuickGesture = KeyGesture.Parse("Mod+T");
     private static readonly KeyGesture PreviousSessionGesture = KeyGesture.Parse("Mod+PageUp");
     private static readonly KeyGesture NextSessionGesture = KeyGesture.Parse("Mod+PageDown");
+    private readonly Ref<Element> _sessionTabs = new();
+    private (Guid? Active, float ViewportWidth, float ContentWidth) _tabLayout;
+
+    protected override void OnMount()
+    {
+        if (Root is { } root)
+            root.LayoutCompleted += RevealActiveSessionTab;
+    }
+
+    protected override void OnUnmount()
+    {
+        if (Root is { } root)
+            root.LayoutCompleted -= RevealActiveSessionTab;
+    }
 
     private string SidebarWidthStyle => $"width: {_data.SidebarWidth}px";
     private ConnectionEntry? SelectedEntry => _data.Entries.Find(entry => entry.Id == _selected);
@@ -91,7 +105,21 @@ public sealed partial class WorkspacePage
     private void ActivateTab(OpenSession tab)
     {
         _active = tab.Id;
+        _tabLayout = default;
         ResetPasswordAccess();
+    }
+
+    private void RevealActiveSessionTab(UIRoot root)
+    {
+        if (_sessionTabs.Current is not { } strip)
+            return;
+        var scroll = strip.ScrollController;
+        var layout = (_active, scroll.ViewportSize.Width, scroll.ContentSize.Width);
+        if (layout == _tabLayout)
+            return;
+        _tabLayout = layout;
+        if (_active.HasValue && strip.ElementChildren.FirstOrDefault(tab => tab.GetAttribute("data-active") == "true") is { } activeTab)
+            _ = scroll.ScrollIntoView(activeTab);
     }
 
     private static void ScrollSessionTabs(WheelEvent wheel)

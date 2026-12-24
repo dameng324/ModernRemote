@@ -58,12 +58,16 @@
 
             <div @key="@("session-workspace")" class="flex min-h-0 min-w-0 flex-1 flex-col">
                 <div class="session-strip flex h-[46px] shrink-0 items-end gap-1 px-2">
-                    <div class="session-tabs flex h-full min-w-0 flex-1 items-end gap-1 overflow-x-auto overflow-y-hidden" @onwheel="ScrollSessionTabs">
+                    <div class="session-tabs flex h-full min-w-0 flex-1 items-end gap-1 overflow-x-auto overflow-y-hidden scroll-auto" @ref="_sessionTabs" @onwheel="ScrollSessionTabs">
                         @foreach (var tab in _sessions)
                         {
-                            <div @key="@(tab.Id.ToString())" class="session-tab-frame flex h-[38px] shrink-0 items-center rounded-t-md pr-[3px]" data-active="@(tab.Id == _active ? "true" : "false")">
-                                <AwAUI.UI.Button class="command session-tab" @onclick="_ => Perform(() => ActivateTab(tab))">@(tab.Session.Target.Protocol + " · " + tab.Session.Target.Name)</AwAUI.UI.Button>
-                                <AwAUI.UI.Button class="command close-session" aria-label="关闭会话" @onclick="_ => Perform(() => CloseTab(tab))">×</AwAUI.UI.Button>
+                            <div @key="@(tab.Id.ToString())" class="session-tab-frame flex h-[38px] max-w-full shrink-0 items-center rounded-t-md pr-[3px]" data-active="@(tab.Id == _active ? "true" : "false")">
+                                @{ var tabTitle = $"{tab.Session.Target.Protocol} · {tab.Session.Target.Name}"; }
+                                <AwAUI.UI.Button class="command session-tab min-w-0 max-w-[240px]" title="@tabTitle" aria-label="@tabTitle"
+                                    @onclick="_ => Perform(() => ActivateTab(tab))">
+                                    <text class="session-tab-label min-w-0 truncate">@tabTitle</text>
+                                </AwAUI.UI.Button>
+                                <AwAUI.UI.Button class="command close-session shrink-0" aria-label="关闭会话" @onclick="_ => Perform(() => CloseTab(tab))">×</AwAUI.UI.Button>
                             </div>
                         }
                         @if (_sessions.Count == 0)

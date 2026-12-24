@@ -180,6 +180,19 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         def element_box(selector):
             return json.loads(tool('get_tree', target=selector)['content'][0]['text'])['nodes'][0]
 
+        def active_tab_frame(name):
+            frame = '.session-tab-frame[data-active="true"]'
+            label = element_box(frame + ' .session-tab-label')
+            assert label['text'] == name, label
+            return element_box(frame)
+
+        def assert_tab_visible(name):
+            tool('wait_frames', frames=3)
+            strip = element_box('.session-tabs')
+            frame = active_tab_frame(name)
+            assert strip['x'] - 1 <= frame['x'] and frame['x'] + frame['width'] <= strip['x'] + strip['width'] + 1, (strip, frame)
+            return frame
+
         def editor_chrome(height):
             header = element_box('.editor-heading')
             body = element_box('.editor-body')
@@ -330,8 +343,8 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         tool('press_key', key='Ctrl+A')
         tool('type_text', target='.editor-name', text='部署服务器 (更新)')
         tool('click', target='.save-connection')
-        original = next(node['ref'] for node in json.loads(read())['nodes']
-                        if node.get('text') == 'SSH · 部署服务器' and 'session-tab' in node.get('classes', '').split())
+        original = next(node['parent'] for node in json.loads(read())['nodes']
+                        if node.get('text') == 'SSH · 部署服务器' and 'session-tab-label' in node.get('classes', '').split())
         tool('click', target=original)
         tool('click', target='.reconnect-session')
         assert 'SSH · 部署服务器 (更新)' in read()
@@ -359,14 +372,15 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         tool('wait_frames', frames=2)
         assert '发送 Ctrl+Alt+Del 到远程会话' in json.dumps(
             json.loads(tool('get_accessibility_tree')['content'][0]['text']), ensure_ascii=False)
-        def rdp_tab_x():
-            return next(node['x'] for node in json.loads(read())['nodes']
-                        if node.get('text') == 'RDP · Windows 工作站' and 'session-tab' in node.get('classes', '').split())
-
-        before_scroll = rdp_tab_x()
-        tool('scroll', target='.session-tabs', deltaY=-420)
+        rdp_name = 'RDP · Windows 工作站'
+        before_scroll = assert_tab_visible(rdp_name)['x']
+        tool('scroll', target='.session-tabs', deltaY=420)
         tool('wait_frames', frames=2)
-        assert rdp_tab_x() < before_scroll, 'Overflowing tabs should scroll horizontally with the mouse wheel'
+        assert active_tab_frame(rdp_name)['x'] > before_scroll, 'Manual scrolling can move the active tab out of view'
+        tool('press_key', key='Ctrl+PageDown')
+        assert_tab_visible('SSH · 部署服务器 (更新)')
+        tool('press_key', key='Ctrl+PageUp')
+        assert_tab_visible(rdp_name)
         shot('workspace-rdp-keyboard-compact.png')
         tool('click', target='.send-ctrl-alt-del')
         assert '已向当前会话发送 Ctrl+Alt+Del' in read()
@@ -546,7 +560,18 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         tool('click', target=row)
         state = read()
         assert state.count('RDP · Build desktop') == 1 and '已连接 · 已登录 · inherited.example.test:3389' in state
+        assert_tab_visible('RDP · Build desktop')
         shot('workspace-inherited-host-compact.png')
+
+        tool('resize', width=700, height=520)
+        tool('click', target='.open-quick-connect')
+        host = 'very-long-connection-name-for-the-tab-layout.department.internal.example.test'
+        enter('.quick-host', host)
+        tool('click', target='.quick-connect')
+        assert_tab_visible(f'SSH · {host}')
+        shot('workspace-active-tab-compact.png')
+        tool('click', target='.session-tab-frame[data-active="true"] .close-session')
+        assert_tab_visible('RDP · Build desktop')
         logs = tool('get_console_logs')['content']
         (root / 'artifacts' / 'workspace-console-logs.json').write_text(json.dumps(logs, ensure_ascii=False), encoding='utf-8')
         print('PASS workspace, reconnect, inheritance, RDP controls, display settings and credential consent lifecycle')

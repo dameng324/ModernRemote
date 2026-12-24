@@ -19,6 +19,7 @@ Expand-Archive -LiteralPath $archive -DestinationPath $payload
 $executable = Join-Path $payload 'ModernRemote.exe'
 $terminal = Join-Path $payload 'PuTTYNG.exe'
 $runtime = Join-Path $payload 'vcruntime140.dll'
+$longSshName = 'Second fixture with a long connection name for the session strip'
 foreach ($path in $executable, $terminal, $runtime) {
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Package file missing: $path" }
 }
@@ -198,6 +199,7 @@ try {
             @{ Id = [Guid]::NewGuid(); Name = 'Refused RDP'; Host = '127.0.0.1'; Port = $refusedPort; Protocol = 'RDP'; RedirectClipboard = $false }
             if ($RejectUntrustedRdp) {
                 @{ Id = [Guid]::NewGuid(); Name = 'Default RDP'; Host = '127.0.0.1'; Port = $rdpPort; Protocol = 'RDP'; User = 'probe'; Credential = $credential; RedirectClipboard = $false }
+                @{ Id = [Guid]::NewGuid(); Name = $longSshName; Host = '127.0.0.1'; Port = $sshPort; Protocol = 'SSH'; User = 'probe'; Credential = $credential; SshHostKey = $fingerprint; PuttySession = $puttySession }
             }
         )
     } | ConvertTo-Json -Depth 4 | Set-Content -Encoding utf8 (Join-Path $config 'connections.json')
@@ -306,6 +308,32 @@ try {
     if ($RejectUntrustedRdp) {
         Write-MemorySample 'ssh'
         Write-Output 'PASS SSH after RDP authentication failure, saved terminal settings and app-local Visual C++ runtime'
+        if (-not [PackageTestWindows]::Resize($window, 700, 520)) { throw 'Could not narrow the workspace for the session strip.' }
+        Open-TreeConnection $longSshName
+        Wait-For { (Get-SshCount) -eq 2 -and -not [PackageTestWindows]::HasVisibleChild($window, $ssh.Id) } 'the second SSH session to be active'
+        $second = Get-CimInstance Win32_Process -Filter "ParentProcessId=$($app.Id) AND Name='PuTTYNG.exe'" |
+            Where-Object ProcessId -ne $ssh.Id
+        $secondSsh = Get-Process -Id $second.ProcessId
+        Wait-For { [PackageTestWindows]::HasVisibleChild($window, $secondSsh.Id) } 'the visible second terminal'
+
+        function Find-ActiveCloseButton {
+            $tab = Find-Buttons "SSH · $longSshName" | Select-Object -First 1
+            $quick = Find-Buttons '＋ 临时连接' | Select-Object -First 1
+            if (-not $tab -or -not $quick -or $tab.Current.IsOffscreen) { return }
+            $tabBounds = $tab.Current.BoundingRectangle
+            $right = $quick.Current.BoundingRectangle.Left
+            Find-Buttons '关闭会话' | Where-Object {
+                $bounds = $_.Current.BoundingRectangle
+                -not $_.Current.IsOffscreen -and $bounds.Left -ge ($tabBounds.Right - 1) -and $bounds.Right -lt $right
+            } | Select-Object -First 1
+        }
+
+        Wait-For { Find-ActiveCloseButton } 'the active session and its close button inside the narrow strip'
+        $close = Find-ActiveCloseButton
+        $close.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+        Wait-For { $secondSsh.HasExited -and [PackageTestWindows]::HasVisibleChild($window, $ssh.Id) } 'the original SSH terminal to return'
+        if ((Get-SshCount) -ne 2) { throw 'Restoring the original terminal restarted an SSH session.' }
+        Write-Output 'PASS narrow active tab and close button, original SSH terminal restored without reconnecting'
         Invoke-Button '关闭窗口'
         Wait-For { $app.HasExited -and $ssh.HasExited } 'ModernRemote and PuTTYNG to exit'
         Write-Output 'PASS native process cleanup'

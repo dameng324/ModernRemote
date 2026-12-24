@@ -83,6 +83,10 @@
     background: var(--surface);
 }
 
+.command.session-tab {
+    @apply justify-start;
+}
+
 .session-placeholder, .session-mark {
     border: 1px solid var(--border);
 }
