@@ -8,7 +8,7 @@ using ModernRemote.Storage;
 
 namespace ModernRemote.Sessions;
 
-internal enum SessionPhase { Starting, Connecting, Connected, LoggedOn, Terminal, Closed, Failed }
+internal enum SessionPhase { Starting, Connecting, Connected, LoggedOn, Terminal, Closed, IdleTimeout, Failed }
 
 internal abstract class RemoteSession(ConnectionTarget target) : IDisposable
 {
@@ -72,7 +72,7 @@ internal abstract class WindowsSession : RemoteSession
             Dispose();
             return;
         }
-        if (Phase is SessionPhase.Closed or SessionPhase.Failed)
+        if (Phase is SessionPhase.Closed or SessionPhase.IdleTimeout or SessionPhase.Failed)
             return;
         _advancing = true;
         try
@@ -246,6 +246,7 @@ internal sealed class RdpSession(nint owner, ConnectionTarget target, string? pa
                     SetAuthenticationPending(false);
                     break;
                 case RdpEvent.Disconnected when _ended is null:
+                case RdpEvent.IdleTimeout when _ended is null:
                 case RdpEvent.FatalError:
                     _ended = (kind, code);
                     break;
@@ -261,6 +262,12 @@ internal sealed class RdpSession(nint owner, ConnectionTarget target, string? pa
         {
             if (ended.Event == RdpEvent.FatalError)
                 Fail($"RDP 控件出错（{ended.Code}）。");
+            else if (ended.Event == RdpEvent.IdleTimeout)
+            {
+                Phase = SessionPhase.IdleTimeout;
+                Message = $"RDP 会话已空闲 {Target.RdpIdleMinutes} 分钟，连接已断开。";
+                Dispose();
+            }
             else
             {
                 var message = DisconnectMessage(ended.Code);

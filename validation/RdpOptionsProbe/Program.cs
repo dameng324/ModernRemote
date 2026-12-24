@@ -21,7 +21,7 @@ internal static class Program
             {
                 Native.Check(result);
                 var wrappers = new StrategyBasedComWrappers();
-                CheckLoginEvent(wrappers);
+                CheckRdpEvents(wrappers);
                 var instance = wrappers.GetOrCreateObjectForComInstance(control, CreateObjectFlags.UniqueInstance);
                 using var client = new Automation((IDispatchAbi)instance);
                 var owner = (IRdpWindowOwner)instance;
@@ -49,7 +49,7 @@ internal static class Program
         }
     }
 
-    private static unsafe void CheckLoginEvent(ComWrappers wrappers)
+    private static unsafe void CheckRdpEvents(ComWrappers wrappers)
     {
         var events = new List<(RdpEvent Event, int Code)>();
         var unknown = wrappers.GetOrCreateComInterfaceForObject(new RdpEvents((kind, code) => events.Add((kind, code))),
@@ -69,15 +69,17 @@ internal static class Program
                 Require(events.Count == 0, "OnConnected does not signal a completed login");
                 args.Count = 1;
                 Native.Check(invoke(dispatch, 3, &iidNull, 0, 1, &args, 0, 0, 0));
-                Require(events.Count == 0, "an argument-bearing dispatch is not OnLoginComplete");
+                Native.Check(invoke(dispatch, 13, &iidNull, 0, 1, &args, 0, 0, 0));
+                Require(events.Count == 0, "argument-bearing dispatches do not signal login or idle timeout");
                 args = default;
                 Native.Check(invoke(dispatch, 3, &iidNull, 0, 1, &args, 0, 0, 0));
-                Require(events is [(RdpEvent.LoginComplete, 0)], "DISPID 3 reaches the generated COM login event sink");
+                Native.Check(invoke(dispatch, 13, &iidNull, 0, 1, &args, 0, 0, 0));
+                Require(events is [(RdpEvent.LoginComplete, 0), (RdpEvent.IdleTimeout, 0)], "the generated COM sink receives login and idle timeout as distinct events");
             }
             finally { Marshal.Release(dispatch); }
         }
         finally { Marshal.Release(unknown); }
-        Console.WriteLine("PASS generated COM sink distinguishes OnConnected from OnLoginComplete");
+        Console.WriteLine("PASS generated COM sink distinguishes connection, login and idle timeout events");
     }
 
     private static void CheckOptions(Automation client, ComWrappers wrappers)
@@ -105,6 +107,11 @@ internal static class Program
         Require(settings.GetInt32("AuthenticationLevel") == 2 && settings.GetBoolean("EnableCredSspSupport"),
             "default RDP asks on server identity failure and negotiates CredSSP");
         Require(settings.GetInt32("overallConnectionTimeout") == RdpOptions.ConnectionTimeoutSeconds, "ActiveX owns its connection timeout");
+        foreach (var minutes in new[] { 1, RdpIdleTimeout.MaxMinutes, 0 })
+        {
+            RdpOptions.Apply(client, wrappers, target with { GatewayMode = RdpGatewayMode.Never, RdpIdleMinutes = minutes });
+            Require(settings.GetInt32("MinutesToIdleTimeout") == minutes, "ActiveX idle timeout minutes are applied, including zero to disable");
+        }
         Require(!settings.GetBoolean("RedirectClipboard") && settings.GetBoolean("RedirectDrives")
             && settings.GetBoolean("RedirectPrinters") && settings.GetBoolean("RedirectPorts")
             && settings.GetBoolean("RedirectSmartCards"), "enabled and disabled device redirections");

@@ -30,6 +30,7 @@
 | RDP、SSH2 | SSH2 映射为 SSH。RDP 与 SSH 已完成回环联调，正式发布以 Windows 桌面验收为准。 |
 | RDP 显示与管理会话 | 从 XML 和 CSV 导入随窗口、固定分辨率、智能缩放、连接时全屏、自动调整分辨率及管理会话，并保留继承及显式覆盖。导入无法识别的分辨率时报告并按继承值或默认值处理。旧版 XML 的 `ConnectToConsole` 与 `InheritUseConsoleSession` 映射为 ActiveX 的管理会话选项。 |
 | RDP 画质与性能 | 从 XML 和 CSV 导入颜色深度、持久位图缓存、桌面壁纸、视觉主题、字体平滑和桌面合成。各项独立继承或覆盖，未配置的选项沿用 ActiveX 已有设置。导入无法识别的设置时在结果中提示。 |
+| RDP 空闲断开 | 从 XML 和含值的 CSV 导入 `RDPMinutesToIdleTimeout`、`RDPAlertIdleTimeout`。时间和提醒分别继承或覆盖。`0` 分钟关闭空闲断开，支持 `1–240` 分钟，提醒默认关闭。mRemoteNG v1.76.20 CSV 未导出这两项的值，导入结果提示从 XML 导入或在属性中补齐。 |
 | RDP 声音播放 | 从 XML 和 CSV 导入本机播放、远程计算机播放或不播放。从 XML 和包含音质字段的 CSV 导入动态、中等或高音质。播放位置和音质各自支持目录继承和显式覆盖。mRemoteNG v1.76.20 的 CSV 不导出音质值，导入时提示从原 XML 导入或在属性中补齐。 |
 | RDP 服务器身份验证 | 从 XML、CSV 导入「必须验证成功」和「验证失败时询问」，并保留继承。旧版跳过验证的设置改用继承策略，默认验证失败时询问，迁移结果说明变化。显式设置无法识别时要求验证成功，迁移结果提示核对。 |
 | RDP 负载均衡 | 从 XML 和 CSV 导入 `LoadBalanceInfo` 和继承规则。属性页输入连接代理提供的令牌值，例如 `tsv://` 开头的集合标识。支持单行、最多 203 个 UTF-8 字节。连接时通过 ActiveX 发送，并补上协议要求的 CRLF。显式留空使用控件的默认路由字段。 |
@@ -60,6 +61,8 @@ RDP 系统验证对话框由 ModernRemote 主窗口拥有。当对话框打开�
 RDP 高级选项在连接前将播放位置和音质分别写入 ActiveX 的 `AudioRedirectionMode` 和 `AudioQualityMode`。未配置这两个选项的 ModernRemote 连接仍采用本机播放和动态音质。音质设置用于重定向到本机的播放流。 [mRemoteNG v1.76.20 RDP 选项](https://github.com/mRemoteNG/mRemoteNG/blob/068f5942e73a0b4e3c461d861216788ac5a4958a/mRemoteV1/Connection/Protocol/RDP/RdpProtocol.cs) · [ActiveX 播放位置](https://learn.microsoft.com/en-us/windows/win32/termserv/imsrdpclientsecuredsettings-autoredirectionmode) · [ActiveX 播放音质](https://learn.microsoft.com/en-us/windows/win32/termserv/imsrdpclientadvancedsettings7-audioqualitymode)
 
 RDP 在连接前向 ActiveX 设置选定的颜色深度和持久位图缓存，并只更新有配置的 `PerformanceFlags` 位。远端实际采用的画面效果取决于协议协商和服务端策略。桌面合成需要服务端支持并采用 32 位色深。 [ActiveX 颜色深度](https://learn.microsoft.com/en-us/windows/win32/termserv/imsrdpclient-colordepth) · [ActiveX 位图缓存](https://learn.microsoft.com/en-us/windows/win32/termserv/imsrdpclientadvancedsettings-bitmappersistence) · [RDP 性能选项协议定义](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-rdpbcgr/05ada9e4-a468-494b-8694-eb806a0ecc89)
+
+ActiveX 在空闲达到设置值后通知 ModernRemote。应用断开该 RDP 会话，保留标签、断开原因和重连入口。开启提醒时，工作区底部显示对应连接名，切换其他会话时也能看到。 [ActiveX 空闲时间](https://learn.microsoft.com/en-us/windows/win32/termserv/imsrdpclientadvancedsettings-minutestoidletimeout) · [空闲事件](https://learn.microsoft.com/en-us/windows/win32/termserv/imstscaxevents-onidletimeoutnotification)
 
 ## 发布方式
 

@@ -99,6 +99,13 @@ NativeAOT 可执行文件的 `dumpbin /dependents` 匹配 Windows 系统 DLL，�
 - Headless MCP 在 `1180 × 940` 核对继承来源，在 `820 × 590` 修改色深、缓存和字体平滑并保存，导出 JSON 后核对覆盖值。截图为 `artifacts/workspace-rdp-performance-wide.png` 和 `artifacts/workspace-rdp-performance-compact.png`。
 - Windows 11 x64 上，普通 .NET 和 NativeAOT 的 `RdpOptionsProbe` 均设置及回读五档色深、缓存开关和四个视觉效果位，并核对无配置的连接保留控件默认设置，以及修改选项时保留其他性能位。实际显示效果还要在 Windows RDP 服务端验收。 [Windows ActiveX 性能位](https://learn.microsoft.com/en-us/windows/win32/termserv/imsrdpclientadvancedsettings-performanceflags)
 
+## RDP 空闲断开
+
+- 连接文件回归验证了 XML、带值的 CSV、目录继承、显式关闭、无效值和 JSON 保存回读。mRemoteNG v1.76.20 的 CSV 只在包含继承信息时写出这两项的继承标记，缺少配置值时导入结果提示从原 XML 补齐。 [mRemoteNG CSV 导出源码](https://github.com/mRemoteNG/mRemoteNG/blob/068f5942e73a0b4e3c461d861216788ac5a4958a/mRemoteV1/Config/Serializers/ConnectionSerializers/Csv/CsvConnectionsSerializerMremotengFormat.cs)
+- Windows 11 x64 的普通 .NET 和 NativeAOT 选项探针均从 ActiveX 回读了 `0`、`1` 和 `240` 分钟，并通过 COM 事件分派验证空闲通知与登录事件分别送达。 [ActiveX 事件定义](https://learn.microsoft.com/en-us/windows/win32/termserv/imstscaxevents-interface)
+- Headless MCP 在 `1180 × 940` 核对目录继承及有效值，在 `820 × 590` 核对输入校验和显式关闭后导出。截图为 `artifacts/workspace-rdp-idle-wide.png` 和 `artifacts/workspace-rdp-idle-compact.png`。
+- 在可交互的 Windows 桌面运行 `Test-WindowsPackage.ps1 -VerifyRdpIdle`。核对提示中的一次性回环证书并完成连接。脚本打开空闲时间为一分钟的 RDP，在前台保留一条 SSH，等待底部通知，检查 xrdp 连接退出并读取标签中的空闲原因。真实空闲超时以该联调和 Windows RDP 服务端的复验结果为准。
+
 ## 会话缩放与全屏
 
 - Windows 11 x64 的普通 .NET 和 NativeAOT 发布产物均通过回环同时连接 xrdp Xorg 和 OpenSSH。调整窗口及进出全屏时，核对了原生子窗口的可见性，并从端点读取尺寸。RDP 远端分辨率依次为 `640 × 480`、`792 × 585`、`3818 × 1916`、`792 × 585`。SSH 在宽、窄窗口的 PTY 行列数从 `40 × 109` 更新为 `19 × 44`，全屏和恢复时分别读到 `86 × 315` 和 `26 × 63`。两端服务各记录一次登录。

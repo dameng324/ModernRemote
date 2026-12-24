@@ -274,6 +274,38 @@ try
     Reject(() => recoveryStore.Save(new([child with { Parent = null, RdpAudioPlayback = (RdpAudioPlayback)9 }])));
     Console.WriteLine("PASS RDP audio playback, quality, inheritance and legacy CSV diagnostics");
 
+    var idlePath = Path.Combine(directory.FullName, "idle.xml");
+    File.WriteAllText(idlePath, """
+        <Connections>
+          <Node Type="Container" Name="Office" RDPMinutesToIdleTimeout="10" RDPAlertIdleTimeout="True">
+            <Node Type="Connection" Name="Inherited" RDPMinutesToIdleTimeout="0" InheritRDPMinutesToIdleTimeout="True" RDPAlertIdleTimeout="False" InheritRDPAlertIdleTimeout="True" />
+            <Node Type="Connection" Name="Disabled" RDPMinutesToIdleTimeout="0" RDPAlertIdleTimeout="False" />
+            <Node Type="Connection" Name="Invalid" RDPMinutesToIdleTimeout="241" RDPAlertIdleTimeout="Maybe" />
+          </Node>
+        </Connections>
+        """);
+    var idleDiagnostics = new ImportDiagnostics();
+    var idleEntries = ConnectionImport.Read(idlePath, [], idleDiagnostics);
+    Require(ConnectionStore.Resolve(idleEntries[1], idleEntries) is { RdpIdleMinutes: 10, RdpAlertOnIdle: true }, "XML idle controls independently inherit");
+    Require(ConnectionStore.Resolve(idleEntries[2], idleEntries) is { RdpIdleMinutes: 0, RdpAlertOnIdle: false }, "explicit zero and false override inherited idle settings");
+    Require(idleDiagnostics.Messages.Count() == 2 && idleEntries[3] is { RdpIdleMinutes: null, RdpAlertOnIdle: null }, "invalid idle settings are reported");
+    idlePath = Path.ChangeExtension(idlePath, "csv");
+    File.WriteAllText(idlePath, "Name;Id;Parent;NodeType;Hostname;Protocol;RDPMinutesToIdleTimeout;InheritRDPMinutesToIdleTimeout;RDPAlertIdleTimeout;InheritRDPAlertIdleTimeout\n"
+        + "Site;1;;Container;;RDP;240;False;True;False\n"
+        + "Desktop;2;1;Connection;localhost;RDP;;True;False;False\n");
+    recoveryStore.Save(new(ConnectionCsv.Read(idlePath, []).Select(row => row.Entry).ToList()));
+    var savedIdle = recoveryStore.Load(out _).Entries;
+    Require(savedIdle[1] is { RdpIdleMinutes: null, RdpAlertOnIdle: false }
+        && ConnectionStore.Resolve(savedIdle[1], savedIdle) is { RdpIdleMinutes: 240, RdpAlertOnIdle: false }, "CSV idle settings survive JSON round trip");
+    File.WriteAllText(idlePath, "Name;Id;Parent;NodeType;Hostname;Protocol;InheritRDPMinutesToIdleTimeout;InheritRDPAlertIdleTimeout\n"
+        + "Desktop;1;;Connection;localhost;RDP;False;False;\n");
+    idleDiagnostics = new();
+    var lostIdle = ConnectionCsv.Read(idlePath, [], idleDiagnostics).Single().Entry;
+    Require(idleDiagnostics.Messages.Single().Contains("CSV 缺少 RDP 空闲断开设置")
+        && ConnectionStore.Resolve(lostIdle, [lostIdle]) is { RdpIdleMinutes: 0, RdpAlertOnIdle: false }, "legacy CSV only carries inheritance flags");
+    Reject(() => recoveryStore.Save(new([child with { Parent = null, RdpIdleMinutes = -1 }])));
+    Console.WriteLine("PASS XML and CSV RDP idle time, alerts, validation and JSON round trip");
+
     var routingXml = Path.Combine(directory.FullName, "route.xml");
     File.WriteAllText(routingXml, """
         <Connections>

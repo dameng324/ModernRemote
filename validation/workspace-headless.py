@@ -134,7 +134,8 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         xml = root / 'artifacts' / 'workspace-mremoteng-test.xml'
         xml.write_text('''<Connections ConfVersion="2.6">
           <Node Name="Protected folder" Type="Container" Protocol="RDP" Hostname="inherited.example.test" Password="protected-fixture" RedirectSound="DoNotPlay" SoundQuality="High" Expanded="False"
-                Colors="Colors24Bit" CacheBitmaps="False" DisplayWallpaper="False" DisplayThemes="True" EnableFontSmoothing="True" EnableDesktopComposition="False">
+                Colors="Colors24Bit" CacheBitmaps="False" DisplayWallpaper="False" DisplayThemes="True" EnableFontSmoothing="True" EnableDesktopComposition="False"
+                RDPMinutesToIdleTimeout="15" RDPAlertIdleTimeout="True">
             <Node Name="Build desktop" Type="Connection" Hostname="build.example.test" InheritHostname="True" InheritPassword="True" InheritRedirectSound="True" InheritSoundQuality="True" Colors="Colors16Bit" InheritColors="True" />
             <Node Name="QA desktop" Type="Connection" Hostname="qa.example.test" InheritPassword="True" />
             <Node Name="Open desktop" Type="Connection" Hostname="" Password="" />
@@ -632,9 +633,37 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         graphics = exported_entry('Build desktop')['RdpPerformance']
         assert graphics['ColorDepth'] == 32 and graphics['CacheBitmaps'] is True and graphics['FontSmoothing'] is False
         assert graphics['Wallpaper'] is None and graphics['Themes'] is None and graphics['DesktopComposition'] is None
+
+        tool('resize', width=1180, height=940)
+        connection_action('Build desktop')
+        tool('click', target='.advanced-options')
+        scroll_dialog_end()
+        nodes = json.loads(tool('get_accessibility_tree')['content'][0]['text'])['a11yNodes']
+        assert {'空闲断开分钟数 · Protected folder · 15 分钟', '空闲断开提醒 · Protected folder · 开启'}.issubset(
+            {node.get('name') for node in nodes})
+        shot('workspace-rdp-idle-wide.png')
+        tool('resize', width=820, height=590)
+        scroll_dialog_end()
+        tool('click', target='.editor-idle-minutes-inherit')
+        tool('click', target='.editor-idle-minutes')
+        tool('press_key', key='Ctrl+A')
+        tool('type_text', target='.editor-idle-minutes', text='241')
+        tool('click', target='.save-connection')
+        assert 'RDP 空闲断开时间须为 0 至 240 分钟' in read()
+        tool('click', target='.editor-idle-minutes')
+        tool('press_key', key='Ctrl+A')
+        tool('type_text', target='.editor-idle-minutes', text='0')
+        assert 'RDP 空闲断开时间须为 0 至 240 分钟' not in read()
+        tool('click', target='.editor-idle-alert')
+        tool('click', target='.editor-idle-alert')
+        editor_chrome(590)
+        shot('workspace-rdp-idle-compact.png')
+        tool('click', target='.save-connection')
+        idle = exported_entry('Build desktop')
+        assert idle['RdpIdleMinutes'] == 0 and idle['RdpAlertOnIdle'] is False
         logs = tool('get_console_logs')['content']
         (root / 'artifacts' / 'workspace-console-logs.json').write_text(json.dumps(logs, ensure_ascii=False), encoding='utf-8')
-        print('PASS workspace, reconnect, inheritance, RDP controls, display settings and credential consent lifecycle')
+        print('PASS workspace, reconnect, inheritance, RDP display and idle settings, and credential consent lifecycle')
     finally:
         proc.stdin.close()
         try:

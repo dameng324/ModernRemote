@@ -35,6 +35,8 @@ public sealed partial class WorkspacePage
         : "从左侧选择连接，或打开临时连接。";
     private string WorkspaceNotice => _notice.Length == 0 || _draft is not null
         ? $"{_data.Entries.Count(entry => !entry.Folder)} 个已保存连接" : _notice;
+    private string? IdleDisconnectNotice => _sessions.FindLast(tab => tab.Session.Phase == SessionPhase.IdleTimeout
+        && tab.Session.Target.RdpAlertOnIdle) is { } idle ? $"空闲断开 · {idle.Session.Target.Name}" : null;
 
     private IReadOnlyList<TreeRow> GetVisibleRows()
     {
@@ -272,6 +274,10 @@ public sealed partial class WorkspacePage
         var audioQuality = AudioQualityLabel(effective.RdpAudioQuality);
         if (draft.AudioQuality is null)
             audioQuality = $"{SourceOf(item => item.RdpAudioQuality.HasValue)} · {audioQuality}";
+        var idleMinutes = effective.RdpIdleMinutes.ToString();
+        var idleTimeout = draft.IdleMinutes is null
+            ? new FieldDescription($"{SourceOf(item => item.RdpIdleMinutes.HasValue)} · {(effective.RdpIdleMinutes == 0 ? "关闭" : $"{idleMinutes} 分钟")}", "自定义", idleMinutes)
+            : new FieldDescription($"0 至 {RdpIdleTimeout.MaxMinutes} 分钟，0 表示关闭", "使用继承", idleMinutes);
 
         RdpPerformanceEditor? performance = null;
         if (draft.EditingRdpPerformance)
@@ -308,7 +314,8 @@ public sealed partial class WorkspacePage
                     + (effective.RdpDisplay.Mode == RdpDisplayMode.Fixed ? $" {effective.RdpDisplay.Width}×{effective.RdpDisplay.Height}" : ""),
             $"自动调整分辨率 · {Flag(draft.AutomaticResize, effective.RdpAutomaticResize, SourceOf(item => item.RdpAutomaticResize.HasValue))}",
             $"管理会话 · {Flag(draft.AdminSession, effective.RdpAdminSession, SourceOf(item => item.RdpAdminSession.HasValue))}",
-            $"声音播放 · {audioPlayback}", $"本地播放音质 · {audioQuality}", performance,
+            $"声音播放 · {audioPlayback}", $"本地播放音质 · {audioQuality}", performance, idleTimeout,
+            $"空闲断开提醒 · {Flag(draft.AlertOnIdle, effective.RdpAlertOnIdle, SourceOf(item => item.RdpAlertOnIdle.HasValue))}",
             $"剪贴板 · {Flag(draft.Clipboard, effective.RedirectClipboard, SourceOf(item => item.RedirectClipboard.HasValue))}",
             $"驱动器 · {Flag(draft.Drives, effective.RedirectDrives, SourceOf(item => item.RedirectDrives.HasValue))}",
             $"打印机 · {Flag(draft.Printers, effective.RedirectPrinters, SourceOf(item => item.RedirectPrinters.HasValue))}",
@@ -455,13 +462,24 @@ public sealed partial class WorkspacePage
     private void OverrideText(Func<string?> read, Action<string?> write, string effective)
         => Perform(() => write(read() is null ? effective : null));
 
+    private void ChangeIdleMinutes(ConnectionDraft draft, string? value)
+    {
+        var inheritanceChanged = (draft.IdleMinutes is null) != (value is null);
+        draft.IdleMinutes = value;
+        var corrected = _notice == InvalidRdpIdleMinutes && (value is null || RdpIdleTimeout.Parse(value).HasValue);
+        if (corrected)
+            _notice = "";
+        if (inheritanceChanged || corrected)
+            Refresh();
+    }
+
     private static string Flag(bool? value, bool effective, string source)
         => value.HasValue ? (value.Value ? "开启" : "关闭") : $"{source} · {(effective ? "开启" : "关闭")}";
     private static bool? Next(bool? value) => value switch { true => false, false => null, _ => true };
     private static string Status(SessionPhase phase) => phase switch
     {
         SessionPhase.Connected => "已连接", SessionPhase.LoggedOn => "已连接 · 已登录",
-        SessionPhase.Terminal => "终端已打开", SessionPhase.Closed => "已关闭",
+        SessionPhase.Terminal => "终端已打开", SessionPhase.Closed => "已关闭", SessionPhase.IdleTimeout => "空闲断开",
         SessionPhase.Failed => "连接失败", _ => "正在连接",
     };
 
@@ -475,5 +493,6 @@ public sealed partial class WorkspacePage
         string GatewayPasswordLabel, FieldDescription GatewayUser, FieldDescription GatewayDomain, FieldDescription SshHostKey,
         FieldDescription PuttySession,
         string DisplayMode, string AutomaticResize, string AdminSession, string AudioPlayback, string AudioQuality, RdpPerformanceEditor? Performance,
+        FieldDescription IdleTimeout, string AlertOnIdle,
         string Clipboard, string Drives, string Printers, string Ports, string SmartCards, string Keys);
 }

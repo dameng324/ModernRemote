@@ -7,6 +7,7 @@ namespace ModernRemote.Workspace;
 
 public sealed partial class WorkspacePage
 {
+    private static readonly string InvalidRdpIdleMinutes = $"RDP 空闲断开时间须为 0 至 {RdpIdleTimeout.MaxMinutes} 分钟，0 表示关闭。";
     private readonly Window _window;
     private readonly bool _preview;
     private readonly ConnectionStore _store;
@@ -518,6 +519,8 @@ public sealed partial class WorkspacePage
         internal RdpDisplayMode? DisplayMode = entry.RdpDisplay?.Mode;
         internal RdpAudioPlayback? AudioPlayback = entry.RdpAudioPlayback;
         internal RdpAudioQuality? AudioQuality = entry.RdpAudioQuality;
+        internal string? IdleMinutes = entry.RdpIdleMinutes?.ToString();
+        internal bool? AlertOnIdle = entry.RdpAlertOnIdle;
         internal RdpPerformance Performance = entry.RdpPerformance;
         internal string DisplaySize = entry.RdpDisplay is { Mode: RdpDisplayMode.Fixed } size ? $"{size.Width}×{size.Height}" : "1280×800";
         internal bool? AutomaticResize = entry.RdpAutomaticResize, AdminSession = entry.RdpAdminSession;
@@ -540,6 +543,8 @@ public sealed partial class WorkspacePage
                 throw new ArgumentException("端口必须为 1 到 65535。");
             if (DisplayMode == RdpDisplayMode.Fixed && RdpDisplay.FixedSize(DisplaySize) is null)
                 throw new ArgumentException("请输入有效的宽和高，如 1280×800。每边支持 200 至 8192 像素。");
+            if (IdleMinutes is not null && RdpIdleTimeout.Parse(IdleMinutes) is null)
+                throw new ArgumentException(InvalidRdpIdleMinutes);
             var entry = Preview();
             if (entry.RdpLoadBalanceInfo is { } token && !RdpRoutingToken.IsValid(token))
                 throw new ArgumentException($"请输入单行 RDP 负载均衡令牌，最多 {RdpRoutingToken.MaxBytes} 个 UTF-8 字节。");
@@ -561,6 +566,8 @@ public sealed partial class WorkspacePage
                 RdpServerAuthentication = ServerAuthentication,
                 RdpAudioPlayback = AudioPlayback,
                 RdpAudioQuality = AudioQuality,
+                RdpIdleMinutes = RdpIdleTimeout.Parse(IdleMinutes),
+                RdpAlertOnIdle = AlertOnIdle,
                 RdpPerformance = Performance,
                 GatewayAuthentication = GatewayAuthentication, GatewayUser = GatewayUser?.Trim(), GatewayDomain = GatewayDomain?.Trim(),
                 GatewayCredential = GatewayPasswordSource == PasswordChoice.Original ? Entry.GatewayCredential : null,

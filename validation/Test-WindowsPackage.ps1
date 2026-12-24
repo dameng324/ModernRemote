@@ -3,11 +3,13 @@
 [CmdletBinding()]
 param(
     [string]$Package = (Join-Path $PSScriptRoot '../artifacts/ModernRemote-win-x64-validation.zip'),
-    [switch]$RejectUntrustedRdp
+    [switch]$RejectUntrustedRdp,
+    [switch]$VerifyRdpIdle
 )
 
 $ErrorActionPreference = 'Stop'
 if (-not $IsWindows) { throw 'Run the package test in a Windows desktop session with a local Linux Docker engine.' }
+if ($RejectUntrustedRdp -and $VerifyRdpIdle) { throw 'The idle timeout test requires a successful RDP login.' }
 $archive = (Resolve-Path -LiteralPath $Package).Path
 $runId = [Guid]::NewGuid().ToString('N')
 $artifacts = Join-Path $PSScriptRoot '../artifacts'
@@ -255,6 +257,12 @@ try {
             }
             @{ Id = [Guid]::NewGuid(); Name = 'Fixture SSH'; Host = '127.0.0.1'; Port = $sshPort; Protocol = 'SSH'; User = 'probe'; Credential = $credential; SshHostKey = $fingerprint; PuttySession = $puttySession }
             @{ Id = [Guid]::NewGuid(); Name = 'Refused RDP'; Host = '127.0.0.1'; Port = $refusedPort; Protocol = 'RDP'; RedirectClipboard = $false }
+            if ($VerifyRdpIdle) {
+                @{
+                    Id = [Guid]::NewGuid(); Name = 'Idle fixture RDP'; Host = '127.0.0.1'; Port = $rdpPort; Protocol = 'RDP'
+                    User = 'probe'; Credential = $credential; RdpIdleMinutes = 1; RdpAlertOnIdle = $true
+                }
+            }
             if ($RejectUntrustedRdp) {
                 @{ Id = [Guid]::NewGuid(); Name = 'Default RDP'; Host = '127.0.0.1'; Port = $rdpPort; Protocol = 'RDP'; User = 'probe'; Credential = $credential; RedirectClipboard = $false }
                 @{ Id = [Guid]::NewGuid(); Name = $longSshName; Host = '127.0.0.1'; Port = $sshPort; Protocol = 'SSH'; User = 'probe'; Credential = $credential; SshHostKey = $fingerprint; PuttySession = $puttySession }
@@ -448,6 +456,19 @@ try {
     Invoke-Button '关闭会话' 0
     Wait-For { -not (Has-Label 'RDP · Fixture RDP') } 'RDP tab cleanup'
     Wait-For { Use-Docker exec $fixture sh -c 'pgrep -x -P 1 xrdp > /dev/null || echo closed' } 'the RDP server connection to close'
+    if ($VerifyRdpIdle) {
+        Open-TreeConnection 'Idle fixture RDP'
+        Wait-For { (Has-Label "127.0.0.1:$rdpPort · 已连接") -and (Get-RdpCount) -eq 3 } 'the idle RDP fixture login' 90
+        Invoke-Button 'SSH · Fixture SSH'
+        Wait-For { Has-Label '空闲断开 · Idle fixture RDP' } 'the background RDP idle notice' 150
+        Wait-For { Use-Docker exec $fixture sh -c 'pgrep -x -P 1 xrdp > /dev/null || echo closed' } 'the idle RDP connection to close'
+        if ($ssh.HasExited -or (Get-SshCount) -ne 1 -or -not [PackageTestWindows]::HasVisibleChild($window, $ssh.Id)) {
+            throw 'The background RDP idle timeout disrupted SSH.'
+        }
+        Invoke-Button 'RDP · Idle fixture RDP'
+        Wait-For { (Has-Label "127.0.0.1:$rdpPort · 空闲断开") -and (Has-Label 'RDP 会话已空闲 1 分钟') } 'the closed RDP tab and its idle reason'
+        Write-Output 'PASS background RDP idle timeout, server disconnect, tab details, and uninterrupted SSH'
+    }
     Invoke-Button '关闭窗口'
     Wait-For { $app.HasExited -and $ssh.HasExited } 'ModernRemote and PuTTYNG to exit'
     Write-Output 'PASS refused RDP, disconnect and reconnect, independent tab close and process cleanup'

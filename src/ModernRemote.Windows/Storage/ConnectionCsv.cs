@@ -26,6 +26,9 @@ internal static class ConnectionCsv
             throw new InvalidDataException("请选择 mRemoteNG 格式的 CSV 导出文件。");
         if (!columns.ContainsKey("SoundQuality") && (columns.ContainsKey("RedirectSound") || columns.ContainsKey("InheritSoundQuality")))
             diagnostics?.Add("CSV 未导出 RDP 播放音质，可从原 XML 导入或在属性中设置");
+        if ((!columns.ContainsKey("RDPMinutesToIdleTimeout") && (columns.ContainsKey("RDPAuthenticationLevel") || columns.ContainsKey("InheritRDPMinutesToIdleTimeout")))
+            || (!columns.ContainsKey("RDPAlertIdleTimeout") && columns.ContainsKey("InheritRDPAlertIdleTimeout")))
+            diagnostics?.Add("CSV 缺少 RDP 空闲断开设置，可从原 XML 导入或在属性中设置");
 
         var used = existing.ToHashSet();
         var map = new Dictionary<string, Guid>(StringComparer.OrdinalIgnoreCase);
@@ -74,6 +77,8 @@ internal static class ConnectionCsv
                 RdpServerAuthentication = ConnectionImport.ReadRdpServerAuthentication(Value("RDPAuthenticationLevel"), diagnostics),
                 RdpAudioPlayback = ConnectionImport.ReadRdpAudioPlayback(Value("RedirectSound"), diagnostics),
                 RdpAudioQuality = ConnectionImport.ReadRdpAudioQuality(Value("SoundQuality"), diagnostics),
+                RdpIdleMinutes = ConnectionImport.ReadRdpIdleMinutes(Value("RDPMinutesToIdleTimeout"), diagnostics),
+                RdpAlertOnIdle = ConnectionImport.ReadRdpIdleAlert(Value("RDPAlertIdleTimeout"), diagnostics),
                 RdpPerformance = ConnectionImport.ReadRdpPerformance(Value, diagnostics),
                 Gateway = Value("RDGatewayHostname")?.Trim(),
                 GatewayMode = ConnectionImport.ReadGatewayMode(Value("RDGatewayUsageMethod"), diagnostics),

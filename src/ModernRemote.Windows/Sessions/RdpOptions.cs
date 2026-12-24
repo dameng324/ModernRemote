@@ -22,6 +22,7 @@ internal static class RdpOptions
         {
             settings.PutInt32("RDPPort", target.Port);
             settings.PutInt32("overallConnectionTimeout", ConnectionTimeoutSeconds);
+            settings.PutInt32("MinutesToIdleTimeout", target.RdpIdleMinutes);
             settings.PutUInt32("AuthenticationLevel", (uint)target.RdpServerAuthentication);
             settings.PutBoolean("EnableCredSspSupport", true);
             settings.PutBoolean("SmartSizing", true);

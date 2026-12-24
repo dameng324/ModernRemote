@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -23,6 +24,14 @@ internal enum RdpAudioPlayback { Local = 0, Remote = 1, Disabled = 2 }
 
 [JsonConverter(typeof(JsonStringEnumConverter<RdpAudioQuality>))]
 internal enum RdpAudioQuality { Dynamic = 0, Medium = 1, High = 2 }
+
+internal static class RdpIdleTimeout
+{
+    internal const int MaxMinutes = 240;
+    internal static int? Parse(string? value)
+        => int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var minutes)
+            && minutes is >= 0 and <= MaxMinutes ? minutes : null;
+}
 
 internal readonly record struct RdpPerformance(int? ColorDepth = null, bool? CacheBitmaps = null, bool? Wallpaper = null,
     bool? Themes = null, bool? FontSmoothing = null, bool? DesktopComposition = null)
@@ -85,6 +94,8 @@ internal sealed record ConnectionEntry(Guid Id, Guid? Parent, bool Folder, strin
     public RdpServerAuthentication? RdpServerAuthentication { get; init; }
     public RdpAudioPlayback? RdpAudioPlayback { get; init; }
     public RdpAudioQuality? RdpAudioQuality { get; init; }
+    public int? RdpIdleMinutes { get; init; }
+    public bool? RdpAlertOnIdle { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public RdpPerformance RdpPerformance { get; init; }
     public string? Gateway { get; init; }
@@ -118,6 +129,8 @@ internal sealed record ConnectionTarget(string Name, string Protocol, string Hos
     public RdpDisplay RdpDisplay { get; init; }
     public RdpAudioPlayback RdpAudioPlayback { get; init; }
     public RdpAudioQuality RdpAudioQuality { get; init; }
+    public int RdpIdleMinutes { get; init; }
+    public bool RdpAlertOnIdle { get; init; }
     public RdpPerformance RdpPerformance { get; init; }
     public bool RdpAutomaticResize { get; init; } = true;
     public bool RdpAdminSession { get; init; }
@@ -264,6 +277,8 @@ internal sealed class ConnectionStore(string directory)
             RdpDisplay = chain.Select(item => item.RdpDisplay).FirstOrDefault(value => value.HasValue) ?? default,
             RdpAudioPlayback = chain.Select(item => item.RdpAudioPlayback).FirstOrDefault(value => value.HasValue) ?? RdpAudioPlayback.Local,
             RdpAudioQuality = chain.Select(item => item.RdpAudioQuality).FirstOrDefault(value => value.HasValue) ?? RdpAudioQuality.Dynamic,
+            RdpIdleMinutes = chain.Select(item => item.RdpIdleMinutes).FirstOrDefault(value => value.HasValue) ?? 0,
+            RdpAlertOnIdle = chain.Select(item => item.RdpAlertOnIdle).FirstOrDefault(value => value.HasValue) ?? false,
             RdpPerformance = performance,
             RdpAutomaticResize = chain.Select(item => item.RdpAutomaticResize).FirstOrDefault(value => value.HasValue) ?? true,
             RdpAdminSession = chain.Select(item => item.RdpAdminSession).FirstOrDefault(value => value.HasValue) ?? false,
@@ -378,6 +393,8 @@ internal static class ConnectionImport
                 RdpServerAuthentication = ReadRdpServerAuthentication(ReadValue(node, "RDPAuthenticationLevel"), diagnostics),
                 RdpAudioPlayback = ReadRdpAudioPlayback(ReadValue(node, "RedirectSound"), diagnostics),
                 RdpAudioQuality = ReadRdpAudioQuality(ReadValue(node, "SoundQuality"), diagnostics),
+                RdpIdleMinutes = ReadRdpIdleMinutes(ReadValue(node, "RDPMinutesToIdleTimeout"), diagnostics),
+                RdpAlertOnIdle = ReadRdpIdleAlert(ReadValue(node, "RDPAlertIdleTimeout"), diagnostics),
                 RdpPerformance = ReadRdpPerformance(name => ReadValue(node, name), diagnostics),
                 Gateway = ReadValue(node, "RDGatewayHostname")?.Trim(),
                 GatewayMode = ReadGatewayMode(ReadValue(node, "RDGatewayUsageMethod"), diagnostics),
@@ -531,6 +548,23 @@ internal static class ConnectionImport
         }
     }
 
+    internal static int? ReadRdpIdleMinutes(string? value, ImportDiagnostics? diagnostics)
+    {
+        var minutes = RdpIdleTimeout.Parse(value);
+        if (minutes is null && !string.IsNullOrWhiteSpace(value))
+            diagnostics?.Add($"RDP 空闲断开时间须为 0 至 {RdpIdleTimeout.MaxMinutes} 分钟，请核对导入后的设置");
+        return minutes;
+    }
+
+    internal static bool? ReadRdpIdleAlert(string? value, ImportDiagnostics? diagnostics)
+    {
+        if (bool.TryParse(value, out var alert))
+            return alert;
+        if (!string.IsNullOrWhiteSpace(value))
+            diagnostics?.Add("RDP 空闲断开提醒无法识别，请核对导入后的设置");
+        return null;
+    }
+
     internal static RdpPerformance ReadRdpPerformance(Func<string, string?> field, ImportDiagnostics? diagnostics)
     {
         var colors = field("Colors")?.Trim();
@@ -651,6 +685,8 @@ internal static class EntryLookup
                 throw new InvalidDataException("连接文件含有无法识别的 RDP 播放音质。");
             if (entry.RdpPerformance.ColorDepth is { } depth && !RdpPerformance.SupportsColorDepth(depth))
                 throw new InvalidDataException("连接文件含有无法识别的 RDP 颜色深度。");
+            if (entry.RdpIdleMinutes is < 0 or > RdpIdleTimeout.MaxMinutes)
+                throw new InvalidDataException("连接文件含有无效的 RDP 空闲断开时间。");
             if (!nodes.TryAdd(entry.Id, entry))
                 throw new InvalidDataException("连接文件含有重复 ID。");
         }

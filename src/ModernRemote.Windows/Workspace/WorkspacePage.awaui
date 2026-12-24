@@ -122,8 +122,13 @@
             </div>
         </div>
 
-        <div class="workspace-status flex h-[26px] shrink-0 items-center justify-between px-3 text-xs">
-            <text>@WorkspaceNotice</text><text>@($"{_sessions.Count} 个会话")</text>
+        <div class="workspace-status flex h-[26px] shrink-0 items-center justify-between gap-2 px-3 text-xs">
+            <text class="min-w-0 flex-1 truncate">@WorkspaceNotice</text>
+            @if (IdleDisconnectNotice is { } idleNotice)
+            {
+                <text class="idle-disconnect-notice accent-text min-w-0 truncate">@idleNotice</text>
+            }
+            <text class="shrink-0">@($"{_sessions.Count} 个会话")</text>
         </div>
     </div>
 
@@ -304,6 +309,14 @@
                                     <div class="dialog-actions">
                                         <AwAUI.UI.Button class="command editor-audio-playback" @onclick="_ => Perform(() => draft.AudioPlayback = NextAudioPlayback(draft.AudioPlayback))">@editor.AudioPlayback</AwAUI.UI.Button>
                                         <AwAUI.UI.Button class="command editor-audio-quality" @onclick="_ => Perform(() => draft.AudioQuality = NextAudioQuality(draft.AudioQuality))">@editor.AudioQuality</AwAUI.UI.Button>
+                                    </div>
+                                    <div class="flex flex-wrap items-end gap-2">
+                                        <WorkspaceField Selector="editor-idle-minutes" Label="空闲断开（0 分钟关闭）"
+                                            AccessibleName="@(draft.IdleMinutes is null ? $"空闲断开分钟数 · {editor.IdleTimeout.Hint}" : "空闲断开分钟数")"
+                                            Value="@draft.IdleMinutes" Hint="@editor.IdleTimeout.Hint" OverrideLabel="@editor.IdleTimeout.Label"
+                                            ChangeOverride="@(() => ChangeIdleMinutes(draft, draft.IdleMinutes is null ? editor.IdleTimeout.Effective : null))"
+                                            Change="@(value => ChangeIdleMinutes(draft, value))" />
+                                        <AwAUI.UI.Button class="command editor-idle-alert" @onclick="_ => Perform(() => draft.AlertOnIdle = Next(draft.AlertOnIdle))">@editor.AlertOnIdle</AwAUI.UI.Button>
                                     </div>
                                     <AwAUI.UI.Button class="command editor-performance" aria-expanded="@(draft.EditingRdpPerformance ? "true" : "false")"
                                         @onclick="_ => Perform(() => draft.EditingRdpPerformance = !draft.EditingRdpPerformance)">@(draft.EditingRdpPerformance ? "收起画质与性能" : "画质与性能")</AwAUI.UI.Button>
