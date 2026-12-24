@@ -7,6 +7,7 @@
     <WindowsSdkPackageVersion>10.0.26100.84</WindowsSdkPackageVersion>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <AwAUIUseDesktop>true</AwAUIUseDesktop>
+    <AwAUIUseMarkup>true</AwAUIUseMarkup>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
@@ -14,5 +15,7 @@
   <ItemGroup>
     <PackageReference Include="AwAUI.Desktop.Windows" Version="0.3.16" />
     <PackageReference Include="AwAUI.Controls" Version="0.3.16" />
+    <PackageReference Include="AwAUI.Markup" Version="0.3.16" />
+    <AwAUITailwindStylesheet Include="Workspace/workspace.css" />
   </ItemGroup>
 </Project>

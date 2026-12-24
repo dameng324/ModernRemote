@@ -102,7 +102,53 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         tool('press_key', key='Backspace')
         tree = read()
         assert 'Migrated folder' in tree and 'Migrated; server' in tree and 'fixture-only' not in tree
-        print('PASS title bar, a11y, search, SSH tabs, editor save and cancel, theme, CSV import and screenshots')
+        tool('resize', width=1100, height=860)
+
+        def enter(selector, text):
+            tool('click', target=selector)
+            tool('type_text', target=selector, text=text)
+
+        def edit_connection(name):
+            nodes = json.loads(read())['nodes']
+            by_ref = {node['ref']: node for node in nodes}
+            text = next(node for node in nodes if node.get('text', '').endswith(name))
+            row = text
+            while 'tree-row' not in row.get('classes', '').split():
+                row = by_ref[row['parent']]
+            edit = next(node['ref'] for node in nodes if node.get('parent') == row['ref'] and 'tree-edit' in node.get('classes', '').split())
+            tool('click', target=edit)
+
+        tool('click', target='.add-folder')
+        enter('.editor-name', '运维组')
+        tool('click', target='.advanced-options')
+        enter('.editor-user', 'relay')
+        tool('click', target='.save-connection')
+        enter('.connection-search', '部署')
+        edit_connection('部署服务器')
+        tool('click', target='.choose-parent')
+        nodes = json.loads(read())['nodes']
+        by_ref = {node['ref']: node for node in nodes}
+        destination = next(node for node in nodes if node.get('text') == '运维组')
+        while 'destination-folder' not in destination.get('classes', '').split():
+            destination = by_ref[destination['parent']]
+        tool('click', target=destination['ref'])
+        tool('click', target='.editor-user-inherit')
+        tree = read()
+        assert '目录 · 运维组' in tree
+        a11y = json.dumps(json.loads(tool('get_accessibility_tree')['content'][0]['text']), ensure_ascii=False)
+        assert '运维组 · relay' in a11y
+        tool('click', target='.save-connection')
+        edit_connection('部署服务器')
+        tool('click', target='.editor-user-inherit')
+        tool('click', target='.editor-user')
+        tool('press_key', key='Ctrl+A')
+        tool('press_key', key='Backspace')
+        tool('click', target='.save-connection')
+        edit_connection('部署服务器')
+        a11y = json.dumps(json.loads(tool('get_accessibility_tree')['content'][0]['text']), ensure_ascii=False)
+        assert '留空以覆盖继承值' in a11y and '运维组 · relay' not in a11y
+        shot('workspace-inheritance.png')
+        print('PASS title bar, a11y, search, SSH tabs, editor, theme, CSV import, directory moves and inheritance')
     finally:
         proc.stdin.close()
         try:

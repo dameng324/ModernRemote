@@ -5,10 +5,8 @@ using ModernRemote.Storage;
 
 namespace ModernRemote.Workspace;
 
-internal sealed partial class WorkspacePage : Component
+public sealed partial class WorkspacePage
 {
-    internal const int CaptionHeight = 35;
-    internal const int CaptionButtonsWidth = 138;
     private readonly Window _window;
     private readonly bool _preview;
     private readonly ConnectionStore _store;
@@ -51,12 +49,18 @@ internal sealed partial class WorkspacePage : Component
             return;
         }
 
-        try { _data = _store.Load(); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+        try
+        {
+            _data = _store.Load(out var recovered);
+            if (recovered)
+                _notice = "已从上一份本地备份加载。下次保存时会保留损坏的原文件。";
+        }
+        catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or System.Text.Json.JsonException)
         {
             _data = new([]);
-            _notice = $"连接文件读取失败。{e.Message}";
-            _store = new(Path.Combine(Path.GetTempPath(), $"ModernRemote-recovery-{Guid.NewGuid():N}"));
+            var recovery = Path.Combine(Path.GetTempPath(), $"ModernRemote-recovery-{Guid.NewGuid():N}");
+            _notice = $"连接文件读取失败。{e.Message} 本次修改会保存到 {recovery}。";
+            _store = new(recovery);
         }
         _putty = Environment.GetEnvironmentVariable("MODERNREMOTE_PUTTYNG") ?? _data.PuttyPath ?? "";
     }
@@ -70,7 +74,7 @@ internal sealed partial class WorkspacePage : Component
     private void Perform(Action action)
     {
         try { action(); }
-        catch (Exception e) when (e is ArgumentException or FormatException or InvalidOperationException or IOException or
+        catch (Exception e) when (e is ArgumentException or FormatException or InvalidOperationException or IOException or InvalidDataException or
             UnauthorizedAccessException or System.ComponentModel.Win32Exception or System.Xml.XmlException)
         {
             _notice = e.Message;
@@ -80,7 +84,9 @@ internal sealed partial class WorkspacePage : Component
 
     private void Commit(WorkspaceData data)
     {
-        if (!_preview)
+        if (_preview)
+            EntryLookup.Validate(data.Entries);
+        else
             _store.Save(data);
         _data = data;
     }
@@ -107,6 +113,13 @@ internal sealed partial class WorkspacePage : Component
         _notice = "";
     }
 
+    private void ChooseParent(ConnectionDraft draft, Guid? id)
+    {
+        draft.Parent = id;
+        draft.ChoosingParent = false;
+        _revealed = null;
+    }
+
     private void CloseDialog()
     {
         _draft = null;
@@ -127,21 +140,23 @@ internal sealed partial class WorkspacePage : Component
         {
             created = Guid.NewGuid();
             _credentials.Save(created.Value, draft.Password);
-            entry = entry with { Credential = created, RequiresPassword = false };
+            entry = entry with { Credential = created, RequiresPassword = false, IgnoreInheritedPassword = false };
         }
         if (index >= 0) entries[index] = entry;
         else entries.Add(entry);
         try { Commit(_data with { Entries = entries }); }
         catch
         {
-            if (created is { } id) _credentials.Delete(id);
+            if (created is { } id)
+                TryDeleteUnusedCredential(id);
             throw;
         }
-        if (!_preview && draft.Entry.Credential is { } old && old != entry.Credential)
-            DeleteUnusedCredential(old);
+        var cleaned = _preview || draft.Entry.Credential is not { } old || old == entry.Credential || TryDeleteUnusedCredential(old);
+        foreach (var folder in _data.Entries.Lineage(entry).Skip(1))
+            _collapsed.Remove(folder.Id);
         _selected = entry.Id;
         CloseDialog();
-        _notice = "已保存连接。";
+        _notice = cleaned ? "已保存连接。" : "已保存连接。无法清理原凭据，请检查 Windows 凭据管理器。";
     }
 
     private void DeleteDraft()
@@ -150,17 +165,18 @@ internal sealed partial class WorkspacePage : Component
         if (_data.Entries.Exists(item => item.Parent == entry.Id))
             throw new InvalidOperationException("请先移走目录中的连接。");
         Commit(_data with { Entries = _data.Entries.Where(item => item.Id != entry.Id).ToList() });
-        if (!_preview && entry.Credential is { } credential)
-            DeleteUnusedCredential(credential);
+        var cleaned = _preview || entry.Credential is not { } credential || TryDeleteUnusedCredential(credential);
         _selected = null;
         CloseDialog();
-        _notice = "已删除。";
+        _notice = cleaned ? "已删除。" : "已删除连接。无法清理原凭据，请检查 Windows 凭据管理器。";
     }
 
-    private void DeleteUnusedCredential(Guid id)
+    private bool TryDeleteUnusedCredential(Guid id)
     {
-        if (!_data.Entries.Exists(entry => entry.Credential == id))
-            _credentials.Delete(id);
+        if (_data.Entries.Exists(entry => entry.Credential == id))
+            return true;
+        try { _credentials.Delete(id); return true; }
+        catch (System.ComponentModel.Win32Exception) { return false; }
     }
 
     private async Task RevealAsync(bool copy)
@@ -168,7 +184,7 @@ internal sealed partial class WorkspacePage : Component
         var draft = _draft;
         if (draft is null)
             return;
-        var id = ConnectionStore.Resolve(draft.Entry, _data.Entries).Credential;
+        var id = ConnectionStore.Resolve(draft.Preview(), _data.Entries).Credential;
         if (id is null || _preview)
             return;
         _revealed = null;
@@ -178,7 +194,7 @@ internal sealed partial class WorkspacePage : Component
             var verified = await _credentials.VerifyAsync(copy ? "复制远程连接密码" : "查看远程连接密码");
             OnUi(() =>
             {
-                if (_closed || _draft != draft)
+                if (_closed || _draft != draft || ConnectionStore.Resolve(draft.Preview(), _data.Entries).Credential != id)
                     return;
                 Perform(() =>
                 {
@@ -265,7 +281,7 @@ internal sealed partial class WorkspacePage : Component
             var imported = string.Equals(Path.GetExtension(path), ".json", StringComparison.OrdinalIgnoreCase)
                 ? ConnectionImport.ReadModern(path, ids) : ConnectionImport.Read(path, ids);
             Commit(_data with { Entries = [.. _data.Entries, .. imported] });
-            _notice = $"导入 {imported.Count} 项，其中 {imported.Count(item => item.RequiresPassword)} 项需要重新输入密码。";
+            _notice = ImportStatus(imported, 0);
         }
         else
         {
@@ -300,7 +316,12 @@ internal sealed partial class WorkspacePage : Component
                     continue;
                 }
                 var id = Guid.NewGuid();
-                _credentials.Save(id, row.Password);
+                try { _credentials.Save(id, row.Password); }
+                catch (Exception e) when (e is System.ComponentModel.Win32Exception or ArgumentException)
+                {
+                    items.Add(row.Entry with { RequiresPassword = true });
+                    continue;
+                }
                 stored.Add(id);
                 items.Add(row.Entry with { Credential = id });
             }
@@ -309,13 +330,24 @@ internal sealed partial class WorkspacePage : Component
         catch
         {
             foreach (var id in stored)
-            {
-                try { _credentials.Delete(id); }
-                catch (System.ComponentModel.Win32Exception) { }
-            }
+                TryDeleteUnusedCredential(id);
             throw;
         }
-        _notice = $"导入 {items.Count} 项，迁移 {stored.Count} 个已导出的密码。";
+        _notice = ImportStatus(items, stored.Count);
+    }
+
+    private string ImportStatus(IReadOnlyList<ConnectionEntry> entries, int migratedPasswords)
+    {
+        var status = $"导入 {entries.Count} 项。";
+        if (migratedPasswords != 0)
+            status += $"已迁移 {migratedPasswords} 个密码。";
+        var missingPasswords = entries.Count(item => item.RequiresPassword);
+        if (missingPasswords != 0)
+            status += $"{missingPasswords} 项需要重新输入密码。";
+        var unsupported = entries.Count(item => !item.Folder && !ConnectionTarget.Supports(ConnectionStore.Resolve(item, _data.Entries).Protocol));
+        if (unsupported != 0)
+            status += $"已保留 {unsupported} 项其他协议的配置。";
+        return status;
     }
 
     private void QuickConnect()
@@ -404,30 +436,37 @@ internal sealed partial class WorkspacePage : Component
 
     private sealed record OpenSession(Guid Id, RemoteSession Session);
 
+    private enum PasswordChoice { Original, Inherit, Ignore }
+
     private sealed class ConnectionDraft(ConnectionEntry entry)
     {
         internal ConnectionEntry Entry { get; } = entry;
-        internal string Name = entry.Name, Protocol = entry.Protocol ?? "", Host = entry.Host ?? "", Port = entry.Port?.ToString() ?? "",
-            User = entry.User ?? "", Domain = entry.Domain ?? "", Gateway = entry.Gateway ?? "", SshHostKey = entry.SshHostKey ?? "", Password = "";
+        internal Guid? Parent = entry.Parent;
+        internal string Name = entry.Name, Port = entry.Port?.ToString() ?? "", Password = "";
+        internal string? Protocol = entry.Protocol, Host = entry.Host, User = entry.User, Domain = entry.Domain,
+            Gateway = entry.Gateway, SshHostKey = entry.SshHostKey;
         internal bool? Clipboard = entry.RedirectClipboard, Drives = entry.RedirectDrives;
-        internal bool Advanced, RemoveCredential;
+        internal bool Advanced, ChoosingParent;
+        internal PasswordChoice PasswordSource;
 
         internal ConnectionEntry Create()
         {
             if (string.IsNullOrWhiteSpace(Name))
                 throw new ArgumentException("请输入名称。");
-            int? parsedPort = null;
-            if (Port.Length != 0)
-                parsedPort = int.TryParse(Port, out var number) && number is > 0 and <= 65535 ? number : throw new ArgumentException("端口必须为 1 到 65535。");
-            return Entry with
-            {
-                Name = Name.Trim(), Protocol = Optional(Protocol), Host = Optional(Host), Port = parsedPort,
-                User = Optional(User), Domain = Optional(Domain), Gateway = Optional(Gateway), SshHostKey = Optional(SshHostKey), RedirectClipboard = Clipboard,
-                RedirectDrives = Drives, Credential = RemoveCredential ? null : Entry.Credential,
-                RequiresPassword = !RemoveCredential && Entry.RequiresPassword,
-            };
+            if (Port.Length != 0 && ParsePort() is null)
+                throw new ArgumentException("端口必须为 1 到 65535。");
+            return Preview();
         }
 
-        private static string? Optional(string text) => string.IsNullOrWhiteSpace(text) ? null : text.Trim();
+        internal ConnectionEntry Preview() => Entry with
+            {
+                Name = Name.Trim(), Parent = Parent, Protocol = Protocol, Host = Host?.Trim(), Port = ParsePort(),
+                User = User?.Trim(), Domain = Domain?.Trim(), Gateway = Gateway?.Trim(), SshHostKey = SshHostKey?.Trim(), RedirectClipboard = Clipboard,
+                RedirectDrives = Drives, Credential = PasswordSource == PasswordChoice.Original ? Entry.Credential : null,
+                RequiresPassword = PasswordSource == PasswordChoice.Original && Entry.RequiresPassword,
+                IgnoreInheritedPassword = PasswordSource == PasswordChoice.Ignore || PasswordSource == PasswordChoice.Original && Entry.IgnoreInheritedPassword,
+            };
+
+        private int? ParsePort() => int.TryParse(Port, out var number) && number is > 0 and <= 65535 ? number : null;
     }
 }

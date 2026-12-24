@@ -18,6 +18,9 @@ internal sealed record ConnectionEntry(Guid Id, Guid? Parent, bool Folder, strin
     public bool? RedirectDrives { get; init; }
     public Guid? Credential { get; init; }
     public bool RequiresPassword { get; init; }
+    public bool IgnoreInheritedPassword { get; init; }
+
+    internal bool HasPasswordRule => Credential.HasValue || RequiresPassword || IgnoreInheritedPassword;
 }
 
 internal sealed record ConnectionTarget(string Name, string Protocol, string Host, int Port, string User = "",
@@ -36,12 +39,20 @@ internal sealed partial class WorkspaceJson : JsonSerializerContext;
 internal sealed class ConnectionStore(string directory)
 {
     private readonly string _path = Path.Combine(directory, "connections.json");
+    private bool _recovered;
 
-    internal WorkspaceData Load()
+    internal WorkspaceData Load(out bool recovered)
     {
-        if (!File.Exists(_path))
+        recovered = false;
+        if (!File.Exists(_path) && !File.Exists(_path + ".bak"))
             return new([]);
-        return Read(_path);
+        try { return Read(_path); }
+        catch (Exception error) when ((error is IOException or InvalidDataException or UnauthorizedAccessException or JsonException) && File.Exists(_path + ".bak"))
+        {
+            var data = Read(_path + ".bak");
+            recovered = _recovered = true;
+            return data;
+        }
     }
 
     internal static WorkspaceData Read(string path)
@@ -49,15 +60,22 @@ internal sealed class ConnectionStore(string directory)
         using var file = File.OpenRead(path);
         var data = JsonSerializer.Deserialize(file, WorkspaceJson.Default.WorkspaceData)
             ?? throw new InvalidDataException("连接文件为空。");
-        if (data.Entries.Select(entry => entry.Id).Distinct().Count() != data.Entries.Count)
-            throw new InvalidDataException("连接文件含有重复 ID。");
+        EntryLookup.Validate(data.Entries);
         return data;
     }
 
-    internal void Save(WorkspaceData data) => Write(_path, data);
-
-    internal static void Write(string path, WorkspaceData data)
+    internal void Save(WorkspaceData data)
     {
+        var backup = _recovered ? _path + $".invalid.{Guid.NewGuid():N}" : _path + ".bak";
+        Write(_path, data, backup);
+        _recovered = false;
+    }
+
+    internal static void Write(string path, WorkspaceData data) => Write(path, data, null);
+
+    private static void Write(string path, WorkspaceData data, string? backup)
+    {
+        EntryLookup.Validate(data.Entries);
         path = Path.GetFullPath(path);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         var temporary = path + $".{Guid.NewGuid():N}.tmp";
@@ -68,22 +86,19 @@ internal sealed class ConnectionStore(string directory)
                 JsonSerializer.Serialize(file, data, WorkspaceJson.Default.WorkspaceData);
                 file.Flush(flushToDisk: true);
             }
-            File.Move(temporary, path, overwrite: true);
+            if (backup is not null && File.Exists(path))
+                File.Replace(temporary, path, backup);
+            else
+                File.Move(temporary, path, overwrite: backup is null);
         }
         finally { File.Delete(temporary); }
     }
 
     internal static ConnectionTarget Resolve(ConnectionEntry entry, IReadOnlyList<ConnectionEntry> entries)
     {
-        var chain = new List<ConnectionEntry>();
-        var visited = new HashSet<Guid>();
-        for (ConnectionEntry? item = entry; item is not null && visited.Add(item.Id);)
-        {
-            chain.Add(item);
-            item = item.Parent is { } parent ? entries.FindFolder(parent) : null;
-        }
+        var chain = entries.Lineage(entry).ToList();
         var protocol = chain.Select(item => item.Protocol).FirstOrDefault(value => value is not null) ?? "RDP";
-        var credential = chain.FirstOrDefault(item => item.Credential is not null || item.RequiresPassword);
+        var credential = chain.FirstOrDefault(item => item.HasPasswordRule);
         return new(entry.Name, protocol,
             chain.Select(item => item.Host).FirstOrDefault(value => value is not null) ?? "",
             chain.Select(item => item.Port).FirstOrDefault(value => value.HasValue) ?? ConnectionTarget.DefaultPort(protocol),
@@ -147,6 +162,7 @@ internal static class ConnectionImport
             var protocol = ReadValue(node, "Protocol")?.ToUpperInvariant();
             if (protocol == "SSH2")
                 protocol = "SSH";
+            var password = ReadValue(node, "Password");
             result.Add(new(id, parent, folder, (string?)node.Attribute("Name") ?? "未命名")
             {
                 Protocol = protocol,
@@ -157,7 +173,8 @@ internal static class ConnectionImport
                 Gateway = Gateway(ReadValue(node, "RDGatewayHostname"), ReadValue(node, "RDGatewayUsageMethod")),
                 RedirectClipboard = ReadFlag(node, "RedirectClipboard"),
                 RedirectDrives = ReadFlag(node, "RedirectDiskDrives"),
-                RequiresPassword = !string.IsNullOrEmpty(ReadValue(node, "Password")),
+                RequiresPassword = !string.IsNullOrEmpty(password),
+                IgnoreInheritedPassword = password == "",
             });
             if (folder)
                 ReadNodes(node, id, result, ids, depth + 1);
@@ -176,6 +193,63 @@ internal static class ConnectionImport
 
 internal static class EntryLookup
 {
+    internal const int MaxDepth = 128;
+
     internal static ConnectionEntry? FindFolder(this IReadOnlyList<ConnectionEntry> entries, Guid id)
         => entries.FirstOrDefault(entry => entry.Folder && entry.Id == id);
+
+    internal static IEnumerable<ConnectionEntry> Lineage(this IReadOnlyList<ConnectionEntry> entries, ConnectionEntry entry)
+    {
+        var visited = new HashSet<Guid>();
+        for (ConnectionEntry? item = entry; item is not null && visited.Add(item.Id);)
+        {
+            yield return item;
+            item = item.Parent is { } parent ? entries.FindFolder(parent) : null;
+        }
+    }
+
+    internal static string FolderPath(this IReadOnlyList<ConnectionEntry> entries, Guid? id)
+        => id is { } parent && entries.FindFolder(parent) is { } folder
+            ? string.Join(" / ", entries.Lineage(folder).Reverse().Select(item => item.Name)) : "根目录";
+
+    internal static void Validate(IReadOnlyList<ConnectionEntry>? entries)
+    {
+        if (entries is null)
+            throw new InvalidDataException("连接文件缺少连接列表。");
+        var nodes = new Dictionary<Guid, ConnectionEntry>();
+        foreach (var entry in entries)
+        {
+            if (entry is null || entry.Name is null)
+                throw new InvalidDataException("连接文件含有无效的连接或目录。");
+            if (!nodes.TryAdd(entry.Id, entry))
+                throw new InvalidDataException("连接文件含有重复 ID。");
+        }
+
+        var depths = new Dictionary<Guid, int>();
+        var chain = new List<Guid>();
+        foreach (var entry in entries)
+        {
+            if (depths.ContainsKey(entry.Id))
+                continue;
+            chain.Clear();
+            var current = entry;
+            int depth;
+            while (!depths.TryGetValue(current.Id, out depth))
+            {
+                if (chain.Contains(current.Id))
+                    throw new InvalidDataException("连接目录存在循环。");
+                if (chain.Count == MaxDepth)
+                    throw new InvalidDataException("连接目录层级超过上限。");
+                chain.Add(current.Id);
+                if (current.Parent is not { } parent)
+                    break;
+                if (!nodes.TryGetValue(parent, out current!) || !current.Folder)
+                    throw new InvalidDataException("连接文件引用了无效的父目录。");
+            }
+            if (depth + chain.Count > MaxDepth)
+                throw new InvalidDataException("连接目录层级超过上限。");
+            for (int i = chain.Count - 1; i >= 0; i--)
+                depths.Add(chain[i], ++depth);
+        }
+    }
 }

@@ -1,0 +1,213 @@
+@layer theme, base, components, utilities;
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities) source(none);
+@source "./";
+
+.workspace {
+    --canvas: #f5f7fa;
+    --sidebar: #ffffff;
+    --surface: #edf2f7;
+    --border: #d7e0e9;
+    --ink: #182738;
+    --muted: #4d6374;
+    --accent: #07695f;
+    --accent-ink: #ffffff;
+    --hover: #dce5ee;
+    background: var(--canvas);
+    color: var(--ink);
+}
+
+.workspace[data-theme="dark"] {
+    --canvas: #11161e;
+    --sidebar: #171e28;
+    --surface: #1b2430;
+    --border: #2b3948;
+    --ink: #e3ebf3;
+    --muted: #9aaebf;
+    --accent: #71ded1;
+    --accent-ink: #142b2a;
+    --hover: #2b3948;
+}
+
+.window-titlebar {
+    height: 35px;
+    border-bottom: 1px solid var(--border);
+}
+
+.caption-mark {
+    width: 23px;
+    height: 22px;
+    background: var(--surface);
+    color: var(--accent);
+    font-size: 12px;
+}
+
+.caption-controls {
+    width: 138px;
+}
+
+.caption-button {
+    width: 46px;
+    height: 34px;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    color: var(--ink);
+    font-size: 16px;
+}
+
+.caption-button:hover, .caption-button:active {
+    background: var(--hover);
+}
+
+.caption-close:hover, .caption-close:active {
+    background: #c42b1c;
+    color: #ffffff;
+}
+
+.connection-sidebar {
+    background: var(--sidebar);
+    border-right: 1px solid var(--border);
+}
+
+.sidebar-actions, .workspace-status {
+    border-top: 1px solid var(--border);
+}
+
+.tree-row[data-selected="true"] {
+    background: var(--surface);
+}
+
+.session-strip {
+    height: 46px;
+}
+
+.session-strip, .session-toolbar {
+    border-bottom: 1px solid var(--border);
+}
+
+.session-tab-frame {
+    height: 38px;
+    padding-right: 3px;
+    border-bottom: 2px solid transparent;
+    border-radius: 6px 6px 0 0;
+}
+
+.session-tab-frame[data-active="true"] {
+    border-bottom-color: var(--accent);
+    background: var(--surface);
+}
+
+.session-toolbar {
+    height: 42px;
+}
+
+.session-placeholder, .session-mark {
+    border: 1px solid var(--border);
+}
+
+.session-mark {
+    width: 52px;
+    height: 44px;
+    background: var(--surface);
+    color: var(--accent);
+}
+
+.workspace-status {
+    height: 26px;
+    background: var(--sidebar);
+    color: var(--muted);
+}
+
+.workspace-muted, .field-label {
+    color: var(--muted);
+}
+
+.accent-text {
+    color: var(--accent);
+}
+
+.command, .workspace-input {
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    color: var(--ink);
+}
+
+.command {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 29px;
+    min-width: 26px;
+    padding: 0 8px;
+    background: var(--surface);
+    font-size: 12px;
+}
+
+.command:hover, .command:active {
+    background: var(--hover);
+}
+
+.command-primary, .command-primary:hover, .command-primary:active {
+    border-color: var(--accent);
+    background: var(--accent);
+    color: var(--accent-ink);
+}
+
+.command-primary:hover, .command-primary:active {
+    opacity: 0.86;
+}
+
+.command:focus-visible, .workspace-input:focus {
+    border-color: var(--accent);
+}
+
+.tree-select {
+    justify-content: flex-start;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.workspace-input {
+    height: 32px;
+    min-width: 0;
+    padding: 0 8px;
+    background: var(--canvas);
+    font-size: 13px;
+}
+
+.dialog-backdrop {
+    background: #080b10a8;
+}
+
+.workspace-dialog {
+    width: 490px;
+    max-width: 100%;
+    max-height: 100%;
+    border: 1px solid var(--border);
+    background: var(--sidebar);
+    color: var(--ink);
+}
+
+.dialog-title {
+    font-size: 19px;
+    font-weight: 700;
+}
+
+.dialog-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 7px;
+}
+
+.field-label {
+    font-size: 12px;
+}
+
+.destination-list {
+    max-height: 130px;
+    border: 1px solid var(--border);
+}

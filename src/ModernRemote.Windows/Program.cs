@@ -1,5 +1,4 @@
 using AwAUI;
-using AwAUI.Css;
 using AwAUI.Desktop;
 using AwAUI.Platform;
 using AwAUI.UI;
@@ -39,17 +38,6 @@ public sealed class ModernRemoteApplication : Application
             CornerPreference = WindowCornerPreference.Round,
         });
         var page = new WorkspacePage(window, preview);
-        window.Styles.Add(StyleSheet.Parse("""
-            .caption-button { background-color: transparent; }
-            .workspace-dark .caption-button { color: #e3ebf3; }
-            .workspace-light .caption-button { color: #182738; }
-            .workspace-dark .caption-button:hover { background-color: #2b3948; }
-            .workspace-light .caption-button:hover { background-color: #dce5ee; }
-            .workspace-dark .caption-close:hover, .workspace-light .caption-close:hover {
-                background-color: #c42b1c;
-                color: white;
-            }
-            """));
         window.Content = page;
         window.MinWidth = 680;
         window.MinHeight = 460;

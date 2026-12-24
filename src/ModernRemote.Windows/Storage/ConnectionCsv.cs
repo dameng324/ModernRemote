@@ -43,6 +43,7 @@ internal static class ConnectionCsv
             if (!folder && !string.Equals(type, "Connection", StringComparison.OrdinalIgnoreCase))
                 continue;
             var protocol = Value("Protocol")?.ToUpperInvariant();
+            var password = Value("Password");
             var entry = new ConnectionEntry(id, null, folder, Value("Name") ?? "未命名")
             {
                 Protocol = protocol == "SSH2" ? "SSH" : protocol,
@@ -53,8 +54,8 @@ internal static class ConnectionCsv
                 Gateway = ConnectionImport.Gateway(Value("RDGatewayHostname"), Value("RDGatewayUsageMethod")),
                 RedirectClipboard = ParseBoolean(Value("RedirectClipboard")),
                 RedirectDrives = ParseBoolean(Value("RedirectDiskDrives")),
+                IgnoreInheritedPassword = password == "",
             };
-            var password = Value("Password");
             rows.Add((new(entry, string.IsNullOrEmpty(password) ? null : password), Get("Parent")));
         }
         if (rows.Count == 0)

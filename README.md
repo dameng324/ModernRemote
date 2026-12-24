@@ -2,6 +2,8 @@
 
 ModernRemote 是面向 Windows 11 x64 的远程连接管理器。正式应用使用 .NET 11 和 AwAUI，提供自绘标题栏、连接树、快速连接、会话标签和属性编辑。RDP 在主进程内通过 ATL 与源生成 COM 托管 Windows 自带的 ActiveX，SSH 使用嵌入式 PuTTYNG。
 
+界面由 [.awaui 工作区](src/ModernRemote.Windows/Workspace/WorkspacePage.awaui)和[样式表](src/ModernRemote.Windows/Workspace/workspace.css)定义。AwAUI 的构建期 Tailwind 集成从标记文件生成工具类，样式由 AwAUI 原生渲染，构建仅需 .NET SDK。
+
 当前应用可从源码运行。Windows x64 NativeAOT 构建已在测试环境连接 xrdp 和 OpenSSH。Windows RDP 服务端、RD Gateway、完整凭据和会话操作仍按首版规格验收。
 
 ## 从这里开始
@@ -18,7 +20,7 @@ dotnet run --project src/ModernRemote.Windows/ModernRemote.Windows.csproj
 
 使用 SSH 时，在设置里选择 PuTTYNG 的路径，也可以把 `PuTTYNG.exe` 放在应用同目录。连接配置保存在 `%LOCALAPPDATA%\ModernRemote`，记住的密码保存在当前用户的 Windows 凭据管理器。
 
-导入支持 mRemoteNG XML、mRemoteNG CSV 和 ModernRemote JSON。XML 导入连接、目录与已支持的配置字段，受保护的密码标记为需要重新输入。经 mRemoteNG 正常导出并包含密码的 CSV 可将这些密码存入 Windows 凭据管理器。导出的 ModernRemote JSON 记录凭据引用，导入外部 JSON 时需要重新绑定凭据。
+导入支持 mRemoteNG XML、mRemoteNG CSV 和 ModernRemote JSON。XML 导入连接、目录与已支持的配置字段，受保护的密码标记为需要重新输入。经 mRemoteNG 正常导出并包含密码的 CSV 可将这些密码存入 Windows 凭据管理器。导出的 ModernRemote JSON 记录凭据引用，导入外部 JSON 时需要重新绑定凭据。本地保存保留上一份可读取的连接文件备份。
 
 安装 Visual Studio C++ 生成工具后，可生成 Windows x64 NativeAOT 验证产物。
 
