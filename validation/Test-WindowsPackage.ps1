@@ -59,6 +59,7 @@ public static class PackageTestWindows
     [DllImport("user32.dll")] private static extern bool EnumChildWindows(IntPtr parent, ChildCallback action, IntPtr state);
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr window, out uint pid);
     [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr window);
+    [DllImport("user32.dll")] private static extern bool IsWindowUnicode(IntPtr window);
     [DllImport("user32.dll", ExactSpelling = true)] private static extern bool PostMessageW(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
     [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr window, out Rect rect);
     [DllImport("user32.dll")] private static extern bool ScreenToClient(IntPtr window, ref Point point);
@@ -66,16 +67,32 @@ public static class PackageTestWindows
     [StructLayout(LayoutKind.Sequential)] private struct Rect { public int Left, Top, Right, Bottom; }
     [StructLayout(LayoutKind.Sequential)] private struct Point { public int X, Y; }
 
-    public static bool HasVisibleChild(IntPtr parent, uint pid)
+    private static IntPtr FindVisibleChild(IntPtr parent, uint pid)
     {
-        var visible = false;
+        var visible = IntPtr.Zero;
         EnumChildWindows(parent, (child, _) =>
         {
             GetWindowThreadProcessId(child, out var owner);
-            visible = owner == pid && IsWindowVisible(child);
-            return !visible;
+            if (owner != pid || !IsWindowVisible(child))
+                return true;
+            visible = child;
+            return false;
         }, IntPtr.Zero);
         return visible;
+    }
+
+    public static bool HasVisibleChild(IntPtr parent, uint pid) => FindVisibleChild(parent, pid) != IntPtr.Zero;
+
+    public static bool SendTerminalText(IntPtr parent, uint pid, string text)
+    {
+        var window = FindVisibleChild(parent, pid);
+        if (window == IntPtr.Zero || !IsWindowUnicode(window))
+            return false;
+        const uint character = 0x0102;
+        foreach (var codeUnit in text)
+            if (!PostMessageW(window, character, (IntPtr)(int)codeUnit, (IntPtr)1))
+                return false;
+        return true;
     }
 
     public static bool CloseOwnedDialog(IntPtr window, uint pid)
@@ -152,6 +169,29 @@ function Find-CertificateDialog([string]$message) {
 
 function Get-RdpCount { [int](Use-Docker exec $fixture sh -c 'grep -c "xrdp_wm_log_msg: login successful" /var/log/xrdp.log || :') }
 function Get-SshCount { [int](Use-Docker exec $fixture sh -c 'wc -l < /home/probe/shell.log') }
+function Get-SshPtys { Use-Docker exec $fixture cut -d ' ' -f 2 /home/probe/shell.log }
+
+function Test-TerminalText([Diagnostics.Process]$process, [string]$pty, [string]$stage) {
+    $sample = '中日한 café e' + [char]0x0301 + ' ' + [char]::ConvertFromUtf32(0x20000)
+    $remotePath = "/home/probe/terminal-text-$stage.txt"
+    $line = 'printf ''%s\n%s'' "$(tty)" ''{0}'' > {1}' -f $sample, $remotePath
+    Wait-For {
+        Use-Docker exec $fixture sh -c 'if test -f /home/probe/terminal-ready.log; then grep -m 1 -Fx -- "$1" /home/probe/terminal-ready.log || :; fi' sh $pty
+    } "the shell prompt on $pty ($stage)"
+    if (-not [PackageTestWindows]::SendTerminalText($window, $process.Id, "$line`r")) {
+        throw "Could not send Unicode text to the embedded test terminal ($stage)."
+    }
+    $expected = [Convert]::ToHexString([Text.Encoding]::UTF8.GetBytes("$pty`n$sample"))
+    Wait-For {
+        Use-Docker exec $fixture sh -c 'if test -s "$1"; then printf ready; fi' sh $remotePath
+    } "the response from the $stage SSH terminal"
+    $bytes = Use-Docker exec $fixture od -An -v -tx1 $remotePath
+    $actual = ($bytes -join '') -replace '\s', ''
+    if ($actual -ne $expected) {
+        throw "Unexpected terminal bytes ($stage). Expected $expected, received $actual."
+    }
+    Write-Output "PASS Unicode text arrived as the expected UTF-8 bytes from $pty ($stage)"
+}
 
 function Write-MemorySample([string]$stage) {
     $app.Refresh()
@@ -170,7 +210,7 @@ $oldPassword = $env:MODERNREMOTE_FIXTURE_PASSWORD
 $oldPlatform = $env:AWAUI_PLATFORM
 $rdpAuthentication = if ($RejectUntrustedRdp) { 'Require' } else { 'Warn' }
 $closedPort = [Net.Sockets.Socket]::new('InterNetwork', 'Stream', 'Tcp')
-$app = $ssh = $root = $null
+$app = $ssh = $secondSsh = $root = $null
 $started = $saved = $sessionSaved = $false
 try {
     Use-Docker build --tag $image (Join-Path $PSScriptRoot 'package-fixture') | Out-Host
@@ -190,7 +230,10 @@ try {
     $env:MODERNREMOTE_FIXTURE_PASSWORD = $oldPassword
     $key = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey($puttySessionKey)
     $sessionSaved = $true
-    try { $key.SetValue('TerminalType', 'modernremote-package-test') }
+    try {
+        $key.SetValue('TerminalType', 'modernremote-package-test')
+        $key.SetValue('LineCodePage', 'UTF-8')
+    }
     finally { $key.Dispose() }
     @{
         Entries = @(
@@ -286,6 +329,8 @@ try {
         Where-Object { $_ -match "$browser|^(coreclr|hostfxr|hostpolicy)\.dll$" }
     if ($unexpectedModules) { throw "Unexpected runtime modules: $($unexpectedModules -join ', ')" }
     Wait-For { [PackageTestWindows]::HasVisibleChild($window, $ssh.Id) } 'the visible embedded terminal'
+    $initialPty = Get-SshPtys | Select-Object -First 1
+    Test-TerminalText $ssh $initialPty 'initial'
     $windowSize = [PackageTestWindows]::WindowSize($window)
     if (-not [PackageTestWindows]::Resize($window, 820, 590)) { throw 'Could not resize the test workspace.' }
     Invoke-Button '编辑' 0
@@ -315,6 +360,9 @@ try {
             Where-Object ProcessId -ne $ssh.Id
         $secondSsh = Get-Process -Id $second.ProcessId
         Wait-For { [PackageTestWindows]::HasVisibleChild($window, $secondSsh.Id) } 'the visible second terminal'
+        $secondPty = Get-SshPtys | Select-Object -Last 1
+        if ($secondPty -eq $initialPty) { throw 'The two SSH connections did not open distinct PTYs.' }
+        Test-TerminalText $secondSsh $secondPty 'second'
 
         function Find-ActiveCloseButton {
             $tab = Find-Buttons "SSH · $longSshName" | Select-Object -First 1
@@ -333,6 +381,7 @@ try {
         $close.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
         Wait-For { $secondSsh.HasExited -and [PackageTestWindows]::HasVisibleChild($window, $ssh.Id) } 'the original SSH terminal to return'
         if ((Get-SshCount) -ne 2) { throw 'Restoring the original terminal restarted an SSH session.' }
+        Test-TerminalText $ssh $initialPty 'restored'
         Write-Output 'PASS narrow active tab and close button, original SSH terminal restored without reconnecting'
         Invoke-Button '关闭窗口'
         Wait-For { $app.HasExited -and $ssh.HasExited } 'ModernRemote and PuTTYNG to exit'
@@ -389,6 +438,7 @@ try {
 } finally {
     if ($app -and -not $app.HasExited) { Stop-Process -Id $app.Id -ErrorAction SilentlyContinue }
     if ($ssh -and -not $ssh.HasExited) { Stop-Process -Id $ssh.Id -ErrorAction SilentlyContinue }
+    if ($secondSsh -and -not $secondSsh.HasExited) { Stop-Process -Id $secondSsh.Id -ErrorAction SilentlyContinue }
     if ($saved) { & cmdkey.exe "/delete:$credentialName" | Out-Null }
     if ($started) { & docker stop $fixture | Out-Null }
     $closedPort.Dispose()

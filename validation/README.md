@@ -74,6 +74,11 @@ NativeAOT 可执行文件的 `dumpbin /dependents` 匹配 Windows 系统 DLL，�
 - Windows x64 NativeAOT 使用 PuTTYNG `v0.85.0.1x64` 连接回环 OpenSSH。单独创建的合成会话名称包含空格、问号、百分号和星号。该会话保存了另一个地址、端口、用户名和 Telnet 协议，实际仍以 ModernRemote 的 SSH 目标和测试账号登录。服务端记录的 `TERM` 与保存的 PuTTY 会话一致。添加相冲突的手动主机密钥，以及随后删除本机会话的两次试验，应用均给出对应错误，且未启动新的 PuTTYNG 子进程。
 - 复跑时在 PuTTY 为当前用户新建合成会话，设置不同的回环地址、端口和账号，并设置可识别的终端类型。在 ModernRemote 的 SSH 高级选项填入该会话名称，连接本机临时 OpenSSH 端点，运行 `printf '%s\n' "$TERM"` 核对终端类型。保存额外的手动主机密钥后重连，核对应用提示。删除测试会话后再次重连，核对缺失会话提示和服务端登录次数。
 
+## SSH Unicode 输入
+
+- 在 Windows 11 x64 上，用 NativeAOT 验收包连接回环 Debian OpenSSH，PuTTYNG 测试会话使用 UTF-8。脚本等远端 shell 报告提示符就绪后，向当前可见的 PuTTYNG 子窗口发送 `WM_CHAR`，从远端按字节核对文本及 PTY。测试字符串包含汉字、韩文、带重音的拉丁字母、组合重音和一个辅助平面汉字。 [Microsoft WM_CHAR](https://learn.microsoft.com/en-us/windows/win32/inputdev/wm-char)
+- `Test-WindowsPackage.ps1 -RejectUntrustedRdp` 在第一条 SSH、切到第二条 SSH、关闭第二条后返回原终端三个时点验证。三轮分别由 `/dev/pts/0`、`/dev/pts/1`、`/dev/pts/0` 收到预期 UTF-8 字节，OpenSSH 共记录两次登录。桌面解锁后还需验证输入法组合与候选、窗口间焦点、粘贴及终端字体实际显示。
+
 ## RDP 键盘
 
 - Headless MCP 核对了 `Ctrl+Alt+Del` 按钮的无障碍名称、点击反馈和切换到 SSH 时的状态，并在 `700 × 520` 浅色窗口检查工具栏。连接文件回归覆盖了 `RedirectKeys` 的 XML 和 CSV 继承、显式关闭及 JSON 回读。普通 .NET 和 NativeAOT 的 RDP 控件探针均读到默认 `KeyboardHookMode=2`，开启重定向后读到 `1`。 [Windows KeyboardHookMode](https://learn.microsoft.com/en-us/windows/win32/termserv/imsrdpclientsecuredsettings-keyboardhookmode)
