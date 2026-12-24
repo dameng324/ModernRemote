@@ -24,33 +24,48 @@ try
     var saved = store.Load(out recovered);
     Require(!recovered && saved.Entries[1] == explicitBlank, "round trip with explicit overrides");
     var otherInstance = new ConnectionStore(directory.FullName);
-    Require(otherInstance.Load(out _).Entries[1].Parent == folder.Id, "second instance starts with the previous folder hierarchy");
+    var stale = otherInstance.Load(out _);
+    Require(stale.Entries[1].Parent == folder.Id, "second instance starts with the previous folder hierarchy");
     var moved = explicitBlank with { Parent = null };
-    store.Save(new([folder, moved]));
+    store.Save(new([folder, moved]), saved);
     Require(store.Load(out _).Entries[1] == moved, "move keeps ID and overrides");
 
     var primary = Path.Combine(directory.FullName, "connections.json");
     var backup = primary + ".bak";
     Require(ConnectionStore.Read(backup).Entries[1] == explicitBlank, "last good backup");
     var backupBeforeCollapse = File.ReadAllBytes(backup);
-    otherInstance.SetFolderCollapsed(folder.Id, true);
+    var beforeConflict = File.ReadAllBytes(primary);
+    try
+    {
+        otherInstance.Save(stale with { Dark = false }, stale);
+        throw new InvalidOperationException("A stale theme change replaced the newer connections.");
+    }
+    catch (InvalidOperationException error) when (error.Message.StartsWith("连接文件已被", StringComparison.Ordinal)) { }
+    Require(File.ReadAllBytes(primary).SequenceEqual(beforeConflict) && File.ReadAllBytes(backup).SequenceEqual(backupBeforeCollapse),
+        "rejecting a stale save preserves the primary and backup byte for byte");
+    var updated = otherInstance.SetFolderCollapsed(folder.Id, true);
+    Require(updated.Entries[0].Collapsed && updated.Entries[1] == moved,
+        "a folder toggle returns the persisted entries, including another instance's edits");
     var afterRestart = new ConnectionStore(directory.FullName).Load(out recovered);
     Require(!recovered && afterRestart.Entries[0].Collapsed && afterRestart.Entries[1] == moved,
         "folder collapse survives reopening without overwriting a move from another instance");
     Require(File.ReadAllBytes(backup).SequenceEqual(backupBeforeCollapse), "folder collapse leaves the last connection backup intact");
+    otherInstance.Save(updated with { Dark = false }, updated);
+    var afterRetry = store.Load(out _);
+    Require(!afterRetry.Dark && afterRetry.Entries.SequenceEqual(updated.Entries), "saving a fresh snapshot preserves the moved connection");
     File.WriteAllText(primary, "broken fixture");
     var recoveryStore = new ConnectionStore(directory.FullName);
     var restored = recoveryStore.Load(out recovered);
-    Require(recovered && restored.Entries[1] == explicitBlank, "automatic recovery from a damaged primary");
-    recoveryStore.SetFolderCollapsed(folder.Id, true);
-    Require(recoveryStore.Load(out recovered).Entries[0].Collapsed && !recovered, "folding a folder after recovery repairs the primary");
-    Require(ConnectionStore.Read(backup).Entries[1] == explicitBlank, "recovery keeps the good backup");
+    Require(recovered && restored.Entries[1] == moved, "automatic recovery from a damaged primary");
+    recoveryStore.SetFolderCollapsed(folder.Id, false);
+    Require(!recoveryStore.Load(out recovered).Entries[0].Collapsed && !recovered, "changing folder state after recovery repairs the primary");
+    Require(ConnectionStore.Read(backup).Entries[1] == moved, "recovery keeps the good backup");
     Require(File.ReadAllText(Directory.GetFiles(directory.FullName, "connections.json.invalid.*").Single()) == "broken fixture", "damaged original preserved");
 
     Reject(() => recoveryStore.Save(new([folder with { Parent = folder.Id }, explicitBlank])));
     Reject(() => recoveryStore.Save(new([folder, folder])));
     Reject(() => recoveryStore.Save(new([explicitBlank])));
-    Require(recoveryStore.Load(out _).Entries[1] == explicitBlank, "invalid writes leave the valid file intact");
+    Require(recoveryStore.Load(out _).Entries[1] == moved, "invalid writes leave the valid file intact");
 
     var xml = Path.Combine(directory.FullName, "sample.xml");
     File.WriteAllText(xml, $"""
@@ -106,7 +121,7 @@ try
     Require(upstreamCsvEntries[0].Parent == upstreamCsvEntries[1].Id && upstreamCsvEntries[1].Parent is null
         && ConnectionStore.Resolve(upstreamCsvEntries[0], upstreamCsvEntries).Protocol == "SSH",
         "CSV inheritance export accepts a terminal delimiter and child-first order");
-    Console.WriteLine("PASS saved IDs, directory moves, inheritance, XML and CSV, and backup recovery");
+    Console.WriteLine("PASS guarded saves, directory moves, inheritance, XML and CSV, and backup recovery");
 
     var selectedDrives = folder with { RedirectDriveLetters = "e:、 d:; E" };
     var allDrives = child with { Id = Guid.NewGuid(), RedirectDrives = true };

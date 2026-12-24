@@ -216,13 +216,19 @@ internal sealed class ConnectionStore(string directory)
         return data;
     }
 
-    internal void Save(WorkspaceData data)
+    internal void Save(WorkspaceData data, WorkspaceData? expected = null)
     {
         using var writer = LockForSave();
+        if (expected is not null)
+        {
+            var current = Load(out _);
+            if ((current with { Entries = expected.Entries }) != expected || !current.Entries.SequenceEqual(expected.Entries))
+                throw new InvalidOperationException("连接文件已被另一个窗口或程序更新。请重新打开工作区后再保存。");
+        }
         SaveCore(data, preserveBackup: false);
     }
 
-    internal void SetFolderCollapsed(Guid id, bool collapsed)
+    internal WorkspaceData SetFolderCollapsed(Guid id, bool collapsed)
     {
         using var writer = LockForSave();
         var data = Load(out _);
@@ -232,9 +238,10 @@ internal sealed class ConnectionStore(string directory)
 
         var folder = data.Entries[index];
         if (folder.Collapsed == collapsed)
-            return;
+            return data;
         data.Entries[index] = folder with { Collapsed = collapsed };
         SaveCore(data, preserveBackup: true);
+        return data;
     }
 
     internal (WorkspaceData Data, ConnectionEntry Copy) Duplicate(Guid id)

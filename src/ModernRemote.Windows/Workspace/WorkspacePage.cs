@@ -83,7 +83,7 @@ public sealed partial class WorkspacePage
     {
         try { action(); }
         catch (Exception e) when (e is ArgumentException or FormatException or InvalidOperationException or IOException or InvalidDataException or
-            UnauthorizedAccessException or System.ComponentModel.Win32Exception or System.Xml.XmlException)
+            UnauthorizedAccessException or System.ComponentModel.Win32Exception or System.Text.Json.JsonException or System.Xml.XmlException)
         {
             _notice = e.Message;
         }
@@ -95,7 +95,7 @@ public sealed partial class WorkspacePage
         if (_preview)
             EntryLookup.Validate(data.Entries);
         else
-            _store.Save(data);
+            _store.Save(data, _data);
         _data = data;
     }
 
@@ -130,14 +130,13 @@ public sealed partial class WorkspacePage
         if (!entry.Folder || _search.Length != 0)
             return;
 
-        var entries = _data.Entries.ToList();
-        var index = entries.FindIndex(item => item.Id == entry.Id);
-        var folder = entries[index];
-        var collapsed = !folder.Collapsed;
+        var collapsed = !entry.Collapsed;
         if (!_preview)
-            _store.SetFolderCollapsed(folder.Id, collapsed);
-        entries[index] = folder with { Collapsed = collapsed };
-        _data = _data with { Entries = entries };
+        {
+            _data = _store.SetFolderCollapsed(entry.Id, collapsed);
+            return;
+        }
+        _data = _data with { Entries = _data.Entries.Select(item => item.Id == entry.Id ? item with { Collapsed = collapsed } : item).ToList() };
     }
 
     private void Edit(ConnectionEntry entry)
