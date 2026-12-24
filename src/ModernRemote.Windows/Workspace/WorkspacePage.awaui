@@ -56,11 +56,11 @@
             }
 
             <div @key="@("session-workspace")" class="flex min-h-0 min-w-0 flex-1 flex-col">
-                <div class="session-strip flex shrink-0 items-end gap-1 px-2">
+                <div class="session-strip flex h-[46px] shrink-0 items-end gap-1 px-2">
                     <div class="session-tabs flex h-full min-w-0 flex-1 items-end gap-1 overflow-x-auto overflow-y-hidden" @onwheel="ScrollSessionTabs">
                         @foreach (var tab in _sessions)
                         {
-                            <div @key="@(tab.Id.ToString())" class="session-tab-frame flex shrink-0 items-center" data-active="@(tab.Id == _active ? "true" : "false")">
+                            <div @key="@(tab.Id.ToString())" class="session-tab-frame flex h-[38px] shrink-0 items-center rounded-t-md pr-[3px]" data-active="@(tab.Id == _active ? "true" : "false")">
                                 <AwAUI.UI.Button class="command session-tab" @onclick="_ => Perform(() => ActivateTab(tab))">@(tab.Session.Target.Protocol + " · " + tab.Session.Target.Name)</AwAUI.UI.Button>
                                 <AwAUI.UI.Button class="command close-session" aria-label="关闭会话" @onclick="_ => Perform(() => CloseTab(tab))">×</AwAUI.UI.Button>
                             </div>
@@ -74,7 +74,7 @@
                 </div>
                 @if (Active is { } active)
                 {
-                    <div class="session-toolbar flex shrink-0 items-center gap-1 px-2">
+                    <div class="session-toolbar flex h-[42px] shrink-0 items-center gap-1 px-2">
                         <text class="workspace-muted min-w-0 truncate text-xs session-state">@($"{active.Session.Target.Host}:{active.Session.Target.Port} · {Status(active.Session.Phase)}")</text>
                         <div class="flex-1"></div>
                         @if (active.Session.SupportsCtrlAltDelete)
@@ -99,9 +99,9 @@
                     @if (Active?.Session.Handle is null or 0)
                     {
                         <div class="session-placeholder flex h-full w-full flex-col items-center justify-center gap-3 rounded-lg px-4">
-                            <div class="session-mark flex items-center justify-center rounded-lg text-xl"><text>&gt;_</text></div>
+                            <div class="session-mark flex h-[44px] w-[52px] items-center justify-center rounded-lg text-xl"><text>&gt;_</text></div>
                             <text class="text-xl font-semibold">@PlaceholderTitle</text>
-                            <text class="session-detail workspace-muted text-center text-sm">@PlaceholderDetails</text>
+                            <text class="workspace-muted w-full max-w-[480px] whitespace-normal text-center text-sm">@PlaceholderDetails</text>
                             @if (Active is null && SelectedEntry is { Folder: false } selected)
                             {
                                 <AwAUI.UI.Button class="command command-primary open-selected" @onclick="_ => Perform(() => Open(selected))">打开连接</AwAUI.UI.Button>
@@ -112,7 +112,7 @@
             </div>
         </div>
 
-        <div class="workspace-status flex shrink-0 items-center justify-between px-3 text-xs">
+        <div class="workspace-status flex h-[26px] shrink-0 items-center justify-between px-3 text-xs">
             <text>@WorkspaceNotice</text><text>@($"{_sessions.Count} 个会话")</text>
         </div>
     </div>
@@ -121,7 +121,7 @@
     {
         <AwAUI.Controls.Primitives.FocusScope Loop="true" Trapped="true">
             <div class="dialog-backdrop absolute inset-0 flex items-center justify-center p-3">
-                <div class="workspace-dialog flex min-h-0 flex-col overflow-hidden rounded-lg" role="dialog" aria-modal="true" aria-labelledby="workspace-dialog-title">
+                <div class="workspace-dialog flex max-h-full min-h-0 w-[490px] max-w-full flex-col overflow-hidden rounded-lg" role="dialog" aria-modal="true" aria-labelledby="workspace-dialog-title">
                     @if (_draft is { } draft && DescribeEditor(draft) is { } editor)
                     {
                         <div class="editor-heading shrink-0 px-5 pb-2 pt-4">
@@ -135,7 +135,7 @@
                             </div>
                             @if (draft.ChoosingParent)
                             {
-                                <div class="destination-list dialog-actions shrink-0 overflow-auto rounded p-1">
+                                <div class="destination-list dialog-actions max-h-[130px] shrink-0 overflow-auto rounded p-1">
                                     <AwAUI.UI.Button class="command destination-root" @onclick="_ => Perform(() => ChooseParent(draft, null))">根目录</AwAUI.UI.Button>
                                     @foreach (var folder in AvailableParents(draft))
                                     {
@@ -159,7 +159,7 @@
                                         ChangeOverride="@(() => OverrideText(() => draft.User, next => draft.User = next, editor.User.Effective))" />
                                 </div>
                                 <text class="field-label">@editor.PasswordLabel</text>
-                                <AwAUI.UI.Button class="command remember-password" role="checkbox" aria-label="记住新密码" aria-checked="@(draft.RememberPassword ? "true" : "false")"
+                                <AwAUI.UI.Button class="command remember-password self-start" role="checkbox" aria-label="记住新密码" aria-checked="@(draft.RememberPassword ? "true" : "false")"
                                     @onclick="_ => Perform(() => ToggleRememberPassword(draft))">
                                     <text>@(draft.RememberPassword ? "☑ 记住新密码" : "☐ 记住新密码")</text>
                                 </AwAUI.UI.Button>

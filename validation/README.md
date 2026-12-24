@@ -7,6 +7,7 @@
 - `.awaui` 工作区接入 AwAUI 构建期 Tailwind 后，Headless MCP 检查了标题栏三键的悬停、无障碍树、连接搜索、临时连接、SSH 标签、属性保存和取消、CSV 导入、左下角主题切换、目录移动及继承。截图覆盖 `1180 × 760` 的深色工作区、`820 × 590` 的浅色工作区与编辑器。
 - 在 NativeAOT 产物中通过 Windows 窗口命中测试确认标题栏拖动区与最大化按钮区，实测最小化、最大化、还原和关闭。实现使用 AwAUI 的 `ExtendClientArea` 和 `data-window-region`。 [AwAUI 官方标题栏示例](https://github.com/AwAUI/AwAUI/blob/v0.3.16/samples/TitleBarDemo/README.md)
 - 自绘标题栏改用 Tailwind 尺寸类后，复跑了同一组 Windows 命中测试和按钮操作。在 `1180 × 760` 深色与 `820 × 590` 浅色工作区复验了按钮悬停。截图为 `artifacts/workspace-caption-hover.png` 与 `artifacts/workspace-light-compact.png`。
+- 会话栏、状态栏和弹窗改用 Tailwind 布局工具类，按钮、输入框和表单行改用 `@apply` 后，复跑了整套 Headless 回归。截图核对了宽窗口深色工作区和紧凑窗口浅色会话页、滚动属性页。Windows 11 x64 的 NativeAOT 产物通过窗口命中测试与 UI Automation 检查了标题栏拖动命中、最大化／还原、最小化和关闭。
 - 在 `700 × 520` 浅色工作区打开三个会话后，Headless MCP 验证了用鼠标滚轮横移标签，以及滚动后仍可点击会话栏右侧的「临时连接」。截图为 `artifacts/workspace-rdp-keyboard-compact.png`。
 - 使用回环 xrdp 和 OpenSSH 在同一主窗口完成双协议登录，来回切换三轮没有重新连接。测试账户的密码通过正式应用的编辑器保存，连接文件中只保留凭据引用。SSH 的测试密码通过当前用户专用命名管道交给 PuTTYNG，服务端确认交互式 shell。
 - 声明式界面的 NativeAOT 产物在 Windows 11 x64 上复验了标题栏命中、最小化、最大化、还原、关闭，以及 xrdp 与 OpenSSH 同时连接和三轮标签切换。服务端分别记录一次 RDP 登录和一次 SSH 交互式 shell。

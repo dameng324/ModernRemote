@@ -2,7 +2,7 @@
 
 ModernRemote 是面向 Windows 11 x64 的远程连接管理器。正式应用使用 .NET 11 和 AwAUI，提供自绘标题栏、连接树、快速连接、会话标签和属性编辑。RDP 在主进程内通过 ATL 与源生成 COM 托管 Windows 自带的 ActiveX，SSH 使用嵌入式 PuTTYNG。
 
-界面用 `.awaui` 声明控件，以 Tailwind CSS 工具类为主要样式写法。AwAUI 在 .NET 构建时从标记文件生成样式，并在桌面原生渲染。工作区样式表维护深浅主题和共享的控件状态。 [.awaui 工作区](src/ModernRemote.Windows/Workspace/WorkspacePage.awaui) · [样式表](src/ModernRemote.Windows/Workspace/workspace.css)
+界面用 `.awaui` 声明原生控件，布局用 Tailwind CSS 工具类。按钮、输入框和表单行通过 `@apply` 复用样式，深浅主题和悬停状态在工作区样式表维护。Tailwind 由 AwAUI 随 .NET 项目一起编译，界面在桌面原生渲染。 [.awaui 工作区](src/ModernRemote.Windows/Workspace/WorkspacePage.awaui) · [样式表](src/ModernRemote.Windows/Workspace/workspace.css)
 
 当前应用可从源码运行。Windows x64 NativeAOT 构建已在测试环境连接 xrdp 和 OpenSSH。Windows RDP 服务端、RD Gateway、完整凭据和会话操作仍按首版规格验收。
 

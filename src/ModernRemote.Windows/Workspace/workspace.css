@@ -70,19 +70,12 @@
     background: var(--surface);
 }
 
-.session-strip {
-    height: 46px;
-}
-
 .session-strip, .session-toolbar {
     border-bottom: 1px solid var(--border);
 }
 
 .session-tab-frame {
-    height: 38px;
-    padding-right: 3px;
     border-bottom: 2px solid transparent;
-    border-radius: 6px 6px 0 0;
 }
 
 .session-tab-frame[data-active="true"] {
@@ -90,29 +83,16 @@
     background: var(--surface);
 }
 
-.session-toolbar {
-    height: 42px;
-}
-
 .session-placeholder, .session-mark {
     border: 1px solid var(--border);
 }
 
-.session-detail {
-    max-width: 480px;
-    width: 100%;
-    white-space: normal;
-}
-
 .session-mark {
-    width: 52px;
-    height: 44px;
     background: var(--surface);
     color: var(--accent);
 }
 
 .workspace-status {
-    height: 26px;
     background: var(--sidebar);
     color: var(--muted);
 }
@@ -130,25 +110,15 @@
     overflow-wrap: anywhere;
 }
 
-.remember-password {
-    align-self: flex-start;
-}
-
 .command, .workspace-input {
+    @apply rounded-[5px];
     border: 1px solid var(--border);
-    border-radius: 5px;
     color: var(--ink);
 }
 
 .command {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    height: 29px;
-    min-width: 26px;
-    padding: 0 8px;
+    @apply flex h-[29px] min-w-[26px] items-center justify-center px-2 py-0 text-[12px];
     background: var(--surface);
-    font-size: 12px;
 }
 
 .command:hover, .command:active {
@@ -177,11 +147,8 @@
 }
 
 .workspace-input {
-    height: 32px;
-    min-width: 0;
-    padding: 0 8px;
+    @apply h-8 min-w-0 px-2 py-0 text-[13px];
     background: var(--canvas);
-    font-size: 13px;
 }
 
 .dialog-backdrop {
@@ -189,17 +156,13 @@
 }
 
 .workspace-dialog {
-    width: 490px;
-    max-width: 100%;
-    max-height: 100%;
     border: 1px solid var(--border);
     background: var(--sidebar);
     color: var(--ink);
 }
 
 .dialog-title {
-    font-size: 19px;
-    font-weight: 700;
+    @apply text-[19px] font-bold;
 }
 
 .editor-heading {
@@ -216,18 +179,14 @@
 }
 
 .dialog-actions {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 7px;
+    @apply flex flex-wrap items-center gap-[7px];
 }
 
 .field-label {
-    font-size: 12px;
+    @apply text-[12px];
 }
 
 .destination-list {
-    max-height: 130px;
     border: 1px solid var(--border);
 }
 

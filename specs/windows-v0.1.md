@@ -16,7 +16,7 @@
 
 ## 架构
 
-1. **AwAUI 工作区**使用 `.awaui` 声明连接树、属性表单、标签、标题栏和弹窗。AwAUI `0.3.16` 的标记生成器在构建时生成 Tailwind 工具类，工作区 CSS 定义主题变量、自绘窗口按钮和控件状态。C# 分部类处理状态及操作，运行时使用 AwAUI Windows 后端。
+1. **AwAUI 工作区**使用 `.awaui` 声明连接树、属性表单、标签、标题栏和弹窗，优先使用 Tailwind 工具类编写布局。AwAUI `0.3.16` 在 .NET 构建时编译 Tailwind。工作区样式表用 `@apply` 定义共享控件样式，并维护主题变量、自绘窗口按钮和控件状态。C# 分部类处理状态及操作，运行时使用 AwAUI Windows 后端。
 2. **连接与会话逻辑**管理配置、继承、会话 ID 和状态。视图通过连接、显示、隐藏、重连和关闭等操作驱动会话。会话能力随协议和适配器提供，例如全屏或发送远程组合键。会话生命周期独立于标签显示状态。
 3. **Windows 会话托管**将原生会话挂到各自的子窗口，由 AwAUI `NativeViewHost` 布局。RDP 在 AwAUI 主进程的 STA 界面线程上，通过原生 ATL 的 `AtlAxCreateControlEx` 托管 Windows 内置的 `mstscax.dll`。Windows 适配器使用 .NET `GeneratedComInterface` 和 `ComWrappers` 调用控件，对 RDP 的双接口显式定义 `IDispatch` ABI 及所用的 `VARIANT` 布局，并管理 COM 引用、事件订阅和控件销毁。SSH 由 PuTTYNG 子进程连接，`-hwndparent` 指向应用持有的子窗口容器。适配器负责焦点、客户端大小、显示隐藏和退出清理。应用弹窗需要覆盖会话区时，优先验证独立的原生弹窗或临时隐藏会话视图。
 4. **上游复用**先记录基准版本和要保留的配置行为，再接入上游已有的协议和持久化逻辑。避免让原来的 WinForms 停靠容器成为 AwAUI 工作区的依赖。引入或分发上游源码及 PuTTYNG 时，核对许可证与随包通知。
