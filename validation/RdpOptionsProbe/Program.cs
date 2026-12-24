@@ -34,6 +34,7 @@ internal static class Program
                     Console.WriteLine($"Windows ActiveX graphics defaults: ColorDepth={client.GetInt32("ColorDepth")}, PerformanceFlags={advanced.GetInt32("PerformanceFlags")}, BitmapPeristence={advanced.GetInt32("BitmapPeristence")}");
                 }
                 CheckOptions(client, wrappers);
+                CheckDisplayScale((IRdpExtendedSettings)instance);
                 CheckPerformance(client, wrappers);
                 CheckDriveSelection(client, (IRdpDriveAccess)instance, wrappers, args.SingleOrDefault());
             }
@@ -47,6 +48,75 @@ internal static class Program
         {
             if (host != 0) Native.DestroyWindow(host);
             Native.OleUninitialize();
+        }
+    }
+
+    private static void CheckDisplayScale(IRdpExtendedSettings settings)
+    {
+        foreach (var (dpi, desktop, device) in new (uint, uint, uint)[]
+        {
+            (0, 100, 100), (96, 100, 100), (120, 125, 140), (144, 150, 140), (192, 200, 180), (600, 500, 180),
+        })
+        {
+            var scale = RdpDisplayScale.FromDpi(dpi);
+            Require(scale == new RdpDisplayScale(desktop, device), $"valid RDP scale values for {dpi} DPI");
+            RdpOptions.ApplyDisplayScale(settings, scale);
+            Require(ReadExtendedUInt32(settings, "DesktopScaleFactor") == desktop
+                && ReadExtendedUInt32(settings, "DeviceScaleFactor") == device, "ActiveX initial scale properties round trip");
+        }
+
+        var capture = new DisplayDispatch();
+        var automation = new Automation(capture);
+        automation.UpdateRdpDisplay(1200, 800, RdpDisplayScale.FromDpi(96));
+        automation.UpdateRdpDisplay(1200, 800, RdpDisplayScale.FromDpi(144));
+        Require(capture.Arguments.Count == 2 && capture.Arguments[0].SequenceEqual(new uint[] { 100, 100, 0, 0, 0, 800, 1200 })
+            && capture.Arguments[1].SequenceEqual(new uint[] { 140, 150, 0, 0, 0, 800, 1200 }),
+            "display updates carry the scale as reversed VT_UI4 arguments even when dimensions are unchanged");
+        Console.WriteLine("PASS ActiveX initial scale and scale-only display update arguments");
+    }
+
+    private static uint ReadExtendedUInt32(IRdpExtendedSettings settings, string property)
+    {
+        var name = Marshal.StringToBSTR(property);
+        try
+        {
+            Native.Check(settings.GetProperty(name, out var value));
+            try
+            {
+                Require(value.Type == (ushort)VarEnum.VT_UI4, $"{property} is exposed as VT_UI4");
+                return value.UInt32;
+            }
+            finally { Native.Check(Native.VariantClear(ref value)); }
+        }
+        finally { Marshal.FreeBSTR(name); }
+    }
+
+    private sealed class DisplayDispatch : IDispatchAbi
+    {
+        internal List<uint[]> Arguments { get; } = [];
+
+        public int GetTypeInfoCount(out uint count) => throw new NotSupportedException();
+        public int GetTypeInfo(uint index, uint lcid, out nint typeInfo) => throw new NotSupportedException();
+
+        public int GetIdsOfNames(in Guid riid, in nint names, uint count, uint lcid, out int dispid)
+        {
+            Require(count == 1 && Marshal.PtrToStringUni(names) == "UpdateSessionDisplaySettings", "ActiveX display update member name");
+            dispid = 1;
+            return 0;
+        }
+
+        public unsafe int Invoke(int dispid, in Guid riid, uint lcid, ushort flags, in DispatchArgs args, nint result, nint exception, nint badArg)
+        {
+            Require(dispid == 1 && flags == 1 && args.Count == 7 && args.NamedCount == 0, "ActiveX display update call convention");
+            var values = new uint[args.Count];
+            var variants = (Variant*)args.Arguments;
+            for (int index = 0; index < values.Length; index++)
+            {
+                Require(variants[index].Type == (ushort)VarEnum.VT_UI4, "display update accepts unsigned integer VARIANTs");
+                values[index] = variants[index].UInt32;
+            }
+            Arguments.Add(values);
+            return 0;
         }
     }
 

@@ -5,7 +5,7 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/* /etc/ssh/ssh_host_*
 
 RUN apt-get update \
-    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends fuse \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends fuse x11-xserver-utils \
     && rm -rf /var/lib/apt/lists/*
 
 RUN useradd -m -s /bin/bash probe \

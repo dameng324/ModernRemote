@@ -8,13 +8,14 @@ param(
     [switch]$VerifyRdpIdle,
     [switch]$VerifyRdpKeyboard,
     [switch]$VerifyRdpDrives,
+    [switch]$VerifyRdpDisplay,
     [switch]$VerifyLegacyTerminals
 )
 
 $ErrorActionPreference = 'Stop'
 if (-not $IsWindows) { throw 'Run the package test in a Windows desktop session with a local Linux Docker engine.' }
-if ($RejectUntrustedRdp -and ($VerifyRdpIdle -or $VerifyRdpKeyboard -or $VerifyRdpDrives)) {
-    throw 'The idle, keyboard and drive tests require a successful RDP login.'
+if ($RejectUntrustedRdp -and ($VerifyRdpIdle -or $VerifyRdpKeyboard -or $VerifyRdpDrives -or $VerifyRdpDisplay)) {
+    throw 'The idle, keyboard, drive and display tests require a successful RDP login.'
 }
 if ($RejectUntrustedRdp -and $ConfirmLoopbackCertificate) { throw 'Choose either certificate rejection or verified one-time confirmation.' }
 $archive = (Resolve-Path -LiteralPath $Package).Path
@@ -65,6 +66,7 @@ using System.Runtime.InteropServices;
 public static class PackageTestWindows
 {
     private delegate bool ChildCallback(IntPtr child, IntPtr state);
+    private delegate bool MonitorCallback(IntPtr monitor, IntPtr dc, ref Rect bounds, IntPtr state);
     [DllImport("user32.dll")] private static extern bool EnumChildWindows(IntPtr parent, ChildCallback action, IntPtr state);
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr window, out uint pid);
     [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr window);
@@ -74,6 +76,11 @@ public static class PackageTestWindows
     [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr window, out Rect rect);
     [DllImport("user32.dll")] private static extern bool ScreenToClient(IntPtr window, ref Point point);
     [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr window, IntPtr order, int x, int y, int width, int height, uint flags);
+    [DllImport("user32.dll")] private static extern bool GetClientRect(IntPtr window, out Rect rect);
+    [DllImport("user32.dll")] private static extern bool EnumDisplayMonitors(IntPtr dc, IntPtr clip, MonitorCallback action, IntPtr state);
+    [DllImport("user32.dll")] private static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
+    [DllImport("user32.dll")] private static extern IntPtr MonitorFromWindow(IntPtr window, uint flags);
+    [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr window);
     [DllImport("user32.dll")] private static extern bool GetGUIThreadInfo(uint thread, ref GuiThreadInfo info);
     [DllImport("user32.dll")] private static extern bool IsChild(IntPtr parent, IntPtr child);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(IntPtr window, System.Text.StringBuilder name, int length);
@@ -176,6 +183,50 @@ public static class PackageTestWindows
 
     public static bool Resize(IntPtr window, int width, int height)
         => SetWindowPos(window, IntPtr.Zero, 0, 0, width, height, 0x16);
+
+    public static IntPtr WindowMonitor(IntPtr window) => MonitorFromWindow(window, 2);
+
+    public static bool MoveToOtherDisplay(IntPtr window, int width, int height)
+    {
+        var previous = SetThreadDpiAwarenessContext(new IntPtr(-4)); // Per-monitor aware v2.
+        if (previous == IntPtr.Zero)
+            throw new InvalidOperationException("Could not read physical monitor bounds for the validation window.");
+        try
+        {
+            var source = WindowMonitor(window);
+            Rect destination = default;
+            EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, delegate(IntPtr monitor, IntPtr dc, ref Rect bounds, IntPtr state)
+            {
+                if (monitor == source)
+                    return true;
+                destination = bounds;
+                return false;
+            }, IntPtr.Zero);
+            if (destination.Right <= destination.Left)
+                return false;
+            if (!SetWindowPos(window, IntPtr.Zero, destination.Left + 40, destination.Top + 40, width, height, 0x14))
+                throw new InvalidOperationException("Could not move the validation window to the second display.");
+            return true;
+        }
+        finally { SetThreadDpiAwarenessContext(previous); }
+    }
+
+    public static string RdpViewportSize(IntPtr parent)
+    {
+        string size = null;
+        EnumChildWindows(parent, (child, _) =>
+        {
+            var name = new System.Text.StringBuilder(64);
+            GetClassName(child, name, name.Capacity);
+            if (name.ToString() != "UIMainClass" || !IsWindowVisible(child) || !GetClientRect(child, out var rect))
+                return true;
+            var width = Math.Clamp(rect.Right, 640, 4096) & ~1;
+            var height = Math.Clamp(rect.Bottom, 480, 4096);
+            size = width + "x" + height;
+            return false;
+        }, IntPtr.Zero);
+        return size;
+    }
 
     public static bool DoubleClick(IntPtr window, int x, int y)
     {
@@ -316,6 +367,45 @@ function Wait-ForFixtureRdpLogin([string]$description, [int]$loginCount) {
 function Get-RdpCount { [int](Use-Docker exec $fixture sh -c 'grep -c "xrdp_wm_log_msg: login successful" /var/log/xrdp.log || :') }
 
 function Read-RdpKeyLog { (Use-Docker exec $fixture sh -c 'cat /home/probe/rdp-key-events.log 2>/dev/null || :') -join "`n" }
+
+function Read-XrdpDesktopSize([string]$display) {
+    $output = (Use-Docker exec --user probe --env "DISPLAY=:$display" --env XAUTHORITY=/home/probe/.Xauthority $fixture xrandr --current) -join "`n"
+    if ($output -match 'current (\d+) x (\d+)') { return "$($Matches[1])x$($Matches[2])" }
+    throw 'Could not read the xrdp Xorg desktop size.'
+}
+
+function Test-RdpDisplayUpdate {
+    Invoke-Button 'RDP · Fixture RDP'
+    Wait-For { [PackageTestWindows]::RdpViewportSize($window) } 'the visible RDP viewport'
+    $login = Use-Docker exec $fixture grep 'xrdp_wm_log_msg: login successful' /var/log/xrdp.log | Select-Object -Last 1
+    if ($login -notmatch 'display (\d+)$') { throw 'Could not locate the xrdp Xorg display.' }
+    $display = $Matches[1]
+    $before = Read-XrdpDesktopSize $display
+    if (-not [PackageTestWindows]::Resize($window, 1180, 830)) { throw 'Could not resize the RDP validation window.' }
+    Wait-For {
+        $expected = [PackageTestWindows]::RdpViewportSize($window)
+        $expected -and $expected -ne $before -and (Read-XrdpDesktopSize $display) -eq $expected
+    } 'the resized Xorg desktop to match the physical RDP viewport'
+    $resized = Read-XrdpDesktopSize $display
+    $firstDpi = [PackageTestWindows]::GetDpiForWindow($window)
+    Write-Output "PASS xrdp desktop changed from $before to $resized on the $firstDpi DPI display"
+
+    $firstMonitor = [PackageTestWindows]::WindowMonitor($window)
+    if ([PackageTestWindows]::MoveToOtherDisplay($window, 1470, 990)) {
+        Wait-For {
+            $expected = [PackageTestWindows]::RdpViewportSize($window)
+            [PackageTestWindows]::WindowMonitor($window) -ne $firstMonitor -and $expected -and $expected -ne $resized -and
+                (Read-XrdpDesktopSize $display) -eq $expected
+        } 'the Xorg desktop to match the viewport on the other monitor'
+        $secondDpi = [PackageTestWindows]::GetDpiForWindow($window)
+        Write-Output "PASS xrdp desktop resized to $(Read-XrdpDesktopSize $display) after moving to the $secondDpi DPI display"
+    } else {
+        Write-Output 'INFO display move was skipped because the validation desktop has one monitor'
+    }
+    Invoke-Button 'SSH · Fixture SSH'
+    Wait-For { [PackageTestWindows]::HasVisibleChild($window, $ssh.Id) } 'the original SSH terminal after testing monitor changes'
+    if ((Get-RdpCount) -ne 1 -or (Get-SshCount) -ne 1) { throw 'Display changes reconnected a session.' }
+}
 
 function Get-RedirectedDriveNames {
     # xrdp creates its own .clipboard directory beside the mounted drives.
@@ -768,6 +858,7 @@ try {
     }
     if ((Get-RdpCount) -ne 1 -or (Get-SshCount) -ne 1) { throw 'Changing tabs restarted a session.' }
     Write-Output 'PASS fullscreen, dialog and three tab round trips without reconnecting'
+    if ($VerifyRdpDisplay) { Test-RdpDisplayUpdate }
 
     Invoke-Button '打开' 2
     Wait-For { Has-Label "127.0.0.1:$refusedPort · 连接失败" } 'connection failure against a closed loopback port'

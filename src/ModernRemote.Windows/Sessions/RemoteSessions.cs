@@ -181,8 +181,8 @@ internal sealed class RdpSession(nint owner, ConnectionTarget target, string? pa
     private uint _cookie;
     private (RdpEvent Event, int Code)? _ended;
     private bool _loginComplete;
-    private (int Width, int Height) _requestedSize;
-    private (int Width, int Height) _observedSize;
+    private (int Width, int Height, RdpDisplayScale Scale)? _requestedDisplay;
+    private (int Width, int Height, RdpDisplayScale Scale)? _observedDisplay;
     private long _displaySizeChangedAt;
 
     // Give ActiveX time to finish its own timeout and report OnDisconnected first.
@@ -214,9 +214,12 @@ internal sealed class RdpSession(nint owner, ConnectionTarget target, string? pa
             _client.PutString("Server", Target.Host);
             _client.PutString("UserName", Target.User);
             _client.PutString("Domain", Target.Domain);
-            var viewport = ReadDesktopSize();
-            _requestedSize = viewport ?? default;
+            var display = ReadDesktopDisplay();
+            _requestedDisplay = display;
+            (int Width, int Height)? viewport = display is { } initial ? (initial.Width, initial.Height) : null;
             RdpOptions.Apply(_client, _wrappers, Target, password, gatewayPassword, viewport);
+            if (wrapper is IRdpExtendedSettings extended)
+                RdpOptions.ApplyDisplayScale(extended, display?.Scale ?? ReadDisplayScale());
             if (Target.RedirectDriveLetters is { } selectedDrives)
                 RdpOptions.ApplyDriveSelection((IRdpDriveAccess)wrapper, _wrappers, selectedDrives);
             if (password is not null)
@@ -296,33 +299,35 @@ internal sealed class RdpSession(nint owner, ConnectionTarget target, string? pa
         }
     }
 
-    private (int Width, int Height)? ReadDesktopSize()
+    private RdpDisplayScale ReadDisplayScale() => RdpDisplayScale.FromDpi(Native.GetDpiForWindow(OwnerWindow));
+
+    private (int Width, int Height, RdpDisplayScale Scale)? ReadDesktopDisplay()
     {
         if (!Native.GetClientRect(Handle, out var area) || area.Right <= 0 || area.Bottom <= 0)
             return null;
-        return (Math.Clamp(area.Right, 640, 4096) & ~1, Math.Clamp(area.Bottom, 480, 4096));
+        return (Math.Clamp(area.Right, 640, 4096) & ~1, Math.Clamp(area.Bottom, 480, 4096), ReadDisplayScale());
     }
 
     private void ResizeRemoteDesktop(Automation client)
     {
-        if (!Native.IsWindowVisible(Handle) || Native.IsIconic(OwnerWindow) || ReadDesktopSize() is not { } size)
+        if (!Native.IsWindowVisible(Handle) || Native.IsIconic(OwnerWindow) || ReadDesktopDisplay() is not { } display)
         {
-            _observedSize = default;
+            _observedDisplay = null;
             return;
         }
 
-        if (size != _observedSize)
+        if (display != _observedDisplay)
         {
-            _observedSize = size;
+            _observedDisplay = display;
             _displaySizeChangedAt = Environment.TickCount64;
             return;
         }
 
-        if (size == _requestedSize || Environment.TickCount64 - _displaySizeChangedAt < DisplayResizeDelayMilliseconds)
+        if (display == _requestedDisplay || Environment.TickCount64 - _displaySizeChangedAt < DisplayResizeDelayMilliseconds)
             return;
 
-        _requestedSize = size;
-        try { client.UpdateRdpDesktopSize(size.Width, size.Height); }
+        _requestedDisplay = display;
+        try { client.UpdateRdpDisplay(display.Width, display.Height, display.Scale); }
         catch (COMException) { /* SmartSizing still fits the current desktop when display updates are unavailable. */ }
     }
 

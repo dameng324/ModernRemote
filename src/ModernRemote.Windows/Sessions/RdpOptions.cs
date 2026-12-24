@@ -4,6 +4,17 @@ using ModernRemote.Storage;
 
 namespace ModernRemote.Sessions;
 
+internal readonly record struct RdpDisplayScale(uint DesktopPercent, uint DevicePercent)
+{
+    internal static RdpDisplayScale FromDpi(uint dpi)
+    {
+        var desktop = (uint)Math.Clamp((dpi * 100UL + 48) / 96, 100UL, 500UL);
+        // RDP accepts three device-scale values. Choose the closest supported value.
+        var device = desktop switch { < 120 => 100u, < 160 => 140u, _ => 180u };
+        return new(desktop, device);
+    }
+}
+
 internal static class RdpOptions
 {
     internal const int ConnectionTimeoutSeconds = 60;
@@ -60,6 +71,23 @@ internal static class RdpOptions
             gateway.PutUInt32("GatewayProfileUsageMethod", 1); // Explicit settings.
             ApplyGatewayAuthentication(client, wrappers, target, hostPassword, gatewayPassword);
         }
+    }
+
+    internal static void ApplyDisplayScale(IRdpExtendedSettings settings, RdpDisplayScale scale)
+    {
+        SetExtendedScale(settings, "DesktopScaleFactor", scale.DesktopPercent);
+        SetExtendedScale(settings, "DeviceScaleFactor", scale.DevicePercent);
+    }
+
+    private static void SetExtendedScale(IRdpExtendedSettings settings, string property, uint percent)
+    {
+        var name = Marshal.StringToBSTR(property);
+        try
+        {
+            var value = new Variant { Type = (ushort)VarEnum.VT_UI4, UInt32 = percent };
+            Native.Check(settings.PutProperty(name, value));
+        }
+        finally { Marshal.FreeBSTR(name); }
     }
 
     internal static void ApplyDriveSelection(IRdpDriveAccess client, ComWrappers wrappers, string selected)

@@ -86,6 +86,14 @@ internal partial interface IRdpDrive
 }
 
 [GeneratedComInterface(Options = ComInterfaceOptions.ComObjectWrapper)]
+[Guid("302D8188-0052-4807-806A-362B628F9AC5")]
+internal partial interface IRdpExtendedSettings
+{
+    [PreserveSig] int PutProperty(nint name, in Variant value);
+    [PreserveSig] int GetProperty(nint name, out Variant value);
+}
+
+[GeneratedComInterface(Options = ComInterfaceOptions.ComObjectWrapper)]
 [Guid("B196B284-BAB4-101A-B69C-00AA00341D07")]
 internal partial interface IConnectionPoints
 {
@@ -226,12 +234,14 @@ internal sealed unsafe class Automation(IDispatchAbi dispatch) : IDisposable
         finally { Native.Check(Native.VariantClear(ref result)); }
     }
 
-    internal void UpdateRdpDesktopSize(int width, int height)
+    internal void UpdateRdpDisplay(int width, int height, RdpDisplayScale scale)
     {
-        // IDispatch passes positional arguments in reverse order. Leave physical size and scale unspecified.
+        // IDispatch passes positional arguments in reverse order. Physical dimensions are unspecified.
         Variant* values = stackalloc Variant[7];
         for (int index = 0; index < 7; index++)
             values[index] = new() { Type = VtUInt32 };
+        values[0].UInt32 = scale.DevicePercent;
+        values[1].UInt32 = scale.DesktopPercent;
         values[5].UInt32 = (uint)height;
         values[6].UInt32 = (uint)width;
         Dispatch("UpdateSessionDisplaySettings", Method, new DispatchArgs { Arguments = (nint)values, Count = 7 }, null);
@@ -355,6 +365,8 @@ internal static class Native
     internal static extern bool IsIconic(nint window);
     [DllImport("user32.dll")]
     internal static extern bool GetClientRect(nint window, out Rect rect);
+    [DllImport("user32.dll", ExactSpelling = true)]
+    internal static extern uint GetDpiForWindow(nint window);
     [DllImport("user32.dll", EntryPoint = "FindWindowExW", CharSet = CharSet.Unicode, ExactSpelling = true)]
     internal static extern nint FindWindowEx(nint parent, nint after, string className, string? caption);
     [DllImport("user32.dll")]
