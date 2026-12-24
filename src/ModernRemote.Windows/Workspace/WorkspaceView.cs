@@ -90,6 +90,7 @@ public sealed partial class WorkspacePage
 
     private void Reconnect(OpenSession tab)
     {
+        EnsureSessionCanChange(tab);
         var index = _sessions.IndexOf(tab);
         if (index < 0)
             return;

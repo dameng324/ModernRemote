@@ -15,6 +15,7 @@ internal abstract class RemoteSession(ConnectionTarget target) : IDisposable
     internal abstract nint Handle { get; }
     internal SessionPhase Phase { get; private protected set; }
     internal string? Message { get; private protected set; }
+    internal virtual bool AuthenticationPending => false;
     internal virtual void Tick() { }
     internal virtual void Focus() { }
     public abstract void Dispose();
@@ -31,15 +32,15 @@ internal abstract class WindowsSession : RemoteSession
 {
     private string? _password;
     private readonly Stopwatch _clock = Stopwatch.StartNew();
-    private readonly nint _owner;
     private nint _pane;
     private bool _started;
     private bool _advancing;
     private bool _closeRequested;
+    private bool _authenticationPending;
 
     protected WindowsSession(nint owner, ConnectionTarget target, string? password) : base(target)
     {
-        _owner = owner;
+        OwnerWindow = owner;
         _password = password;
         _pane = Native.CreateWindowEx(0, "STATIC", "", 0x42000000, 0, 0, 120, 100, owner, 0, 0, 0);
         if (_pane == 0)
@@ -47,6 +48,8 @@ internal abstract class WindowsSession : RemoteSession
     }
 
     internal override nint Handle => _pane;
+    internal override bool AuthenticationPending => _authenticationPending;
+    protected nint OwnerWindow { get; }
     protected abstract void Start(string? password);
     protected abstract void Observe();
     protected abstract void Release();
@@ -54,14 +57,21 @@ internal abstract class WindowsSession : RemoteSession
 
     internal override void Tick()
     {
-        if (_pane == 0 || Phase is SessionPhase.Closed or SessionPhase.Failed)
+        if (_pane == 0 || _authenticationPending)
+            return;
+        if (_closeRequested)
+        {
+            Dispose();
+            return;
+        }
+        if (Phase is SessionPhase.Closed or SessionPhase.Failed)
             return;
         _advancing = true;
         try
         {
             if (!_started)
             {
-                if (Native.GetParent(Native.GetParent(_pane)) != _owner || !Native.IsWindowVisible(_pane))
+                if (Native.GetParent(Native.GetParent(_pane)) != OwnerWindow || !Native.IsWindowVisible(_pane))
                     return;
                 _started = true;
                 _clock.Restart();
@@ -70,7 +80,7 @@ internal abstract class WindowsSession : RemoteSession
                 finally { _password = null; }
             }
 
-            if (_closeRequested)
+            if (_closeRequested || _authenticationPending)
                 return;
             Observe();
             if (Phase == SessionPhase.Connecting && _clock.Elapsed > TimeSpan.FromSeconds(ConnectionTimeoutSeconds))
@@ -88,6 +98,17 @@ internal abstract class WindowsSession : RemoteSession
             if (_closeRequested)
                 Dispose();
         }
+    }
+
+    protected void SetAuthenticationPending(bool pending)
+    {
+        if (_authenticationPending == pending)
+            return;
+        _authenticationPending = pending;
+        if (pending)
+            _clock.Stop();
+        else if (Phase == SessionPhase.Connecting)
+            _clock.Start();
     }
 
     protected void Fail(string reason)
@@ -121,7 +142,7 @@ internal abstract class WindowsSession : RemoteSession
         if (_pane == 0)
             return;
         // ActiveX can pump messages while a connection operation is on the stack.
-        if (_advancing)
+        if (_advancing || _authenticationPending)
         {
             _closeRequested = true;
             return;
@@ -157,6 +178,7 @@ internal sealed class RdpSession(nint owner, ConnectionTarget target, string? pa
             var wrapper = _wrappers.GetOrCreateObjectForComInstance(control, CreateObjectFlags.UniqueInstance);
             _client = new((IDispatchAbi)wrapper);
             Subscribe((IConnectionPoints)wrapper);
+            Native.Check(((IRdpWindowOwner)wrapper).PutUiParentWindowHandle(OwnerWindow));
             _client.PutString("Server", Target.Host);
             _client.PutString("UserName", Target.User);
             _client.PutString("Domain", Target.Domain);
@@ -188,8 +210,19 @@ internal sealed class RdpSession(nint owner, ConnectionTarget target, string? pa
         finally { Marshal.Release(connection); }
         var sink = _wrappers.GetOrCreateComInterfaceForObject(new RdpEvents((kind, code) =>
         {
-            if (_ended is null || kind == RdpEvent.FatalError)
-                _ended = (kind, code);
+            switch (kind)
+            {
+                case RdpEvent.AuthenticationWarningDisplayed:
+                    SetAuthenticationPending(true);
+                    break;
+                case RdpEvent.AuthenticationWarningDismissed:
+                    SetAuthenticationPending(false);
+                    break;
+                case RdpEvent.Disconnected when _ended is null:
+                case RdpEvent.FatalError:
+                    _ended = (kind, code);
+                    break;
+            }
         }), CreateComInterfaceFlags.None);
         try { Native.Check(_events.Advise(sink, out _cookie)); }
         finally { Marshal.Release(sink); }

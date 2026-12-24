@@ -37,6 +37,8 @@
 
 升级旧版 ModernRemote 配置时，只有非空网关地址的条目仍会始终使用网关，显式留空仍可覆盖继承。显式选择使用网关但缺少地址时，连接界面会提示补全。 [Windows ActiveX 网关模式](https://learn.microsoft.com/en-us/windows/win32/termserv/imsrdpclienttransportsettings-gatewayusagemethod)
 
+RDP 系统验证对话框由 ModernRemote 主窗口拥有。当对话框打开时，应用的连接超时计时暂停。此时请求关闭应用，主窗口会保留，等用户完成或取消验证后再关闭会话和退出。 [ActiveX 验证对话框的窗口归属](https://learn.microsoft.com/en-us/windows/win32/termserv/imsrdpclientnonscriptable2-uiparentwindowhandle)
+
 ## 发布方式
 
 Windows x64 的发布目标是 NativeAOT。通过原生会话和双协议联调验收前，使用普通 .NET 构建生产适配器和验证功能。需要免装运行时时，可先用关闭裁剪的自包含 .NET 发布。旧 WinForms `AxHost` 原型可作为会话行为比对基线。

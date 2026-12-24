@@ -18,6 +18,32 @@ internal partial interface IDispatchAbi
 internal partial interface IRdpPassword
 {
     [PreserveSig] int PutClearTextPassword(nint bstr);
+    // These slots precede the window ownership methods in the native interface.
+    [PreserveSig] int PutPortablePassword(nint bstr);
+    [PreserveSig] int GetPortablePassword(out nint bstr);
+    [PreserveSig] int PutPortableSalt(nint bstr);
+    [PreserveSig] int GetPortableSalt(out nint bstr);
+    [PreserveSig] int PutBinaryPassword(nint bstr);
+    [PreserveSig] int GetBinaryPassword(out nint bstr);
+    [PreserveSig] int PutBinarySalt(nint bstr);
+    [PreserveSig] int GetBinarySalt(out nint bstr);
+    [PreserveSig] int ResetPassword();
+}
+
+[GeneratedComInterface(Options = ComInterfaceOptions.ComObjectWrapper)]
+[Guid("2F079C4C-87B2-4AFD-97AB-20CDB43038AE")]
+internal partial interface IRdpNonScriptable : IRdpPassword
+{
+    [PreserveSig] int NotifyRedirectDeviceChange(nuint wParam, nint lParam);
+    [PreserveSig] int SendKeys(int count, nint keyUp, nint scanCodes);
+}
+
+[GeneratedComInterface(Options = ComInterfaceOptions.ComObjectWrapper)]
+[Guid("17A5E535-4072-4FA4-AF32-C8D0D47345E9")]
+internal partial interface IRdpWindowOwner : IRdpNonScriptable
+{
+    [PreserveSig] int PutUiParentWindowHandle(nint hwnd);
+    [PreserveSig] int GetUiParentWindowHandle(out nint hwnd);
 }
 
 [GeneratedComInterface(Options = ComInterfaceOptions.ComObjectWrapper)]
@@ -46,6 +72,8 @@ internal enum RdpEvent
 {
     Disconnected = 4,
     FatalError = 10,
+    AuthenticationWarningDisplayed = 18,
+    AuthenticationWarningDismissed = 19,
 }
 
 [GeneratedComClass]
@@ -59,9 +87,12 @@ internal sealed partial class RdpEvents(Action<RdpEvent, int> received) : IRdpEv
 
     public unsafe int Invoke(int dispid, in Guid riid, uint lcid, ushort flags, in DispatchArgs args, nint result, nint exception, nint badArg)
     {
-        if ((RdpEvent)dispid is RdpEvent.Disconnected or RdpEvent.FatalError
+        var kind = (RdpEvent)dispid;
+        if (kind is RdpEvent.AuthenticationWarningDisplayed or RdpEvent.AuthenticationWarningDismissed && args.Count == 0)
+            received(kind, 0);
+        else if (kind is RdpEvent.Disconnected or RdpEvent.FatalError
             && args is { Count: 1, Arguments: not 0 } && ((Variant*)args.Arguments)->Type == 3)
-            received((RdpEvent)dispid, ((Variant*)args.Arguments)->Int32);
+            received(kind, ((Variant*)args.Arguments)->Int32);
         return 0;
     }
 }

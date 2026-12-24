@@ -38,10 +38,17 @@ NativeAOT 可执行文件的 `dumpbin /dependents` 匹配 Windows 系统 DLL，�
 
 - 连接文件回归覆盖三种网关模式、网关地址及各自的继承行为、旧版 ModernRemote 非空或显式空网关、XML 与 CSV 的设备重定向，以及 JSON 保存回读。Headless MCP 验证了网关缺地址提示、高级选项修改和保存后重新打开。
 - `dotnet run --project validation/RdpOptionsProbe` 实例化 Windows 内置的 ActiveX 并使用正式应用的配置代码。普通 .NET 和 NativeAOT 均回读了三种网关模式及显式网关配置、60 秒控件连接超时，并核对了剪贴板、驱动器、打印机、串口和并口、智能卡重定向的开启及关闭值。该探针仅检查控件设置。
-- NativeAOT 回环联调中，「不使用网关」成功连接 xrdp，切换到 OpenSSH 时保持 RDP 在线。「始终使用网关」遇到不可达的回环网关时没有改走直连。「直连失败时使用网关」在两个回环网关地址下都超时，xrdp 未记录登录。关闭正在连接不可达网关的应用时，诊断构建确认会话宿主已销毁且主窗体已关闭，应用进程仍存活超过 12 秒。
+- NativeAOT 回环联调中，「不使用网关」成功连接 xrdp，切换到 OpenSSH 时保持 RDP 在线。网关试验中，旧构建在 Windows 凭据对话框打开时销毁了会话和主窗口，诊断栈确认主线程仍阻塞在系统凭据调用。网关的路由选择需在完成系统验证后复验。
+- 修复后，NativeAOT 回环试验在「始终使用」和「直连失败时使用」两种模式下都观察到 Windows 凭据对话框禁用主窗口。发送关闭请求后，主窗口保持存在并提示关闭已排队。应用等待凭据对话框结束，再关闭会话。锁屏环境下等待 150 秒，系统仍在等待输入，并拒绝了自动化关闭对话框的请求。需要在解锁的桌面验证取消对话框后的进程退出。
 - 当前用户无法枚举 Hyper-V 虚拟机。隔离 Windows Sandbox 的启动测试返回超时 `0x800705b4`，未启动可供连接的 Windows 来宾。真实 Windows RDP 和 RD Gateway 登录，以及远端能否访问重定向设备，仍需在自有测试端点验收。
 
 [Microsoft ActiveX 网关模式](https://learn.microsoft.com/en-us/windows/win32/termserv/imsrdpclienttransportsettings-gatewayusagemethod) · [显式网关配置](https://learn.microsoft.com/en-us/windows/win32/termserv/imsrdpclienttransportsettings-gatewayprofileusagemethod)
+
+可以用独立配置和回环地址复验关闭排队。在可操作的 Windows 桌面追加 `-WaitForDismissal` 并取消测试凭据对话框，可核对排队的关闭是否让进程正常退出。
+
+```powershell
+pwsh -NoProfile -File validation/Test-RdpGatewayShutdown.ps1 -Executable artifacts/ModernRemote-aot/ModernRemote.exe
+```
 
 ## 2026-12-24 实测
 

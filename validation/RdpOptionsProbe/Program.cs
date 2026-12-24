@@ -23,6 +23,10 @@ internal static class Program
                 var wrappers = new StrategyBasedComWrappers();
                 var instance = wrappers.GetOrCreateObjectForComInstance(control, CreateObjectFlags.UniqueInstance);
                 using var client = new Automation((IDispatchAbi)instance);
+                var owner = (IRdpWindowOwner)instance;
+                Native.Check(owner.PutUiParentWindowHandle(host));
+                Native.Check(owner.GetUiParentWindowHandle(out var dialogOwner));
+                Require(dialogOwner == host, "the control owns modal dialogs through the supplied window");
                 CheckOptions(client, wrappers);
             }
             finally

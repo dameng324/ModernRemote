@@ -23,6 +23,7 @@ public sealed class ModernRemoteApplication : Application
     private Native.TimerProc? _timer;
     private nuint _timerId;
     private bool _polling;
+    private bool _closeAfterAuthentication;
 
     public override void OnFrameworkInitializationCompleted()
     {
@@ -52,7 +53,13 @@ public sealed class ModernRemoteApplication : Application
                     if (_polling)
                         return;
                     _polling = true;
-                    try { page.Tick(); }
+                    try
+                    {
+                        if (_closeAfterAuthentication && !page.SessionAuthenticationPending)
+                            window.Close();
+                        else
+                            page.Tick();
+                    }
                     finally { _polling = false; }
                 };
                 _timerId = Native.SetTimer(hwnd, 0x415, 100, _timer);
@@ -60,6 +67,13 @@ public sealed class ModernRemoteApplication : Application
         }
         window.Closing += () =>
         {
+            // Destroying the owner does not cancel the system credential dialog's nested message loop.
+            if (page.SessionAuthenticationPending)
+            {
+                _closeAfterAuthentication = true;
+                page.ShowDeferredClose();
+                return false;
+            }
             if (_timerId != 0 && window.TryGetPlatformHandle() is { } handle)
             {
                 Native.KillTimer(handle.Handle, _timerId);

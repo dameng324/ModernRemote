@@ -67,6 +67,7 @@ public sealed partial class WorkspacePage
     private nint Owner => _window.TryGetPlatformHandle()?.Handle ?? 0;
     private OpenSession? Active => _sessions.FirstOrDefault(session => session.Id == _active);
     private bool DialogOpen => _draft is not null || _fileAction is not null || _settings || _quickDialog;
+    internal bool SessionAuthenticationPending => _sessions.Any(tab => tab.Session.AuthenticationPending);
     private void Refresh() => _revision.Value++;
     internal void WindowChanged()
     {
@@ -356,6 +357,7 @@ public sealed partial class WorkspacePage
 
     private void CloseTab(OpenSession tab)
     {
+        EnsureSessionCanChange(tab);
         var index = _sessions.IndexOf(tab);
         if (index < 0)
             return;
@@ -365,6 +367,18 @@ public sealed partial class WorkspacePage
         tab.Session.Dispose();
         if (_sessions.Count == 0 && _full)
             ToggleFullScreen();
+    }
+
+    private static void EnsureSessionCanChange(OpenSession tab)
+    {
+        if (tab.Session.AuthenticationPending)
+            throw new InvalidOperationException("请先完成或取消 Windows 的远程桌面验证。");
+    }
+
+    internal void ShowDeferredClose()
+    {
+        _notice = "关闭将在 Windows 的远程桌面验证结束后继续。";
+        Refresh();
     }
 
     internal void Tick()
