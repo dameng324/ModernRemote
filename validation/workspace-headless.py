@@ -733,7 +733,7 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         enter('.quick-host', 'terminal-inactive.example.test')
         tool('click', target='.quick-connect')
         status = 'terminal-inactive.example.test:22 · 终端报告未活动'
-        wait_for(status)
+        wait_for('终端报告未活动 · terminal-inactive.example.test:22')
         accessible = json.loads(tool('get_accessibility_tree')['content'][0]['text'])['a11yNodes']
         assert any(node.get('name') == status for node in accessible)
         shot('workspace-terminal-inactive-compact.png')

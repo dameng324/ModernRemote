@@ -703,6 +703,8 @@ $rejectedCredential = [Guid]::NewGuid()
 $rejectedCredentialName = "ModernRemote/$($rejectedCredential.ToString('N'))"
 $puttySession = "ModernRemote package $runId"
 $puttySessionKey = "Software\SimonTatham\PuTTY\Sessions\ModernRemote%20package%20$runId"
+$exitPuttySession = "$puttySession close on exit"
+$exitPuttySessionKey = "$puttySessionKey%20close%20on%20exit"
 $oldDataDirectory = $env:MODERNREMOTE_DATA_DIR
 $oldPutty = $env:MODERNREMOTE_PUTTYNG
 $oldPassword = $env:MODERNREMOTE_FIXTURE_PASSWORD
@@ -710,7 +712,7 @@ $oldPlatform = $env:AWAUI_PLATFORM
 $rdpAuthentication = if ($RejectUntrustedRdp) { 'Require' } else { 'Warn' }
 $closedPort = [Net.Sockets.Socket]::new('InterNetwork', 'Stream', 'Tcp')
 $app = $ssh = $secondSsh = $root = $null
-$started = $saved = $rejectedSaved = $sessionSaved = $false
+$started = $saved = $rejectedSaved = $sessionSaved = $exitSessionSaved = $false
 $driveLetter = $driveSource = $null
 $driveMounted = $false
 $terminalListeners = [ordered]@{}
@@ -761,6 +763,12 @@ try {
         }
     }
     finally { $key.Dispose() }
+    if ($VerifySshFailure) {
+        $exitKey = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey($exitPuttySessionKey)
+        $exitSessionSaved = $true
+        try { $exitKey.SetValue('CloseOnExit', 2) }
+        finally { $exitKey.Dispose() }
+    }
     if ($VerifyLegacyTerminals) {
         foreach ($terminalType in @('TELNET', 'RLOGIN', 'RAW')) {
             $terminalListeners[$terminalType] = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
@@ -781,6 +789,7 @@ try {
             if ($VerifySshFailure) {
                 @{ Id = [Guid]::NewGuid(); Name = 'Refused SSH'; Host = '127.0.0.1'; Port = $refusedPort; Protocol = 'SSH'; PuttySession = $puttySession }
                 @{ Id = [Guid]::NewGuid(); Name = 'Rejected SSH'; Host = '127.0.0.1'; Port = $sshPort; Protocol = 'SSH'; User = 'probe'; Credential = $rejectedCredential; SshHostKey = $fingerprint; PuttySession = $puttySession }
+                @{ Id = [Guid]::NewGuid(); Name = 'Exiting SSH'; Host = '127.0.0.1'; Port = $refusedPort; Protocol = 'SSH'; PuttySession = $exitPuttySession }
             }
             if ($VerifyRdpIdle) {
                 @{
@@ -899,6 +908,11 @@ try {
         if (-not (& docker logs $fixture 2>&1 | Select-String 'Failed password for probe' -Quiet)) {
             throw 'The SSH fixture did not reject the supplied password.'
         }
+        Open-TreeConnection 'Exiting SSH'
+        Wait-For { (Has-Label "127.0.0.1:$refusedPort · 连接失败") -and (Has-Label 'SSH 终端异常退出（1）。') } 'the failing PuTTY process and its exit code'
+        Invoke-Button '关闭会话' (@(Find-Buttons '关闭会话').Count - 1)
+        Wait-For { [PackageTestWindows]::HasVisibleChild($window, $ssh.Id) } 'the original terminal after the other process exits'
+        Write-Output 'PASS a failing PuTTY process with CloseOnExit enabled exposed exit code 1'
         Test-TerminalText $ssh $initialPty 'after-ssh-failures'
     }
     $windowSize = [PackageTestWindows]::WindowSize($window)
@@ -1072,4 +1086,5 @@ try {
     $env:MODERNREMOTE_FIXTURE_PASSWORD = $oldPassword
     $env:AWAUI_PLATFORM = $oldPlatform
     if ($sessionSaved) { [Microsoft.Win32.Registry]::CurrentUser.DeleteSubKeyTree($puttySessionKey, $false) }
+    if ($exitSessionSaved) { [Microsoft.Win32.Registry]::CurrentUser.DeleteSubKeyTree($exitPuttySessionKey, $false) }
 }

@@ -99,6 +99,11 @@ NativeAOT 可执行文件的 `dumpbin /dependents` 匹配 Windows 系统 DLL，�
 - 在 Windows 11 x64 上，用 NativeAOT 验收包连接回环 Debian OpenSSH，PuTTYNG 测试会话使用 UTF-8。脚本先等待远端的 `read -r` 接收器就绪，再向当前可见的 PuTTYNG 子窗口逐个发送 `WM_CHAR`，最后从远端按字节核对文本及 PTY。接收器读取终端输入行，避免测试结果依赖 shell 的命令行编辑。测试字符串包含汉字、韩文、带重音的拉丁字母、组合重音和一个辅助平面汉字。 [Microsoft WM_CHAR](https://learn.microsoft.com/en-us/windows/win32/inputdev/wm-char)
 - `Test-WindowsPackage.ps1 -RejectUntrustedRdp` 在第一条 SSH、切到第二条 SSH、关闭第二条后返回原终端三个时点验证。三轮分别由 `/dev/pts/0`、`/dev/pts/1`、`/dev/pts/0` 收到预期 UTF-8 字节，OpenSSH 共记录两次登录。桌面解锁后还需验证输入法组合与候选、窗口间焦点、粘贴及终端字体实际显示。
 
+## SSH 失败与终端状态
+
+- Windows 11 x64 的 NativeAOT 验收包使用 `-ConfirmLoopbackCertificate -VerifySshFailure`。脚本分别连接未监听的回环端口、向受控 OpenSSH 提交一次合成错误密码，以及用启用了「总是关闭窗口」的 PuTTY 会话连接未监听端口。前两次显示「终端报告未活动」并保留原生终端，服务端确认拒绝了合成密码。第三次显示「连接失败」及退出码 `1`。关闭失败标签后，原 SSH 的 PTY 再次收到预期的 Unicode 字节，服务端仍只记录一次成功打开 shell。 [PuTTYNG 内联错误处理](https://github.com/mRemoteNG/PuTTYNG/blob/e1185e021c2a8328feea207d590a5b2140f02af3/patches/0003-window-inline-error-output.patch) · [PuTTY 退出时关闭窗口](https://the.earth.li/~sgtatham/putty/0.85/htmldoc/Chapter4.html#config-closeonexit)
+- Headless MCP 核对了状态文字和无障碍名称，截图为 `artifacts/workspace-terminal-inactive-compact.png` 与 `artifacts/workspace-terminal-inactive-wide.png`。
+
 ## RDP 键盘
 
 - Headless MCP 核对了 `Ctrl+Alt+Del` 按钮的无障碍名称、点击反馈和切换到 SSH 时的状态，并在 `700 × 520` 浅色窗口检查工具栏。连接文件回归覆盖了 `RedirectKeys` 的 XML 和 CSV 继承、显式关闭及 JSON 回读。普通 .NET 和 NativeAOT 的 RDP 控件探针均读到默认 `KeyboardHookMode=2`，开启重定向后读到 `1`。 [Windows KeyboardHookMode](https://learn.microsoft.com/en-us/windows/win32/termserv/imsrdpclientsecuredsettings-keyboardhookmode)
