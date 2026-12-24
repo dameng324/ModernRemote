@@ -59,6 +59,8 @@ PuTTYNG 先读取保存的会话，再应用 ModernRemote 的协议、主机和�
 
 PuTTYNG 在会话结束后保留原生终端时，根据其未活动窗口标题显示「终端报告未活动」。用户可在原标签查看错误并重连，应用继续观察终端状态。PuTTYNG 进程以非零退出码退出时，标签显示「连接失败」和退出码。 [PuTTYNG 终端内错误输出](https://github.com/mRemoteNG/PuTTYNG/blob/e1185e021c2a8328feea207d590a5b2140f02af3/patches/0003-window-inline-error-output.patch)
 
+每条嵌入式终端会话在创建 PuTTYNG 时将子进程加入独立的 Windows Job Object。正常关闭标签时先请求终端关闭，再释放该会话的 Job Object。主进程被强制结束时，Windows 随最后一个 Job Object 句柄关闭终止对应的 PuTTYNG 进程。 [Windows Job Object](https://learn.microsoft.com/en-us/windows/win32/procthread/job-objects) · [创建子进程时加入 Job Object](https://devblogs.microsoft.com/oldnewthing/20230209-00/?p=107812)
+
 升级旧版 ModernRemote 配置时，只有非空网关地址的条目仍会始终使用网关，显式留空仍可覆盖继承。显式选择使用网关但缺少地址时，连接界面会提示补全。 [Windows ActiveX 网关模式](https://learn.microsoft.com/en-us/windows/win32/termserv/imsrdpclienttransportsettings-gatewayusagemethod)
 
 独立网关密码和远程主机密码使用各自的 Windows 凭据引用，查看和复制均须经 Windows Hello 验证。mRemoteNG XML 中受保护的网关密码标为需重新输入，正常导出的 CSV 可将独立网关密码存入凭据管理器。选择「直连失败时使用网关」时，由 Windows 判定路由，并在需要时提示补填网关凭据。 [ActiveX 网关认证来源](https://learn.microsoft.com/en-us/windows/win32/termserv/imsrdpclienttransportsettings-gatewaycredssource) · [ActiveX 网关账户属性](https://learn.microsoft.com/en-us/windows/win32/termserv/imsrdpclienttransportsettings2)

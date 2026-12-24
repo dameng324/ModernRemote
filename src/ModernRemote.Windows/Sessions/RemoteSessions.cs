@@ -373,7 +373,7 @@ internal sealed class RdpSession(nint owner, ConnectionTarget target, string? pa
 
 internal sealed class PuttySession(nint owner, ConnectionTarget target, string? password, string executable) : WindowsSession(owner, target, password)
 {
-    private Process? _process;
+    private PuttyProcess? _process;
     private nint _terminal;
     private int _width, _height;
     private CancellationTokenSource? _passwordDelivery;
@@ -388,24 +388,15 @@ internal sealed class PuttySession(nint owner, ConnectionTarget target, string? 
         var hostKey = ssh ? Target.SshHostKey : null;
         PuttyProfiles.Validate(Target.PuttySession, !string.IsNullOrEmpty(hostKey));
 
-        var start = new ProcessStartInfo(executable) { UseShellExecute = false };
+        var arguments = new List<string>();
         // Apply the saved options first so the positional host and explicit protocol take precedence.
         if (Target.PuttySession.Length != 0)
-            foreach (var arg in new[] { "-load", Target.PuttySession, "-loghost", "" })
-                start.ArgumentList.Add(arg);
-        foreach (var arg in new[] { "-hwndparent", Handle.ToString(), $"-{Target.Protocol.ToLowerInvariant()}", "-P", Target.Port.ToString() })
-            start.ArgumentList.Add(arg);
+            arguments.AddRange(["-load", Target.PuttySession, "-loghost", ""]);
+        arguments.AddRange(["-hwndparent", Handle.ToString(), $"-{Target.Protocol.ToLowerInvariant()}", "-P", Target.Port.ToString()]);
         if (Target.Protocol != "RAW" && Target.User.Length != 0)
-        {
-            start.ArgumentList.Add("-l");
-            start.ArgumentList.Add(Target.User);
-        }
+            arguments.AddRange(["-l", Target.User]);
         if (hostKey is { Length: > 0 })
-        {
-            start.ArgumentList.Add("-noshare");
-            start.ArgumentList.Add("-hostkey");
-            start.ArgumentList.Add(hostKey);
-        }
+            arguments.AddRange(["-noshare", "-hostkey", hostKey]);
         if (ssh && password is not null)
         {
             var name = $"ModernRemote-{Guid.NewGuid():N}";
@@ -413,11 +404,10 @@ internal sealed class PuttySession(nint owner, ConnectionTarget target, string? 
                 PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
             _passwordDelivery = new(TimeSpan.FromSeconds(30));
             _ = DeliverAsync(pipe, password, _passwordDelivery.Token);
-            start.ArgumentList.Add("-pwfile");
-            start.ArgumentList.Add($@"\\.\pipe\{name}");
+            arguments.AddRange(["-pwfile", $@"\\.\pipe\{name}"]);
         }
-        start.ArgumentList.Add(host);
-        _process = Process.Start(start) ?? throw new InvalidOperationException("无法启动 PuTTYNG。");
+        arguments.Add(host);
+        _process = new PuttyProcess(executable, arguments);
     }
 
     private static async Task DeliverAsync(NamedPipeServerStream pipe, string password, CancellationToken token)
@@ -437,7 +427,7 @@ internal sealed class PuttySession(nint owner, ConnectionTarget target, string? 
 
     protected override void Observe()
     {
-        if (_process!.HasExited)
+        if (_process!.WaitForExit(0))
         {
             var exitCode = _process.ExitCode;
             if (exitCode != 0)
@@ -473,15 +463,10 @@ internal sealed class PuttySession(nint owner, ConnectionTarget target, string? 
             return;
         using (process)
         {
-            if (!process.HasExited)
+            if (_terminal != 0 && !process.WaitForExit(0))
             {
-                if (_terminal != 0)
-                    Native.PostMessageW(_terminal, 0x0010, 0, 0);
-                if (_terminal == 0 || !process.WaitForExit(250))
-                {
-                    try { process.Kill(); }
-                    catch (InvalidOperationException) when (process.HasExited) { }
-                }
+                Native.PostMessageW(_terminal, 0x0010, 0, 0);
+                process.WaitForExit(250);
             }
         }
     }

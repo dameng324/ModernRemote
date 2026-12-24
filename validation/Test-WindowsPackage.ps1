@@ -10,6 +10,7 @@ param(
     [switch]$VerifyRdpDrives,
     [switch]$VerifyRdpDisplay,
     [switch]$VerifySshFailure,
+    [switch]$VerifyTerminalCrashCleanup,
     [switch]$VerifyLegacyTerminals
 )
 
@@ -598,6 +599,36 @@ function Test-RdpShortcut([string]$stage) {
 function Get-SshCount { [int](Use-Docker exec $fixture sh -c 'wc -l < /home/probe/shell.log') }
 function Get-SshPtys { Use-Docker exec $fixture cut -d ' ' -f 2 /home/probe/shell.log }
 
+function Test-TerminalCrashCleanup {
+    $before = Get-SshCount
+    $children = @()
+    $app = Start-Process -FilePath $executable -PassThru
+    try {
+        Wait-For { $app.Refresh(); $app.MainWindowHandle -ne 0 } 'the disposable crash test workspace'
+        $window = $app.MainWindowHandle
+        Wait-For { Find-TreeConnection 'Fixture SSH' } 'the SSH profiles in the crash test workspace'
+        Open-TreeConnection 'Fixture SSH'
+        Wait-For { (Get-SshCount) -eq ($before + 1) } 'the first crash test SSH login'
+        Open-TreeConnection 'Crash fixture SSH'
+        Wait-For { (Get-SshCount) -eq ($before + 2) } 'the second crash test SSH login'
+        $children = @(Get-CimInstance Win32_Process -Filter "ParentProcessId=$($app.Id) AND Name='PuTTYNG.exe'" |
+            Where-Object ExecutablePath -eq $terminal | ForEach-Object { Get-Process -Id $_.ProcessId })
+        if ($children.Count -ne 2) { throw 'Expected two packaged SSH terminal processes in the crash fixture.' }
+
+        $app.Kill()
+        Wait-For { $app.HasExited } 'the forcibly terminated ModernRemote process' 10
+        Wait-For { -not ($children | Where-Object { -not $_.HasExited }) } 'both terminal processes to exit after their parent was killed' 10
+        Write-Output 'PASS forcing ModernRemote to exit also ended both existing PuTTYNG sessions'
+    } finally {
+        if (-not $app.HasExited) {
+            $children += @(Get-CimInstance Win32_Process -Filter "ParentProcessId=$($app.Id) AND Name='PuTTYNG.exe'" |
+                Where-Object ExecutablePath -eq $terminal | ForEach-Object { Get-Process -Id $_.ProcessId -ErrorAction SilentlyContinue })
+            Stop-Process -Id $app.Id -ErrorAction SilentlyContinue
+        }
+        $children | Where-Object { -not $_.HasExited } | Stop-Process -ErrorAction SilentlyContinue
+    }
+}
+
 function Get-OtherSshProcess {
     $terminal = Get-CimInstance Win32_Process -Filter "ParentProcessId=$($app.Id) AND Name='PuTTYNG.exe'" |
         Where-Object ProcessId -ne $ssh.Id | Select-Object -First 1
@@ -881,6 +912,9 @@ try {
                 @{ Id = [Guid]::NewGuid(); Name = 'Default RDP'; Host = '127.0.0.1'; Port = $rdpPort; Protocol = 'RDP'; User = 'probe'; Credential = $credential; RedirectClipboard = $false }
                 @{ Id = [Guid]::NewGuid(); Name = $longSshName; Host = '127.0.0.1'; Port = $sshPort; Protocol = 'SSH'; User = 'probe'; Credential = $credential; SshHostKey = $fingerprint; PuttySession = $puttySession }
             }
+            if ($VerifyTerminalCrashCleanup) {
+                @{ Id = [Guid]::NewGuid(); Name = 'Crash fixture SSH'; Host = '127.0.0.1'; Port = $sshPort; Protocol = 'SSH'; User = 'probe'; Credential = $credential; SshHostKey = $fingerprint; PuttySession = $puttySession }
+            }
             foreach ($entry in $terminalListeners.GetEnumerator()) {
                 @{
                     Id = [Guid]::NewGuid(); Name = "Fixture $($entry.Key)"; Protocol = $entry.Key; Host = '127.0.0.1'
@@ -1081,6 +1115,7 @@ try {
         Invoke-Button '关闭窗口'
         Wait-For { $app.HasExited -and $ssh.HasExited } 'ModernRemote and PuTTYNG to exit'
         Write-Output 'PASS native process cleanup'
+        if ($VerifyTerminalCrashCleanup) { Test-TerminalCrashCleanup }
         return
     }
     Write-MemorySample 'rdp+ssh'
@@ -1141,6 +1176,7 @@ try {
     Invoke-Button '关闭窗口'
     Wait-For { $app.HasExited -and $ssh.HasExited } 'ModernRemote and PuTTYNG to exit'
     Write-Output 'PASS refused RDP, disconnect and reconnect, independent tab close and process cleanup'
+    if ($VerifyTerminalCrashCleanup) { Test-TerminalCrashCleanup }
 } catch {
     if ($started) {
         & docker logs $fixture 2>&1 | Set-Content -LiteralPath (Join-Path $work 'servers.log') -Encoding utf8
