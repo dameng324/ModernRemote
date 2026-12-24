@@ -6,12 +6,13 @@ param(
     [switch]$RejectUntrustedRdp,
     [switch]$ConfirmLoopbackCertificate,
     [switch]$VerifyRdpIdle,
+    [switch]$VerifyRdpKeyboard,
     [switch]$VerifyLegacyTerminals
 )
 
 $ErrorActionPreference = 'Stop'
 if (-not $IsWindows) { throw 'Run the package test in a Windows desktop session with a local Linux Docker engine.' }
-if ($RejectUntrustedRdp -and $VerifyRdpIdle) { throw 'The idle timeout test requires a successful RDP login.' }
+if ($RejectUntrustedRdp -and ($VerifyRdpIdle -or $VerifyRdpKeyboard)) { throw 'The idle and keyboard tests require a successful RDP login.' }
 if ($RejectUntrustedRdp -and $ConfirmLoopbackCertificate) { throw 'Choose either certificate rejection or verified one-time confirmation.' }
 $archive = (Resolve-Path -LiteralPath $Package).Path
 $runId = [Guid]::NewGuid().ToString('N')
@@ -70,8 +71,17 @@ public static class PackageTestWindows
     [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr window, out Rect rect);
     [DllImport("user32.dll")] private static extern bool ScreenToClient(IntPtr window, ref Point point);
     [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr window, IntPtr order, int x, int y, int width, int height, uint flags);
+    [DllImport("user32.dll")] private static extern bool GetGUIThreadInfo(uint thread, ref GuiThreadInfo info);
+    [DllImport("user32.dll")] private static extern bool IsChild(IntPtr parent, IntPtr child);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(IntPtr window, System.Text.StringBuilder name, int length);
     [StructLayout(LayoutKind.Sequential)] private struct Rect { public int Left, Top, Right, Bottom; }
     [StructLayout(LayoutKind.Sequential)] private struct Point { public int X, Y; }
+    [StructLayout(LayoutKind.Sequential)] private struct GuiThreadInfo
+    {
+        public int Size, Flags;
+        public IntPtr Active, Focus, Capture, MenuOwner, MoveSize, Caret;
+        public Rect CaretRect;
+    }
 
     private static IntPtr FindVisibleChild(IntPtr parent, uint pid)
     {
@@ -88,6 +98,28 @@ public static class PackageTestWindows
     }
 
     public static bool HasVisibleChild(IntPtr parent, uint pid) => FindVisibleChild(parent, pid) != IntPtr.Zero;
+
+    public static IntPtr FindFocusedRdpInput(IntPtr parent)
+    {
+        var thread = GetWindowThreadProcessId(parent, out var owner);
+        var info = new GuiThreadInfo { Size = Marshal.SizeOf<GuiThreadInfo>() };
+        if (thread == 0 || !GetGUIThreadInfo(thread, ref info) || !IsChild(parent, info.Focus) || !IsOwnedVisibleWindow(info.Focus, owner))
+            return IntPtr.Zero;
+
+        var name = new System.Text.StringBuilder(64);
+        GetClassName(info.Focus, name, name.Capacity);
+        return name.ToString() == "IHWindowClass" ? info.Focus : IntPtr.Zero;
+    }
+
+    public static bool SendFocusedRdpProbeKey(IntPtr parent)
+    {
+        var window = FindFocusedRdpInput(parent);
+        const uint keyDown = 0x0100, keyUp = 0x0101, abortIfHung = 0x0002;
+        var keyA = (IntPtr)0x41;
+        return window != IntPtr.Zero &&
+            SendMessageTimeoutW(window, keyDown, keyA, (IntPtr)0x001E0001, abortIfHung, 2000, out _) != IntPtr.Zero &&
+            SendMessageTimeoutW(window, keyUp, keyA, (IntPtr)unchecked((int)0xC01E0001), abortIfHung, 2000, out _) != IntPtr.Zero;
+    }
 
     public static bool SendTerminalText(IntPtr parent, uint pid, string text)
     {
@@ -279,6 +311,48 @@ function Wait-ForFixtureRdpLogin([string]$description, [int]$loginCount) {
 }
 
 function Get-RdpCount { [int](Use-Docker exec $fixture sh -c 'grep -c "xrdp_wm_log_msg: login successful" /var/log/xrdp.log || :') }
+
+function Read-RdpKeyLog { (Use-Docker exec $fixture sh -c 'cat /home/probe/rdp-key-events.log 2>/dev/null || :') -join "`n" }
+
+function Get-RdpKeyEvents {
+    $events = [regex]::Matches((Read-RdpKeyLog), 'EVENT type \d+ \(RawKey(Press|Release)\)[ \t]*\r?\n[ \t]*device:[^\r\n]*\r?\n[ \t]*detail:[ \t]*(\d+)')
+    $events | ForEach-Object { "$($_.Groups[1].Value)$($_.Groups[2].Value)" }
+}
+
+function Test-RdpShortcut([string]$stage) {
+    $shortcut = '发送 Ctrl+Alt+Del 到远程会话'
+    if ($stage -eq 'initial') {
+        if (Find-Buttons $shortcut) { throw 'The SSH tab exposed the RDP-only shortcut.' }
+        Invoke-Button 'RDP · Fixture RDP'
+    }
+    Wait-For {
+        (Find-Buttons $shortcut | Where-Object { $_.Current.IsEnabled }) -and -not [PackageTestWindows]::HasVisibleChild($window, $ssh.Id)
+    } 'the active RDP tab and enabled shortcut'
+    Wait-For { (Read-RdpKeyLog) -match 'Virtual core keyboard' } 'the Xorg keyboard recorder'
+
+    $start = @(Get-RdpKeyEvents).Count
+    Invoke-Button $shortcut
+    Wait-For { Has-Label '已向当前会话发送 Ctrl+Alt+Del' } 'the workspace shortcut feedback'
+    $expected = '(?<!\S)Press37 Press64 (?:Release107 )?Press107 Release107 Release64 Release37(?!\S)'
+    Wait-For {
+        $shortcutEvents = Get-RdpKeyEvents | Select-Object -Skip $start | Where-Object { $_ -match '^(?:Press|Release)(?:37|64|107)$' }
+        ($shortcutEvents -join ' ') -match $expected
+    } "Ctrl+Alt+Delete press and release in the RDP session ($stage)"
+    Write-Output "PASS xorgxrdp received Ctrl+Alt+Delete on the active tab ($stage)"
+
+    Invoke-Button '焦点'
+    Wait-For { [PackageTestWindows]::FindFocusedRdpInput($window) -ne [IntPtr]::Zero } 'focus in the RDP input child'
+    $start = @(Get-RdpKeyEvents).Count
+    if (-not [PackageTestWindows]::SendFocusedRdpProbeKey($window)) { throw 'The focused RDP window did not accept the test key.' }
+    Wait-For {
+        ((Get-RdpKeyEvents | Select-Object -Skip $start) -join ' ') -match '(?<!\S)Press38 Release38(?!\S)'
+    } "ordinary key press and release in the focused RDP session ($stage)"
+    Write-Output "PASS the focused RDP input window forwarded an ordinary key to xorgxrdp ($stage)"
+
+    Invoke-Button 'SSH · Fixture SSH'
+    Wait-For { [PackageTestWindows]::HasVisibleChild($window, $ssh.Id) -and -not (Find-Buttons $shortcut) } 'the original SSH tab without the RDP shortcut'
+    if ((Get-SshCount) -ne 1) { throw 'The RDP keyboard test reconnected the original SSH session.' }
+}
 function Get-SshCount { [int](Use-Docker exec $fixture sh -c 'wc -l < /home/probe/shell.log') }
 function Get-SshPtys { Use-Docker exec $fixture cut -d ' ' -f 2 /home/probe/shell.log }
 
@@ -400,7 +474,8 @@ try {
     $closedPort.Bind([Net.IPEndPoint]::new([Net.IPAddress]::Loopback, 0))
     $refusedPort = $closedPort.LocalEndPoint.Port
     $env:MODERNREMOTE_FIXTURE_PASSWORD = 'MR6!' + [Guid]::NewGuid().ToString('N')
-    Use-Docker run --rm --detach --name $fixture --env MODERNREMOTE_FIXTURE_PASSWORD --publish 127.0.0.1::3389 --publish 127.0.0.1::22 $image | Out-Null
+    $recordRdp = if ($VerifyRdpKeyboard) { 1 } else { 0 }
+    Use-Docker run --rm --detach --name $fixture --env MODERNREMOTE_FIXTURE_PASSWORD --env "MODERNREMOTE_FIXTURE_RECORD_RDP=$recordRdp" --publish 127.0.0.1::3389 --publish 127.0.0.1::22 $image | Out-Null
     $started = $true
     $rdpPort = [int]((Use-Docker port $fixture '3389/tcp') -split ':')[-1]
     $sshPort = [int]((Use-Docker port $fixture '22/tcp') -split ':')[-1]
@@ -632,6 +707,7 @@ try {
     }
     Write-MemorySample 'rdp+ssh'
     Write-Output 'PASS native dual session, saved terminal settings, app-local PuTTYNG and Visual C++ runtime'
+    if ($VerifyRdpKeyboard) { Test-RdpShortcut 'initial' }
 
     Invoke-Button '全屏'
     Wait-For { Has-Label '退出全屏' } 'fullscreen'
@@ -660,6 +736,10 @@ try {
     Invoke-Button '重连'
     Wait-ForFixtureRdpLogin 'the RDP reconnect' 2
     if ($ssh.HasExited -or (Get-SshCount) -ne 1) { throw 'RDP reconnection disrupted SSH.' }
+    if ($VerifyRdpKeyboard) {
+        Test-RdpShortcut 'after reconnect'
+        Read-RdpKeyLog | Set-Content -LiteralPath (Join-Path $work 'rdp-key-events.log') -Encoding utf8
+    }
     Invoke-Button '关闭会话' 0
     Wait-For { -not (Has-Label 'RDP · Fixture RDP') } 'RDP tab cleanup'
     Wait-For { Use-Docker exec $fixture sh -c 'pgrep -x -P 1 xrdp > /dev/null || echo closed' } 'the RDP server connection to close'
@@ -683,6 +763,7 @@ try {
     if ($started) {
         & docker logs $fixture 2>&1 | Set-Content -LiteralPath (Join-Path $work 'servers.log') -Encoding utf8
         & docker exec $fixture cat /home/probe/shell.log 2>&1 | Set-Content -LiteralPath (Join-Path $work 'ssh-shell.log') -Encoding utf8
+        if ($VerifyRdpKeyboard) { Read-RdpKeyLog | Set-Content -LiteralPath (Join-Path $work 'rdp-key-events.log') -Encoding utf8 }
     }
     if ($root -and -not $app.HasExited) {
         $root.FindAll('Descendants', [Windows.Automation.Condition]::TrueCondition) |

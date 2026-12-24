@@ -96,6 +96,7 @@ NativeAOT 可执行文件的 `dumpbin /dependents` 匹配 Windows 系统 DLL，�
 
 - Headless MCP 核对了 `Ctrl+Alt+Del` 按钮的无障碍名称、点击反馈和切换到 SSH 时的状态，并在 `700 × 520` 浅色窗口检查工具栏。连接文件回归覆盖了 `RedirectKeys` 的 XML 和 CSV 继承、显式关闭及 JSON 回读。普通 .NET 和 NativeAOT 的 RDP 控件探针均读到默认 `KeyboardHookMode=2`，开启重定向后读到 `1`。 [Windows KeyboardHookMode](https://learn.microsoft.com/en-us/windows/win32/termserv/imsrdpclientsecuredsettings-keyboardhookmode)
 - Windows 11 x64 的 NativeAOT 应用登录回环 xrdp `0.9.21.1` 后，通过 UI Automation 点击工具栏按钮。xorgxrdp `0.9.19` 的 `xinput test-xi2 --root` 记录到 Ctrl、Alt、扩展 Delete 按下及逆序释放。此驱动使用键码 `37`、`64` 和 `107`，并在 Delete 按下前插入一次释放。复跑时在下文的临时 Debian 端点安装 `xinput`，将测试用户的 `.xsession` 设为 `exec stdbuf -oL xinput test-xi2 --root > "$HOME/rdp-key-events.log" 2>&1`。登录后点击按钮，在该文件核对按键。 [ActiveX SendKeys](https://github.com/MicrosoftDocs/win32/blob/docs/desktop-src/TermServ/imsrdpclientnonscriptable-sendkeys.md) · [xorgxrdp 键码映射](https://github.com/neutrinolabs/xorgxrdp/blob/v0.9.19/xrdpkeyb/rdpKeyboard.c#L412-L415)
+- Windows x64 验收包可用 `Test-WindowsPackage.ps1 -ConfirmLoopbackCertificate -VerifyRdpKeyboard` 复跑。在保留一条 OpenSSH 会话时，分别于首次 RDP 登录和断线重连后点击工具栏。脚本核对两个完整的按下和释放序列，再用「焦点」将焦点移入 ActiveX 输入子窗口，验证合成的 `A` 键按下和释放抵达 Xorg。切回 SSH 时核对 RDP 入口已隐藏以及原终端继续在线。事件记录保存在本轮验收目录的 `rdp-key-events.log`。 [Windows GUI 线程焦点读取](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getguithreadinfo)
 - 远端 Windows 安全界面的显示，以及重定向开启时物理键盘的 Windows 组合键是否实际进入远端，仍需用解锁的桌面和 Windows RDP 服务端验证。
 
 ## RDP 声音播放

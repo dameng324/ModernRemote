@@ -3,6 +3,9 @@ set -eu
 
 printf 'probe:%s\n' "${MODERNREMOTE_FIXTURE_PASSWORD:?}" | chpasswd
 unset MODERNREMOTE_FIXTURE_PASSWORD
+if [ "${MODERNREMOTE_FIXTURE_RECORD_RDP:-0}" = '1' ]; then
+    printf '%s\n' 'exec /usr/local/bin/record-rdp.sh' > /home/probe/.xsession
+fi
 mkdir -p /run/sshd
 touch /home/probe/shell.log
 chown probe:probe /home/probe/shell.log
