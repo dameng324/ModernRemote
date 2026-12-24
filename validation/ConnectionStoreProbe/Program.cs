@@ -202,6 +202,38 @@ try
     Reject(() => recoveryStore.Save(new([child with { Parent = null, RdpLoadBalanceInfo = "invalid\rroute" }])));
     Console.WriteLine("PASS XML and CSV RDP routing token, inheritance, explicit default, invalid input and JSON round trip");
 
+    var authXml = Path.Combine(directory.FullName, "server-auth.xml");
+    File.WriteAllText(authXml, """
+        <Connections>
+          <Node Type="Container" Name="Broker" Protocol="RDP" RDPAuthenticationLevel="AuthRequired" UseCredSsp="True">
+            <Node Type="Connection" Name="Inherited" InheritRDPAuthenticationLevel="True" RDPAuthenticationLevel="NoAuth" />
+            <Node Type="Connection" Name="Warn" RDPAuthenticationLevel="WarnOnFailedAuth" />
+            <Node Type="Connection" Name="Legacy" RDPAuthenticationLevel="NoAuth" UseCredSsp="False" />
+          </Node>
+        </Connections>
+        """);
+    var authenticationDiagnostics = new ImportDiagnostics();
+    var authEntries = ConnectionImport.Read(authXml, [], authenticationDiagnostics);
+    Require(ConnectionStore.Resolve(authEntries[1], authEntries).RdpServerAuthentication == RdpServerAuthentication.Require,
+        "inherited strict certificate verification is preserved");
+    Require(ConnectionStore.Resolve(authEntries[2], authEntries).RdpServerAuthentication == RdpServerAuthentication.Warn,
+        "an explicit warning option overrides its parent");
+    Require(ConnectionStore.Resolve(authEntries[3], authEntries).RdpServerAuthentication == RdpServerAuthentication.Require
+        && authenticationDiagnostics.Messages.Count() == 2, "legacy disabled checks report the change and keep the inherited policy");
+    var authCsv = Path.Combine(directory.FullName, "server-auth.csv");
+    File.WriteAllText(authCsv, "Name;Id;Parent;NodeType;Hostname;Protocol;RDPAuthenticationLevel;InheritRDPAuthenticationLevel\n"
+        + "Required;1;;Connection;localhost;RDP;1;False\n"
+        + "Unknown;2;;Connection;localhost;RDP;unknown;False\n"
+        + "Legacy;3;;Connection;localhost;RDP;0;False\n");
+    recoveryStore.Save(new(ConnectionCsv.Read(authCsv, []).Select(row => row.Entry).ToList()));
+    var reloadedAuth = recoveryStore.Load(out _).Entries;
+    Require(reloadedAuth[0].RdpServerAuthentication == RdpServerAuthentication.Require &&
+        reloadedAuth[1].RdpServerAuthentication == RdpServerAuthentication.Require, "strict and unrecognized authentication survive the JSON round trip");
+    Require(ConnectionStore.Resolve(reloadedAuth[2], reloadedAuth).RdpServerAuthentication == RdpServerAuthentication.Warn,
+        "legacy disabled verification without a parent resolves to the warning policy");
+    Reject(() => recoveryStore.Save(new([child with { Parent = null, RdpServerAuthentication = (RdpServerAuthentication)0 }])));
+    Console.WriteLine("PASS XML and CSV RDP server authentication, migration of legacy settings, and JSON round trip");
+
     var gatewayAccountCsv = Path.Combine(directory.FullName, "gateway-account.csv");
     File.WriteAllText(gatewayAccountCsv,
         "Name;Id;Parent;NodeType;Hostname;Protocol;RDGatewayUseConnectionCredentials;RDGatewayUsername;RDGatewayDomain;RDGatewayPassword\n"

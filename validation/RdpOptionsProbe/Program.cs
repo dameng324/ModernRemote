@@ -27,6 +27,8 @@ internal static class Program
                 Native.Check(owner.PutUiParentWindowHandle(host));
                 Native.Check(owner.GetUiParentWindowHandle(out var dialogOwner));
                 Require(dialogOwner == host, "the control owns modal dialogs through the supplied window");
+                using (var advanced = client.GetObject("AdvancedSettings9", wrappers))
+                    Console.WriteLine($"Windows ActiveX defaults: AuthenticationLevel={advanced.GetInt32("AuthenticationLevel")}, EnableCredSspSupport={advanced.GetBoolean("EnableCredSspSupport")}");
                 CheckOptions(client, wrappers);
             }
             finally
@@ -64,6 +66,8 @@ internal static class Program
         }
         using var settings = client.GetObject("AdvancedSettings9", wrappers);
         Require(settings.GetInt32("RDPPort") == 3390 && settings.GetBoolean("SmartSizing"), "port and sizing");
+        Require(settings.GetInt32("AuthenticationLevel") == 2 && settings.GetBoolean("EnableCredSspSupport"),
+            "default RDP asks on server identity failure and negotiates CredSSP");
         Require(settings.GetInt32("overallConnectionTimeout") == RdpOptions.ConnectionTimeoutSeconds, "ActiveX owns its connection timeout");
         Require(!settings.GetBoolean("RedirectClipboard") && settings.GetBoolean("RedirectDrives")
             && settings.GetBoolean("RedirectPrinters") && settings.GetBoolean("RedirectPorts")
@@ -76,13 +80,17 @@ internal static class Program
         RdpOptions.Apply(client, wrappers, target with
         {
             RdpAdminSession = true, RdpDisplay = new(RdpDisplayMode.Fixed, 1440, 900),
+            RdpServerAuthentication = RdpServerAuthentication.Require,
         }, viewport: (800, 600));
         Require(settings.GetBoolean("ConnectToAdministerServer"), "admin session is passed to ActiveX");
         Require(client.GetInt32("DesktopWidth") == 1440 && client.GetInt32("DesktopHeight") == 900,
             "fixed resolution overrides the viewport");
+        Require(settings.GetInt32("AuthenticationLevel") == 1 && settings.GetBoolean("EnableCredSspSupport"),
+            "strict server authentication and CredSSP are passed to ActiveX");
         RdpOptions.Apply(client, wrappers, target, viewport: (800, 600));
         Require(!settings.GetBoolean("ConnectToAdministerServer") && client.GetInt32("DesktopWidth") == 800
             && client.GetInt32("DesktopHeight") == 600, "normal mode uses viewport dimensions and resets admin mode");
+        Require(settings.GetInt32("AuthenticationLevel") == 2, "normal mode restores the warning policy");
         using var secured = client.GetObject("SecuredSettings2", wrappers);
         Require(secured.GetInt32("KeyboardHookMode") == 2, "default keyboard mode remains full-screen only");
         RdpOptions.Apply(client, wrappers, target with { RedirectKeys = true });
@@ -105,7 +113,7 @@ internal static class Program
         RdpOptions.Apply(client, wrappers, gatewayTarget with { GatewayAuthentication = RdpGatewayAuthentication.SmartCard });
         Require(transport.GetInt32("GatewayCredSharing") == 0 && transport.GetInt32("GatewayCredsSource") == 1
             && transport.GetInt32("GatewayUserSelectedCredsSource") == 1, "smart card remains separate from the desktop password");
-        Console.WriteLine("PASS ActiveX gateway modes, credentials, device and key redirection, desktop dimensions and admin session");
+        Console.WriteLine("PASS ActiveX gateway modes, credentials, redirection, dimensions, administration and server authentication");
     }
 
     private static void Require(bool condition, string description)

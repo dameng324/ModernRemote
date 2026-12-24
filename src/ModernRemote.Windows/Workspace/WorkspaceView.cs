@@ -206,6 +206,9 @@ public sealed partial class WorkspacePage
             DescribeField(draft.Domain, effective.Domain, SourceOf(item => item.Domain is not null)),
             DescribeField(draft.Gateway, effective.Gateway, SourceOf(item => item.Gateway is not null)),
             DescribeField(draft.RdpLoadBalanceInfo, effective.RdpLoadBalanceInfo, SourceOf(item => item.RdpLoadBalanceInfo is not null)),
+            draft.ServerAuthentication is { } serverAuthentication
+                ? ServerAuthenticationLabel(serverAuthentication)
+                : $"{SourceOf(item => item.RdpServerAuthentication.HasValue)} · {ServerAuthenticationLabel(effective.RdpServerAuthentication)}",
             gatewayMode, gatewayAuthentication, gatewayPasswordLabel,
             DescribeField(draft.GatewayUser, effective.GatewayUser, SourceOf(item => item.GatewayUser is not null)),
             DescribeField(draft.GatewayDomain, effective.GatewayDomain, SourceOf(item => item.GatewayDomain is not null)),
@@ -237,6 +240,16 @@ public sealed partial class WorkspacePage
         RdpDisplayMode.SmartSize => "智能缩放",
         RdpDisplayMode.Fullscreen => "连接时全屏",
         _ => "随窗口",
+    };
+
+    private static string ServerAuthenticationLabel(RdpServerAuthentication mode)
+        => mode == RdpServerAuthentication.Require ? "必须验证成功" : "验证失败时询问";
+
+    private static RdpServerAuthentication? NextServerAuthentication(RdpServerAuthentication? value) => value switch
+    {
+        RdpServerAuthentication.Require => RdpServerAuthentication.Warn,
+        RdpServerAuthentication.Warn => null,
+        _ => RdpServerAuthentication.Require,
     };
 
     private static void CycleDisplayMode(ConnectionDraft draft) => draft.DisplayMode = draft.DisplayMode switch
@@ -325,7 +338,7 @@ public sealed partial class WorkspacePage
     private sealed record FieldDescription(string Hint, string Label, string Effective);
     private sealed record EditorDescription(ConnectionEntry Entry, ConnectionTarget Effective, bool Known, string Title,
         string Location, string Protocol, string PortHint, string PasswordLabel, FieldDescription Host, FieldDescription User,
-        FieldDescription Domain, FieldDescription Gateway, FieldDescription RdpLoadBalanceInfo, string GatewayMode, string GatewayAuthentication,
+        FieldDescription Domain, FieldDescription Gateway, FieldDescription RdpLoadBalanceInfo, string ServerAuthentication, string GatewayMode, string GatewayAuthentication,
         string GatewayPasswordLabel, FieldDescription GatewayUser, FieldDescription GatewayDomain, FieldDescription SshHostKey,
         FieldDescription PuttySession,
         string DisplayMode, string AutomaticResize, string AdminSession,

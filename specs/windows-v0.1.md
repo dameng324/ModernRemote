@@ -8,7 +8,7 @@
 | --- | --- |
 | 连接工作区 | 可搜索、折叠和调整宽度的连接树。会话栏提供临时连接入口，主题和设置放在左下角。工作区获得焦点时，支持 `Ctrl+T` 打开临时连接，`Ctrl+PageUp` 和 `Ctrl+PageDown` 切换会话，`Esc` 关闭弹窗或退出全屏。原生会话有焦点时由协议客户端处理按键。 |
 | 会话标签 | 支持并行会话、切换、关闭、重连和全屏。切换标签保持会话在线。标签超出可见宽度时可以横向滚动，「临时连接」固定在会话栏右侧。重连保存的连接时读取当前配置，沿用已有标签。会话工具栏显示连接状态，已连接的 RDP 标签可从工具栏发送 `Ctrl+Alt+Del`。RDP 断开后保留系统原因供排查。支持显示更新的 RDP 服务端在视口尺寸稳定后更新远端分辨率，其他服务端由 ActiveX 缩放画面。停靠和浮动窗口等现有工作流可先沿用上游界面，后续按使用频率逐步迁移。 |
-| 属性编辑 | 常用字段直接可见，高级选项按协议分组。明确展示属性的继承来源和当前有效值。RDP 高级选项支持显示模式、自动调整分辨率、管理会话、负载均衡令牌、网关地址、网关模式、网关认证，以及 Windows 组合键、剪贴板、驱动器、打印机、串口和并口及智能卡重定向。 |
+| 属性编辑 | 常用字段直接可见，高级选项按协议分组。明确展示属性的继承来源和当前有效值。RDP 高级选项支持显示模式、自动调整分辨率、管理会话、服务器身份验证、负载均衡令牌、网关地址、网关模式、网关认证，以及 Windows 组合键、剪贴板、驱动器、打印机、串口和并口及智能卡重定向。 |
 | 连接文件 | 以 mRemoteNG v1.76.20 和上游 XML v2.6 示例为兼容基准，验证读取、编辑、保存和回读。保留文件夹层级、连接 ID、继承和已支持的协议设置。本地保存保留上一份文件备份。通过正常解锁和导出获得的密码迁移到 Windows 凭据管理器。导入有缺项时，结果列出待补密码的连接数量、其他协议和已识别的未迁移设置。无法解析的文件在导入窗口内显示错误，保留已有连接。 |
 | 保存和查看密码 | 勾选「记住新密码」并保存属性时，把输入的密码保存到 Windows 凭据管理器。已有凭据可用于连接。点击查看或复制密码时，由 Windows Hello 验证当前用户。 |
 | 协议与工具 | 优先接入 RDP 和 SSH。其余协议、外部工具、导入导出、插件和特殊配置通过所选上游版本列清单。允许暂用旧界面维持相应工作流，正式发布前逐项核对。 |
@@ -29,6 +29,7 @@
 | 连接树、属性继承、快速连接、多会话 | 工作区支持目录移动、字段继承与显式留空、临时连接和标签。 |
 | RDP、SSH2 | SSH2 映射为 SSH。RDP 与 SSH 已完成回环联调，正式发布以 Windows 桌面验收为准。 |
 | RDP 显示与管理会话 | 从 XML 和 CSV 导入随窗口、固定分辨率、智能缩放、连接时全屏、自动调整分辨率及管理会话，并保留继承及显式覆盖。导入无法识别的分辨率时报告并按继承值或默认值处理。旧版 XML 的 `ConnectToConsole` 与 `InheritUseConsoleSession` 映射为 ActiveX 的管理会话选项。 |
+| RDP 服务器身份验证 | 从 XML、CSV 导入「必须验证成功」和「验证失败时询问」，并保留继承。旧版跳过验证的设置改用继承策略，默认验证失败时询问，迁移结果说明变化。显式设置无法识别时要求验证成功，迁移结果提示核对。 |
 | RDP 负载均衡 | 从 XML 和 CSV 导入 `LoadBalanceInfo` 和继承规则。属性页输入连接代理提供的令牌值，例如 `tsv://` 开头的集合标识。支持单行、最多 203 个 UTF-8 字节。连接时通过 ActiveX 发送，并补上协议要求的 CRLF。显式留空使用控件的默认路由字段。 |
 | 已保存的 PuTTY 会话 | 从 XML 和 CSV 读取 `PuttySession`，保留目录继承及恢复默认设置的显式覆盖。导入与 JSON 导出仅记录会话名称，Windows 会话适配器读取当前用户下的本机 PuTTY 配置。 |
 | RD Gateway、RDP 重定向 | 从 XML 和 CSV 导入「不使用」「始终使用」「直连失败时使用」三种网关模式，以及 Windows 组合键、驱动器、打印机、串口和并口、智能卡的重定向设置，保留相应继承规则。网关认证可由 Windows 提示、使用远程主机凭据、使用独立网关凭据或使用智能卡。从 mRemoteNG 导入对应的认证来源、独立用户名和域，保留继承规则。 |
@@ -39,6 +40,8 @@
 上游基准与样例见 [mRemoteNG v1.76.20](https://github.com/mRemoteNG/mRemoteNG/releases/tag/v1.76.20)、[协议列表](https://github.com/mRemoteNG/mRemoteNG/blob/068f5942e73a0b4e3c461d861216788ac5a4958a/mRemoteV1/Connection/Protocol/ProtocolType.cs)和[验证记录](../validation/README.md#连接文件回归)。
 
 RDP 自定义负载均衡令牌作为 UTF-8 字节通过 ActiveX 的 `LoadBalanceInfo` 发送。连接文件保存令牌内容，保留空格和 Unicode。字节上限为 X.224 报头和可选协商数据预留空间。导入无效令牌时在导入结果中报告。 [ActiveX 负载均衡属性](https://learn.microsoft.com/en-us/windows/win32/termserv/imsrdpclientadvancedsettings-loadbalanceinfo) · [X.224 路由字段](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-rdpbcgr/18a27ef9-6f9a-4501-b000-94b1fe3c2c10)
+
+新连接及没有保存服务器身份验证策略的现有 ModernRemote 连接，在 Windows 验证失败时会显示系统提示。选择「必须验证成功」时，Windows 拒绝未经验证的服务器。RDP 启用 CredSSP，按服务端和 Windows 策略协商网络级别身份验证，导入曾关闭 CredSSP 的连接时显示提示。 [ActiveX 服务器身份验证](https://learn.microsoft.com/en-us/windows/win32/termserv/imsrdpclientadvancedsettings4-authenticationlevel) · [ActiveX CredSSP](https://learn.microsoft.com/en-us/windows/win32/termserv/imsrdpclientadvancedsettings6-enablecredsspsupport)
 
 PuTTYNG 先读取保存的会话，再应用 ModernRemote 的 SSH 协议、主机和端口。填写了用户名时使用连接条目的用户名。终端、密钥文件、代理等其余选项沿用本机 PuTTY 会话。主机身份按连接条目的目标核对。连接指纹和 PuTTY 会话的手动信任清单同时存在时，提示用户选择一处配置，避免 PuTTYNG 将两份清单合并。会话不存在或名称超出当前 Windows 代码页时，连接会显示具体原因。 [mRemoteNG 的 PuTTY 参数](https://github.com/mRemoteNG/mRemoteNG/blob/068f5942e73a0b4e3c461d861216788ac5a4958a/mRemoteV1/Connection/Protocol/PuttyBase.cs)
 

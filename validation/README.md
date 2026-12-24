@@ -31,6 +31,8 @@
 pwsh -NoProfile -File validation/Test-WindowsPackage.ps1 -Package artifacts/ModernRemote-win-x64-validation.zip
 ```
 
+完整双协议测试需要可交互的桌面。回环 xrdp 每轮生成独立 TLS 证书，脚本打印其指纹。Windows 显示证书提示时，核对本轮证书后可确认这次连接。追加 `-RejectUntrustedRdp` 可验证严格拒绝、默认警告及取消，随后复验 SSH 和退出清理，无需接受证书。
+
 脚本将验收包解压到独立目录，启动仅绑定到 `127.0.0.1` 的 xrdp 和 OpenSSH。它从服务端核对登录次数、交互式 PTY 及已保存的 PuTTY 终端设置，并核对进程实际加载的 RDP ActiveX、PuTTYNG 路径和包内 Visual C++ 运行库。运行中检查 WebView、Chromium 和共享 .NET 运行时模块。通过 UI Automation 验证全屏、弹窗遮挡、三轮标签切换、RDP 连接失败、断开重连与原生进程退出。
 
 每轮创建独立配置、临时 Windows 凭据和 PuTTY 会话，结束后清理合成凭据、会话和容器。解压文件及失败时的诊断日志保存在 `artifacts/package-test-*`。这项自动检查使用 xrdp，Windows RDP 服务端、RD Gateway、Windows Hello PIN、前台输入和跨显示器 DPI 继续按首版规格单独验收。
@@ -90,6 +92,12 @@ NativeAOT 可执行文件的 `dumpbin /dependents` 匹配 Windows 系统 DLL，�
 ```powershell
 pwsh -NoProfile -File validation/Test-RdpRoutingToken.ps1 -Executable artifacts/ModernRemote-rdp-routing-aot/ModernRemote.exe
 ```
+
+## RDP 服务器身份验证
+
+- Windows 11 上的 ActiveX 控件初始值为 `AuthenticationLevel=0` 且 CredSSP 关闭。普通 .NET 和 NativeAOT 选项探针读取了应用实际生效的两个策略，默认警告为 `2`，要求验证成功为 `1`，两者都启用 CredSSP。存储回归覆盖 XML、CSV、继承、旧版跳过验证提示以及 JSON 保存回读。Headless MCP 复验了宽窄窗口中的配置及导出回读。 [ActiveX 服务器身份验证](https://learn.microsoft.com/en-us/windows/win32/termserv/imsrdpclientadvancedsettings4-authenticationlevel)
+- 在 Windows 11 x64 上，NativeAOT 连接使用临时自签名证书的回环 xrdp。严格模式显示不可继续的证书拒绝对话框，关闭提示后显示断开代码 `263`。默认模式显示证书警告，取消后结束连接。两轮 xrdp 均未登录。服务端日志显示客户端提供 `HYBRID` 和 `HYBRID_EX`，所测端点选择 TLS。验证过程中保持系统信任存储原样，并完成 OpenSSH 实际登录和退出清理。
+- 使用 `Test-WindowsPackage.ps1 -RejectUntrustedRdp` 可复跑上述检查。批准已知测试证书后的完整双协议用例及 Windows 服务端的 NLA 登录仍需在解锁的测试桌面验收。
 
 ## RD Gateway 与设备重定向
 

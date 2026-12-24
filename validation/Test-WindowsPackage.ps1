@@ -1,7 +1,10 @@
 #Requires -Version 7.2
 
 [CmdletBinding()]
-param([string]$Package = (Join-Path $PSScriptRoot '../artifacts/ModernRemote-win-x64-validation.zip'))
+param(
+    [string]$Package = (Join-Path $PSScriptRoot '../artifacts/ModernRemote-win-x64-validation.zip'),
+    [switch]$RejectUntrustedRdp
+)
 
 $ErrorActionPreference = 'Stop'
 if (-not $IsWindows) { throw 'Run the package test in a Windows desktop session with a local Linux Docker engine.' }
@@ -29,8 +32,8 @@ if ($unexpected) { throw "Unexpected package files: $($unexpected.Name -join ', 
 Write-Output "PACKAGE bytes=$((Get-Item -LiteralPath $archive).Length) sha256=$((Get-FileHash -LiteralPath $archive).Hash) source=$($build.SourceCommit)"
 Write-Output "PROBE directory=$work"
 
-function Wait-For([scriptblock]$condition, [string]$description) {
-    $deadline = [DateTime]::UtcNow.AddSeconds(40)
+function Wait-For([scriptblock]$condition, [string]$description, [int]$timeoutSeconds = 40) {
+    $deadline = [DateTime]::UtcNow.AddSeconds($timeoutSeconds)
     while ($true) {
         try { if (& $condition) { return } }
         catch [Windows.Automation.ElementNotAvailableException] { } # A render can replace the UI Automation tree.
@@ -55,6 +58,7 @@ public static class PackageTestWindows
     [DllImport("user32.dll")] private static extern bool EnumChildWindows(IntPtr parent, ChildCallback action, IntPtr state);
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr window, out uint pid);
     [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr window);
+    [DllImport("user32.dll", ExactSpelling = true)] private static extern bool PostMessageW(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
 
     public static bool HasVisibleChild(IntPtr parent, uint pid)
     {
@@ -66,6 +70,13 @@ public static class PackageTestWindows
             return !visible;
         }, IntPtr.Zero);
         return visible;
+    }
+
+    public static bool CloseOwnedDialog(IntPtr window, uint pid)
+    {
+        const uint close = 0x0010;
+        return window != IntPtr.Zero && GetWindowThreadProcessId(window, out var actual) != 0 &&
+            actual == pid && PostMessageW(window, close, IntPtr.Zero, IntPtr.Zero);
     }
 }
 '@
@@ -83,6 +94,17 @@ function Has-Label([string]$prefix) {
     $root = [Windows.Automation.AutomationElement]::FromHandle($window)
     $root.FindAll('Descendants', [Windows.Automation.Condition]::TrueCondition) |
         ForEach-Object { $_.Current.Name } | Where-Object { ([string]$_).StartsWith($prefix, [StringComparison]::Ordinal) } | Select-Object -First 1
+}
+
+function Find-CertificateDialog([string]$message) {
+    $root = [Windows.Automation.AutomationElement]::FromHandle($window)
+    $root.FindAll('Descendants', [Windows.Automation.Condition]::TrueCondition) |
+        Where-Object { $_.Current.Name -in @('Remote Desktop Connection', '远程桌面连接') } |
+        Where-Object {
+            $labels = $_.FindAll('Descendants', [Windows.Automation.Condition]::TrueCondition) |
+                ForEach-Object { $_.Current.Name }
+            $labels -match $message
+        } | Select-Object -First 1
 }
 
 function Get-RdpCount { [int](Use-Docker exec $fixture sh -c 'grep -c "xrdp_wm_log_msg: login successful" /var/log/xrdp.log || :') }
@@ -103,6 +125,7 @@ $oldDataDirectory = $env:MODERNREMOTE_DATA_DIR
 $oldPutty = $env:MODERNREMOTE_PUTTYNG
 $oldPassword = $env:MODERNREMOTE_FIXTURE_PASSWORD
 $oldPlatform = $env:AWAUI_PLATFORM
+$rdpAuthentication = if ($RejectUntrustedRdp) { 'Require' } else { 'Warn' }
 $closedPort = [Net.Sockets.Socket]::new('InterNetwork', 'Stream', 'Tcp')
 $app = $ssh = $root = $null
 $started = $saved = $sessionSaved = $false
@@ -128,9 +151,12 @@ try {
     finally { $key.Dispose() }
     @{
         Entries = @(
-            @{ Id = [Guid]::NewGuid(); Name = 'Fixture RDP'; Host = '127.0.0.1'; Port = $rdpPort; Protocol = 'RDP'; User = 'probe'; Credential = $credential; RedirectClipboard = $false; RdpLoadBalanceInfo = 'tsv://fixture' }
+            @{ Id = [Guid]::NewGuid(); Name = 'Fixture RDP'; Host = '127.0.0.1'; Port = $rdpPort; Protocol = 'RDP'; User = 'probe'; Credential = $credential; RedirectClipboard = $false; RdpLoadBalanceInfo = 'tsv://fixture'; RdpServerAuthentication = $rdpAuthentication }
             @{ Id = [Guid]::NewGuid(); Name = 'Fixture SSH'; Host = '127.0.0.1'; Port = $sshPort; Protocol = 'SSH'; User = 'probe'; Credential = $credential; SshHostKey = $fingerprint; PuttySession = $puttySession }
             @{ Id = [Guid]::NewGuid(); Name = 'Refused RDP'; Host = '127.0.0.1'; Port = $refusedPort; Protocol = 'RDP'; RedirectClipboard = $false }
+            if ($RejectUntrustedRdp) {
+                @{ Id = [Guid]::NewGuid(); Name = 'Default RDP'; Host = '127.0.0.1'; Port = $rdpPort; Protocol = 'RDP'; User = 'probe'; Credential = $credential; RedirectClipboard = $false }
+            }
         )
     } | ConvertTo-Json -Depth 4 | Set-Content -Encoding utf8 (Join-Path $config 'connections.json')
     $env:MODERNREMOTE_DATA_DIR = $config
@@ -145,9 +171,56 @@ try {
     $clock.Stop()
     Write-MemorySample 'empty'
 
+    if (-not $RejectUntrustedRdp) {
+        Write-Host '如 Windows 显示证书提示，请核对本轮回环测试端点的证书指纹。只需确认这一次测试连接。'
+        Use-Docker exec $fixture openssl x509 -in /etc/xrdp/fixture-cert.pem -noout -fingerprint -sha256 | Out-Host
+        Use-Docker exec $fixture openssl x509 -in /etc/xrdp/fixture-cert.pem -noout -fingerprint -sha1 | Out-Host
+    }
     Invoke-Button '打开' 0
-    Wait-For { (Has-Label "127.0.0.1:$rdpPort · 已连接") -and (Get-RdpCount) -eq 1 } 'the xrdp session'
-    Write-MemorySample 'rdp'
+    if ($RejectUntrustedRdp) {
+        $rejection = 'You cannot proceed because authentication is required|因为需要身份验证|因为要求身份验证'
+        Wait-For { Find-CertificateDialog $rejection } 'the Windows certificate rejection dialog'
+        $notice = Find-CertificateDialog $rejection
+        $label = [Windows.Automation.AutomationElement]::NameProperty
+        $confirmation = [Windows.Automation.OrCondition]::new(
+            [Windows.Automation.PropertyCondition]::new($label, 'OK'),
+            [Windows.Automation.PropertyCondition]::new($label, '确定')
+        )
+        $acknowledged = $false
+        foreach ($dismiss in $notice.FindAll('Descendants', $confirmation)) {
+            $invoke = $null
+            if ($dismiss.TryGetCurrentPattern([Windows.Automation.InvokePattern]::Pattern, [ref]$invoke)) {
+                $invoke.Invoke()
+                $acknowledged = $true
+                break
+            }
+        }
+        if (-not $acknowledged -and -not [PackageTestWindows]::CloseOwnedDialog($notice.Current.NativeWindowHandle, $app.Id)) {
+            throw 'Could not close the certificate rejection dialog.'
+        }
+        Wait-For { Has-Label "127.0.0.1:$rdpPort · 连接失败" } 'strict authentication to refuse the untrusted certificate'
+        if ((Get-RdpCount) -ne 0) { throw 'The untrusted RDP server logged in a user.' }
+        $reason = Has-Label 'RDP 连接已断开（'
+        $protocol = Use-Docker exec $fixture grep 'requested.*HYBRID.*selected.*SSL' /var/log/xrdp.log
+        if (-not $reason -or -not $protocol) { throw 'Missing RDP disconnect or TLS/NLA negotiation diagnostics.' }
+        Write-Output "PASS untrusted RDP refused before login ($reason)"
+        Write-Output $protocol
+        Invoke-Button '关闭会话'
+        Invoke-Button '打开' 3
+        $warning = 'Do you want to connect|是否仍要连接|仍然连接'
+        Wait-For { Find-CertificateDialog $warning } 'the default policy to warn about the untrusted certificate'
+        $notice = Find-CertificateDialog $warning
+        if (-not [PackageTestWindows]::CloseOwnedDialog($notice.Current.NativeWindowHandle, $app.Id)) {
+            throw 'Could not close the default RDP certificate warning without accepting it.'
+        }
+        Wait-For { Has-Label "127.0.0.1:$rdpPort · 连接失败" } 'the canceled connection under the default policy'
+        if ((Get-RdpCount) -ne 0) { throw 'RDP reached the server login without certificate approval.' }
+        Write-Output 'PASS default RDP prompts for an untrusted certificate and does not log in when canceled'
+        Invoke-Button '关闭会话'
+    } else {
+        Wait-For { (Has-Label "127.0.0.1:$rdpPort · 已连接") -and (Get-RdpCount) -eq 1 } 'the xrdp session' 90
+        Write-MemorySample 'rdp'
+    }
     Invoke-Button '打开' 1
     Wait-For {
         Get-CimInstance Win32_Process -Filter "ParentProcessId=$($app.Id) AND Name='PuTTYNG.exe'"
@@ -166,6 +239,14 @@ try {
     $unexpectedModules = ($app.Modules.ModuleName + $ssh.Modules.ModuleName) |
         Where-Object { $_ -match "$browser|^(coreclr|hostfxr|hostpolicy)\.dll$" }
     if ($unexpectedModules) { throw "Unexpected runtime modules: $($unexpectedModules -join ', ')" }
+    if ($RejectUntrustedRdp) {
+        Write-MemorySample 'ssh'
+        Write-Output 'PASS SSH after RDP authentication failure, saved terminal settings and app-local Visual C++ runtime'
+        Invoke-Button '关闭窗口'
+        Wait-For { $app.HasExited -and $ssh.HasExited } 'ModernRemote and PuTTYNG to exit'
+        Write-Output 'PASS native process cleanup'
+        return
+    }
     Write-MemorySample 'rdp+ssh'
     Write-Output 'PASS native dual session, saved terminal settings, app-local PuTTYNG and Visual C++ runtime'
 
@@ -194,7 +275,7 @@ try {
     Use-Docker exec $fixture pkill -TERM -x -P 1 xrdp
     Wait-For { Has-Label "127.0.0.1:$rdpPort · 已关闭" } 'the server-initiated RDP disconnect'
     Invoke-Button '重连'
-    Wait-For { (Has-Label "127.0.0.1:$rdpPort · 已连接") -and (Get-RdpCount) -eq 2 } 'the RDP reconnect'
+    Wait-For { (Has-Label "127.0.0.1:$rdpPort · 已连接") -and (Get-RdpCount) -eq 2 } 'the RDP reconnect' 90
     if ($ssh.HasExited -or (Get-SshCount) -ne 1) { throw 'RDP reconnection disrupted SSH.' }
     Invoke-Button '关闭会话' 0
     Wait-For { -not (Has-Label 'RDP · Fixture RDP') } 'RDP tab cleanup'

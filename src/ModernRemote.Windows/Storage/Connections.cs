@@ -12,6 +12,9 @@ internal enum RdpGatewayMode { Never, Always, Detect }
 [JsonConverter(typeof(JsonStringEnumConverter<RdpGatewayAuthentication>))]
 internal enum RdpGatewayAuthentication { Prompt, SameAsHost, Separate, SmartCard }
 
+[JsonConverter(typeof(JsonStringEnumConverter<RdpServerAuthentication>))]
+internal enum RdpServerAuthentication { Require = 1, Warn = 2 }
+
 [JsonConverter(typeof(JsonStringEnumConverter<RdpDisplayMode>))]
 internal enum RdpDisplayMode { FitToWindow, SmartSize, Fullscreen, Fixed }
 
@@ -61,6 +64,7 @@ internal sealed record ConnectionEntry(Guid Id, Guid? Parent, bool Folder, strin
     public bool? RdpAutomaticResize { get; init; }
     public bool? RdpAdminSession { get; init; }
     public string? RdpLoadBalanceInfo { get; init; }
+    public RdpServerAuthentication? RdpServerAuthentication { get; init; }
     public string? Gateway { get; init; }
     public RdpGatewayMode? GatewayMode { get; init; }
     public RdpGatewayAuthentication? GatewayAuthentication { get; init; }
@@ -93,6 +97,7 @@ internal sealed record ConnectionTarget(string Name, string Protocol, string Hos
     public bool RdpAutomaticResize { get; init; } = true;
     public bool RdpAdminSession { get; init; }
     public string RdpLoadBalanceInfo { get; init; } = "";
+    public RdpServerAuthentication RdpServerAuthentication { get; init; } = RdpServerAuthentication.Warn;
     public RdpGatewayMode GatewayMode { get; init; }
     public RdpGatewayAuthentication GatewayAuthentication { get; init; }
     public string GatewayUser { get; init; } = "";
@@ -196,6 +201,8 @@ internal sealed class ConnectionStore(string directory)
             RdpAutomaticResize = chain.Select(item => item.RdpAutomaticResize).FirstOrDefault(value => value.HasValue) ?? true,
             RdpAdminSession = chain.Select(item => item.RdpAdminSession).FirstOrDefault(value => value.HasValue) ?? false,
             RdpLoadBalanceInfo = chain.Select(item => item.RdpLoadBalanceInfo).FirstOrDefault(value => value is not null) ?? "",
+            RdpServerAuthentication = chain.Select(item => item.RdpServerAuthentication).FirstOrDefault(value => value.HasValue)
+                ?? RdpServerAuthentication.Warn,
             GatewayMode = gatewayMode,
             GatewayAuthentication = chain.Select(item => item.GatewayAuthentication).FirstOrDefault(value => value.HasValue)
                 ?? RdpGatewayAuthentication.Prompt,
@@ -300,6 +307,7 @@ internal static class ConnectionImport
                 RdpAutomaticResize = ReadFlag(node, "AutomaticResize"),
                 RdpAdminSession = ReadRdpAdminSession(name => (string?)node.Attribute(name)),
                 RdpLoadBalanceInfo = ReadRdpLoadBalanceInfo(ReadValue(node, "LoadBalanceInfo"), diagnostics),
+                RdpServerAuthentication = ReadRdpServerAuthentication(ReadValue(node, "RDPAuthenticationLevel"), diagnostics),
                 Gateway = ReadValue(node, "RDGatewayHostname")?.Trim(),
                 GatewayMode = ReadGatewayMode(ReadValue(node, "RDGatewayUsageMethod"), diagnostics),
                 GatewayAuthentication = gatewayAuth,
@@ -396,6 +404,22 @@ internal static class ConnectionImport
         return null;
     }
 
+    internal static RdpServerAuthentication? ReadRdpServerAuthentication(string? value, ImportDiagnostics? diagnostics)
+    {
+        switch (value?.Trim().ToUpperInvariant())
+        {
+            case "AUTHREQUIRED" or "1": return RdpServerAuthentication.Require;
+            case "WARNONFAILEDAUTH" or "2": return RdpServerAuthentication.Warn;
+            case null or "": return null;
+            case "NOAUTH" or "0":
+                diagnostics?.Add("旧版 RDP 跳过服务器身份验证的设置已改用继承策略，默认在验证失败时询问");
+                return null;
+            default:
+                diagnostics?.Add("RDP 服务器身份验证策略无法识别，已要求验证成功");
+                return RdpServerAuthentication.Require;
+        }
+    }
+
     internal static string? ReadPuttySession(string? value)
         => string.Equals(value, "Default Settings", StringComparison.OrdinalIgnoreCase) ? "" : value;
 }
@@ -409,6 +433,8 @@ internal sealed class ImportDiagnostics
 
     internal void CheckFields(Func<string, string?> value)
     {
+        if (bool.TryParse(value("UseCredSsp"), out var credSsp) && !credSsp)
+            Add("RDP 的 CredSSP 已启用，按服务器能力协商网络级别身份验证");
         if (!string.IsNullOrEmpty(value("PreExtApp")) || !string.IsNullOrEmpty(value("PostExtApp")) || !string.IsNullOrEmpty(value("ExtApp")))
             Add("外部工具关联未迁移");
     }
@@ -452,6 +478,8 @@ internal static class EntryLookup
                 throw new InvalidDataException("连接文件含有无法识别的 RDP 桌面尺寸。");
             if (entry.RdpLoadBalanceInfo is { } token && !RdpRoutingToken.IsValid(token))
                 throw new InvalidDataException("连接文件含有无效的 RDP 负载均衡令牌。");
+            if (entry.RdpServerAuthentication is { } serverAuthentication && !Enum.IsDefined(serverAuthentication))
+                throw new InvalidDataException("连接文件含有无法识别的 RDP 服务器身份验证策略。");
             if (!nodes.TryAdd(entry.Id, entry))
                 throw new InvalidDataException("连接文件含有重复 ID。");
         }

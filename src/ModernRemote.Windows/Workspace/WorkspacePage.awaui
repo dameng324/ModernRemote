@@ -201,16 +201,21 @@
                                             Change="@(value => UpdateText(() => draft.Gateway, next => draft.Gateway = next, value))"
                                             ChangeOverride="@(() => OverrideText(() => draft.Gateway, next => draft.Gateway = next, editor.Gateway.Effective))" />
                                     </div>
-                                    @if (draft.EditingRdpLoadBalanceInfo || draft.RdpLoadBalanceInfo != draft.Entry.RdpLoadBalanceInfo || editor.Effective.RdpLoadBalanceInfo.Length != 0)
+                                    @{ var showRoutingToken = draft.EditingRdpLoadBalanceInfo || draft.RdpLoadBalanceInfo != draft.Entry.RdpLoadBalanceInfo || editor.Effective.RdpLoadBalanceInfo.Length != 0; }
+                                    <div class="dialog-actions">
+                                        <text class="field-label">服务器身份验证</text>
+                                        <AwAUI.UI.Button class="command editor-rdp-authentication" @onclick="_ => Perform(() => draft.ServerAuthentication = NextServerAuthentication(draft.ServerAuthentication))">@editor.ServerAuthentication</AwAUI.UI.Button>
+                                        @if (!showRoutingToken)
+                                        {
+                                            <AwAUI.UI.Button class="command editor-open-rdp-route" @onclick="_ => Perform(() => draft.EditingRdpLoadBalanceInfo = true)">设置负载均衡令牌</AwAUI.UI.Button>
+                                        }
+                                    </div>
+                                    @if (showRoutingToken)
                                     {
                                         <WorkspaceField Selector="editor-rdp-route" Label="RDP 负载均衡令牌" AccessibleName="RDP 负载均衡令牌"
                                             Value="@draft.RdpLoadBalanceInfo" Hint="@editor.RdpLoadBalanceInfo.Hint" OverrideLabel="@editor.RdpLoadBalanceInfo.Label"
                                             Change="@(value => UpdateText(() => draft.RdpLoadBalanceInfo, next => draft.RdpLoadBalanceInfo = next, value))"
                                             ChangeOverride="@(() => OverrideText(() => draft.RdpLoadBalanceInfo, next => draft.RdpLoadBalanceInfo = next, editor.RdpLoadBalanceInfo.Effective))" />
-                                    }
-                                    else
-                                    {
-                                        <AwAUI.UI.Button class="command self-start editor-open-rdp-route" @onclick="_ => Perform(() => draft.EditingRdpLoadBalanceInfo = true)">设置负载均衡令牌</AwAUI.UI.Button>
                                     }
                                     <div class="dialog-actions">
                                         <text class="field-label">网关模式</text>

@@ -226,6 +226,7 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         tool('click', target='.advanced-options')
         tool('click', target='.editor-gateway-mode')
         assert '始终使用网关' in read()
+        scroll_dialog_end()
         tool('click', target='.save-connection')
         connection_action('新测试服务器', 'tree-open')
         assert '已启用 RD Gateway，请在连接属性中填写网关地址' in read()
@@ -236,6 +237,7 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         tool('click', target='.editor-gateway-mode')
         for device in ('printers', 'ports', 'smart-cards', 'redirect-keys'):
             tool('click', target='.editor-' + device)
+        scroll_dialog_end()
         tool('click', target='.save-connection')
         connection_action('新测试服务器')
         tool('click', target='.advanced-options')
@@ -248,6 +250,7 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
             tool('press_key', key='Tab')
         shot('workspace-rdp-options-compact.png')
         tool('resize', width=1100, height=860)
+        scroll_dialog_end()
         tool('click', target='.cancel-dialog')
 
         connection_action('Migrated; server')
@@ -442,6 +445,8 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
 
         connection_action('Windows 工作站')
         tool('click', target='.advanced-options')
+        tool('click', target='.editor-rdp-authentication')
+        assert '必须验证成功' in read()
         tool('click', target='.editor-open-rdp-route')
         enter('.editor-rdp-route', 'tsv://Fixture.1.测试')
         nodes = json.loads(tool('get_accessibility_tree')['content'][0]['text'])['a11yNodes']
@@ -456,7 +461,8 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         tool('resize', width=1180, height=940)
         scroll_dialog_end()
         tool('click', target='.save-connection')
-        assert exported_entry('Windows 工作站')['RdpLoadBalanceInfo'] == 'tsv://Fixture.1.测试'
+        updated = exported_entry('Windows 工作站')
+        assert updated['RdpLoadBalanceInfo'] == 'tsv://Fixture.1.测试' and updated['RdpServerAuthentication'] == 'Require'
         logs = tool('get_console_logs')['content']
         (root / 'artifacts' / 'workspace-console-logs.json').write_text(json.dumps(logs, ensure_ascii=False), encoding='utf-8')
         print('PASS workspace, reconnect, inheritance, RDP controls, display settings and credential consent lifecycle')
