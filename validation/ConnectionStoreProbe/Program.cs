@@ -23,6 +23,8 @@ try
     store.Save(new([folder, explicitBlank]));
     var saved = store.Load(out recovered);
     Require(!recovered && saved.Entries[1] == explicitBlank, "round trip with explicit overrides");
+    var otherInstance = new ConnectionStore(directory.FullName);
+    Require(otherInstance.Load(out _).Entries[1].Parent == folder.Id, "second instance starts with the previous folder hierarchy");
     var moved = explicitBlank with { Parent = null };
     store.Save(new([folder, moved]));
     Require(store.Load(out _).Entries[1] == moved, "move keeps ID and overrides");
@@ -30,12 +32,18 @@ try
     var primary = Path.Combine(directory.FullName, "connections.json");
     var backup = primary + ".bak";
     Require(ConnectionStore.Read(backup).Entries[1] == explicitBlank, "last good backup");
+    var backupBeforeCollapse = File.ReadAllBytes(backup);
+    otherInstance.SetFolderCollapsed(folder.Id, true);
+    var afterRestart = new ConnectionStore(directory.FullName).Load(out recovered);
+    Require(!recovered && afterRestart.Entries[0].Collapsed && afterRestart.Entries[1] == moved,
+        "folder collapse survives reopening without overwriting a move from another instance");
+    Require(File.ReadAllBytes(backup).SequenceEqual(backupBeforeCollapse), "folder collapse leaves the last connection backup intact");
     File.WriteAllText(primary, "broken fixture");
     var recoveryStore = new ConnectionStore(directory.FullName);
     var restored = recoveryStore.Load(out recovered);
     Require(recovered && restored.Entries[1] == explicitBlank, "automatic recovery from a damaged primary");
-    recoveryStore.Save(restored with { Dark = false });
-    Require(!recoveryStore.Load(out recovered).Dark && !recovered, "save after recovery");
+    recoveryStore.SetFolderCollapsed(folder.Id, true);
+    Require(recoveryStore.Load(out recovered).Entries[0].Collapsed && !recovered, "folding a folder after recovery repairs the primary");
     Require(ConnectionStore.Read(backup).Entries[1] == explicitBlank, "recovery keeps the good backup");
     Require(File.ReadAllText(Directory.GetFiles(directory.FullName, "connections.json.invalid.*").Single()) == "broken fixture", "damaged original preserved");
 
@@ -47,14 +55,20 @@ try
     var xml = Path.Combine(directory.FullName, "sample.xml");
     File.WriteAllText(xml, $"""
         <Connections ConfVersion="2.6" xmlns="http://mremoteng.org">
-          <Node Type="Container" Name="Imported" Id="{folder.Id}" Protocol="SSH2" Username="deploy" Password="protected-fixture" PuttySession="Ops &amp; QA">
-            <Node Type="Connection" Name="Inherited" Id="{child.Id}" Hostname="first.example.test" InheritProtocol="True" InheritUsername="True" InheritPassword="True" InheritPuttySession="True" />
+          <Node Type="Container" Name="Imported" Id="{folder.Id}" Protocol="SSH2" Username="deploy" Password="protected-fixture" PuttySession="Ops &amp; QA" Expanded="False">
+            <Node Type="Connection" Name="Inherited" Id="{child.Id}" Hostname="first.example.test" InheritProtocol="True" InheritUsername="True" InheritPassword="True" InheritPuttySession="True" Expanded="False" />
             <Node Type="Connection" Name="Blank" Hostname="second.example.test" Username="" Password="" InheritProtocol="True" PuttySession="Default Settings" />
           </Node>
         </Connections>
         """);
     var imported = ConnectionImport.Read(xml, [folder.Id, child.Id]);
     Require(imported[0].Id != folder.Id && imported[1].Id != child.Id && imported[1].Parent == imported[0].Id, "XML collision remapping");
+    Require(imported[0].Collapsed && !imported[1].Collapsed, "XML Expanded applies to folders only");
+    var folderStateExport = Path.Combine(directory.FullName, "folder-state.json");
+    ConnectionStore.Write(folderStateExport, new(imported));
+    var restoredFolderState = ConnectionImport.ReadModern(folderStateExport, imported.Select(entry => entry.Id));
+    Require(restoredFolderState[0].Collapsed && restoredFolderState[0].Id != imported[0].Id
+        && restoredFolderState[1].Parent == restoredFolderState[0].Id, "JSON export and import keep collapse state with remapped IDs");
     var protectedTarget = ConnectionStore.Resolve(imported[1], imported);
     Require(protectedTarget.RequiresPassword && protectedTarget.User == "deploy" && protectedTarget.Port == 22, "XML inherits marked password and supported fields");
     var blankTarget = ConnectionStore.Resolve(imported[2], imported);
@@ -68,6 +82,7 @@ try
         + "Blank;3;1;Connection;two.example.test;SSH2;;False;Default Settings;False\n");
     var csvRows = ConnectionCsv.Read(csv, []);
     Require(csvRows[0].Password == "synthetic-password" && csvRows[1].Entry.Parent == csvRows[0].Entry.Id, "CSV hierarchy and password columns");
+    Require(!csvRows[0].Entry.Collapsed, "CSV without an expansion field defaults to expanded");
     Require(!csvRows[1].Entry.IgnoreInheritedPassword && csvRows[2].Entry.IgnoreInheritedPassword, "CSV empty and inherited passwords remain distinct");
     var csvEntries = csvRows.Select(row => row.Entry).ToList();
     recoveryStore.Save(new(csvEntries));

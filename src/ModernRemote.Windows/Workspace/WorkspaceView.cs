@@ -43,9 +43,10 @@ public sealed partial class WorkspacePage
         {
             if (!Matches(entry))
                 return;
-            var closed = _collapsed.Contains(entry.Id) && _search.Length == 0;
+            var closed = entry.Collapsed && _search.Length == 0;
             var tag = entry.Folder ? (closed ? "›" : "⌄") : (entry.Protocol == "SSH" ? ">_" : "▣");
-            rows.Add(new(entry, $"padding-left: {Math.Min(depth, 8) * 13}px", $"{tag}  {entry.Name}", _selected == entry.Id));
+            rows.Add(new(entry, $"padding-left: {Math.Min(depth, 8) * 13}px", $"{tag}  {entry.Name}", _selected == entry.Id,
+                entry.Folder && _search.Length == 0 ? (closed ? "false" : "true") : null));
             if (entry.Folder && !closed)
                 foreach (var child in children[entry.Id])
                     AddRow(child, depth + 1);
@@ -375,7 +376,7 @@ public sealed partial class WorkspacePage
         SessionPhase.Failed => "连接失败", _ => "正在连接",
     };
 
-    private sealed record TreeRow(ConnectionEntry Entry, string Style, string Caption, bool Selected);
+    private sealed record TreeRow(ConnectionEntry Entry, string Style, string Caption, bool Selected, string? Expanded);
     private sealed record FieldDescription(string Hint, string Label, string Effective);
     private sealed record EditorDescription(ConnectionEntry Entry, ConnectionTarget Effective, bool Known, string Title,
         string Location, string Protocol, string PortHint, string PasswordLabel, FieldDescription Host, FieldDescription User,

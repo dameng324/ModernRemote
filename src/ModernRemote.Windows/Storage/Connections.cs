@@ -61,6 +61,8 @@ internal readonly record struct RdpDisplay(RdpDisplayMode Mode, int Width = 0, i
 
 internal sealed record ConnectionEntry(Guid Id, Guid? Parent, bool Folder, string Name)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Collapsed { get; init; }
     public string? Protocol { get; init; }
     public string? Host { get; init; }
     public int? Port { get; init; }
@@ -131,12 +133,12 @@ internal sealed partial class WorkspaceJson : JsonSerializerContext;
 
 internal sealed class ConnectionStore(string directory)
 {
-    private readonly string _path = Path.Combine(directory, "connections.json");
+    private readonly string _path = Path.GetFullPath(Path.Combine(directory, "connections.json"));
     private bool _recovered;
 
     internal WorkspaceData Load(out bool recovered)
     {
-        recovered = false;
+        recovered = _recovered = false;
         if (!File.Exists(_path) && !File.Exists(_path + ".bak"))
             return new([]);
         try { return Read(_path); }
@@ -150,7 +152,7 @@ internal sealed class ConnectionStore(string directory)
 
     internal static WorkspaceData Read(string path)
     {
-        using var file = File.OpenRead(path);
+        using var file = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
         var data = JsonSerializer.Deserialize(file, WorkspaceJson.Default.WorkspaceData)
             ?? throw new InvalidDataException("连接文件为空。");
         EntryLookup.Validate(data.Entries);
@@ -159,7 +161,34 @@ internal sealed class ConnectionStore(string directory)
 
     internal void Save(WorkspaceData data)
     {
-        var backup = _recovered ? _path + $".invalid.{Guid.NewGuid():N}" : _path + ".bak";
+        using var writer = LockForSave();
+        SaveCore(data, preserveBackup: false);
+    }
+
+    internal void SetFolderCollapsed(Guid id, bool collapsed)
+    {
+        using var writer = LockForSave();
+        var data = Load(out _);
+        var index = data.Entries.FindIndex(entry => entry.Folder && entry.Id == id);
+        if (index < 0)
+            throw new InvalidOperationException("目录已从连接文件中移除，请重新打开工作区。");
+
+        var folder = data.Entries[index];
+        if (folder.Collapsed == collapsed)
+            return;
+        data.Entries[index] = folder with { Collapsed = collapsed };
+        SaveCore(data, preserveBackup: true);
+    }
+
+    private FileStream LockForSave()
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
+        return File.Open(_path + ".lock", FileMode.OpenOrCreate, FileAccess.Write, FileShare.None);
+    }
+
+    private void SaveCore(WorkspaceData data, bool preserveBackup)
+    {
+        var backup = _recovered ? _path + $".invalid.{Guid.NewGuid():N}" : preserveBackup ? null : _path + ".bak";
         Write(_path, data, backup);
         _recovered = false;
     }
@@ -309,6 +338,7 @@ internal static class ConnectionImport
             diagnostics?.CheckFields(name => ReadValue(node, name));
             result.Add(new(id, parent, folder, (string?)node.Attribute("Name") ?? "未命名")
             {
+                Collapsed = folder && ReadCollapsed((string?)node.Attribute("Expanded"), diagnostics),
                 Protocol = protocol,
                 Host = ReadValue(node, "Hostname"),
                 Port = ReadPort(ReadValue(node, "Port"), diagnostics),
@@ -348,6 +378,15 @@ internal static class ConnectionImport
 
     private static bool? ReadFlag(XElement node, string name)
         => bool.TryParse(ReadValue(node, name), out var enabled) ? enabled : null;
+
+    private static bool ReadCollapsed(string? expanded, ImportDiagnostics? diagnostics)
+    {
+        if (bool.TryParse(expanded, out var value))
+            return !value;
+        if (!string.IsNullOrWhiteSpace(expanded))
+            diagnostics?.Add("目录展开状态无法识别，已按展开导入");
+        return false;
+    }
 
     internal static int? ReadPort(string? value, ImportDiagnostics? diagnostics)
     {

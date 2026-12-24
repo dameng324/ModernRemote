@@ -13,7 +13,6 @@ public sealed partial class WorkspacePage
     private readonly ICredentials _credentials;
     private readonly State<int> _revision = new(0);
     private readonly List<OpenSession> _sessions = [];
-    private readonly HashSet<Guid> _collapsed = [];
     private WorkspaceData _data;
     private Guid? _selected;
     private Guid? _active;
@@ -108,8 +107,17 @@ public sealed partial class WorkspacePage
     private void Select(ConnectionEntry entry)
     {
         _selected = entry.Id;
-        if (entry.Folder && !_collapsed.Add(entry.Id))
-            _collapsed.Remove(entry.Id);
+        if (!entry.Folder || _search.Length != 0)
+            return;
+
+        var entries = _data.Entries.ToList();
+        var index = entries.FindIndex(item => item.Id == entry.Id);
+        var folder = entries[index];
+        var collapsed = !folder.Collapsed;
+        if (!_preview)
+            _store.SetFolderCollapsed(folder.Id, collapsed);
+        entries[index] = folder with { Collapsed = collapsed };
+        _data = _data with { Entries = entries };
     }
 
     private void Edit(ConnectionEntry entry)
@@ -163,6 +171,11 @@ public sealed partial class WorkspacePage
                 entry = entry with { GatewayCredential = SavePassword(draft.GatewayPassword), GatewayRequiresPassword = false, IgnoreInheritedGatewayPassword = false };
             if (index >= 0) entries[index] = entry;
             else entries.Add(entry);
+            var collapsedAncestors = entries.Lineage(entry).Skip(1).Where(folder => folder.Collapsed).Select(folder => folder.Id).ToHashSet();
+            if (collapsedAncestors.Count != 0)
+                for (var i = 0; i < entries.Count; i++)
+                    if (collapsedAncestors.Contains(entries[i].Id))
+                        entries[i] = entries[i] with { Collapsed = false };
             Commit(_data with { Entries = entries });
         }
         catch
@@ -172,8 +185,6 @@ public sealed partial class WorkspacePage
             throw;
         }
         var cleaned = TryDeleteUnusedCredentials(draft.Entry);
-        foreach (var folder in _data.Entries.Lineage(entry).Skip(1))
-            _collapsed.Remove(folder.Id);
         _selected = entry.Id;
         CloseDialog();
         _notice = cleaned ? "已保存连接。" : "已保存连接。无法清理原凭据，请检查 Windows 凭据管理器。";

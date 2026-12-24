@@ -133,7 +133,7 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
 
         xml = root / 'artifacts' / 'workspace-mremoteng-test.xml'
         xml.write_text('''<Connections ConfVersion="2.6">
-          <Node Name="Protected folder" Type="Container" Protocol="RDP" Password="protected-fixture" RedirectSound="DoNotPlay" SoundQuality="High">
+          <Node Name="Protected folder" Type="Container" Protocol="RDP" Password="protected-fixture" RedirectSound="DoNotPlay" SoundQuality="High" Expanded="False">
             <Node Name="Build desktop" Type="Connection" Hostname="build.example.test" InheritPassword="True" InheritRedirectSound="True" InheritSoundQuality="True" />
             <Node Name="QA desktop" Type="Connection" Hostname="qa.example.test" InheritPassword="True" />
             <Node Name="Open desktop" Type="Connection" Hostname="open.example.test" Password="" />
@@ -147,6 +147,8 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         assert 'protected-fixture' not in state
         shot('workspace-import-result-wide.png')
         tool('click', target='.close-import-result')
+        assert '›  Protected folder' in read() and 'Build desktop' not in read()
+        shot('workspace-folders-collapsed-wide.png')
 
         invalid_json = root / 'artifacts' / 'workspace-import-invalid.json'
         invalid_json.write_text('{"Entries": [', encoding='utf-8')
@@ -199,6 +201,11 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
                 row = by_ref[row['parent']]
             control = next(node['ref'] for node in nodes if node.get('parent') == row['ref'] and action in node.get('classes', '').split())
             tool('click', target=control)
+
+        def folder_is_expanded(name):
+            nodes = json.loads(tool('get_accessibility_tree')['content'][0]['text'])['a11yNodes']
+            button = next(node for node in nodes if node['role'] == 'button' and (node.get('name') or '').endswith(name))
+            return 'Expanded' in (button.get('states') or '')
 
         def exported_entry(name):
             path = root / 'artifacts' / 'workspace-connections-export.json'
@@ -490,6 +497,21 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
 
         tool('click', target='.connection-search')
         tool('press_key', key='Ctrl+A')
+        tool('type_text', target='.connection-search', text='Build desktop')
+        assert '⌄  Protected folder' in read() and 'Build desktop' in read()
+        connection_action('Protected folder', 'tree-select')
+        assert exported_entry('Protected folder')['Collapsed'] is True
+        tool('click', target='.connection-search')
+        tool('press_key', key='Ctrl+A')
+        tool('press_key', key='Backspace')
+        assert 'Build desktop' not in read() and not folder_is_expanded('Protected folder')
+        connection_action('Protected folder', 'tree-select')
+        assert 'Build desktop' in read() and folder_is_expanded('Protected folder')
+        assert exported_entry('Protected folder').get('Collapsed', False) is False
+        tool('resize', width=820, height=590)
+        shot('workspace-folders-expanded-compact.png')
+        tool('resize', width=1180, height=940)
+        tool('click', target='.connection-search')
         tool('type_text', target='.connection-search', text='Build desktop')
         connection_action('Build desktop')
         tool('click', target='.advanced-options')
