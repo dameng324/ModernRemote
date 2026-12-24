@@ -32,7 +32,8 @@
                         @foreach (var row in rows)
                         {
                             <div @key="@(row.Entry.Id.ToString())" class="tree-row flex items-center gap-1 rounded py-0.5" data-selected="@(row.Selected ? "true" : "false")" style="@row.Style">
-                                <AwAUI.UI.Button class="command tree-select min-w-0 flex-1" aria-expanded="@row.Expanded" @onclick="_ => Perform(() => Select(row.Entry))">@row.Caption</AwAUI.UI.Button>
+                                <AwAUI.UI.Button class="command tree-select min-w-0 flex-1" aria-expanded="@row.Expanded"
+                                    @onclick="click => OnTreeClick(row.Entry, click)" @onkeydown="key => OnTreeKey(row.Entry, key)">@row.Caption</AwAUI.UI.Button>
                                 <AwAUI.UI.Button class="command tree-edit" @onclick="_ => Perform(() => Edit(row.Entry))">编辑</AwAUI.UI.Button>
                                 @if (!row.Entry.Folder)
                                 {

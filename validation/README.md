@@ -13,6 +13,7 @@
 - 声明式界面的 NativeAOT 产物在 Windows 11 x64 上复验了标题栏命中、最小化、最大化、还原、关闭，以及 xrdp 与 OpenSSH 同时连接和三轮标签切换。服务端分别记录一次 RDP 登录和一次 SSH 交互式 shell。
 - 会话生命周期在 Windows 11 x64 的 NativeAOT 产物上通过回环实测。RDP 连接到未监听的回环端口时，页面显示失败、断开代码 `516` 和控件提供的说明。停止临时 xrdp 的会话进程后，原标签显示已关闭与断开代码 `2`，重连后服务端记录第二次登录。同窗口的 OpenSSH 交互式 shell 在往返切换和 RDP 重连期间始终保持一条连接，关闭应用后对应的 PuTTYNG 进程退出。SSH 会话期间还验证了全屏进出和临时连接弹窗。 [Microsoft RDP 断开事件](https://learn.microsoft.com/en-us/windows/win32/termserv/imstscaxevents-ondisconnected)
 - Headless 增加了连接改名后重连、临时连接错误和工作区快捷键检查。重连沿用原有标签并使用新名称，其他标签保持打开。缺少主机时提示错误并留在输入弹窗，`Esc` 可关闭弹窗。前台焦点和物理键盘输入需在解锁的 Windows 桌面复验。
+- Headless 检查了双击连接只打开一个标签，以及焦点在连接行时按 `Enter` 打开。搜索用不区分大小写的继承主机地址定位连接，同时覆盖显式留空的覆盖值和继承协议的 SSH 图标。截图为 `artifacts/workspace-inherited-host-compact.png`。 [mRemoteNG 连接树操作](https://mremoteng.readthedocs.io/en/latest/user_interface/connections.html)
 - 在 `700 × 520`、`820 × 590` 和 `1180 × 940` 检查连接属性布局。滚动高级选项时，标题和「保存」「取消」保持在弹窗内。输入无效分辨率时，提示出现在底部操作区，修正后可以直接保存。截图为 `artifacts/workspace-editor-validation-compact.png`。原生验收脚本还会在真实嵌入的 SSH 会话上打开紧凑属性页，核对保存按钮位置和关闭弹窗后的终端恢复。
 
 复跑界面检查时，从仓库根目录执行 `dotnet tool restore` 和 `python validation/workspace-headless.py`。Windows 原生验证使用专用 `MODERNREMOTE_DATA_DIR`，准备两条指向回环测试端点的连接，并从应用内保存一次性密码。SSH 可在高级选项填入从测试端点读取的主机密钥指纹。分别打开会话，使用服务器日志核对每条连接的实际认证，并检查切换标签时的登录次数。
@@ -35,7 +36,7 @@ pwsh -NoProfile -File validation/Test-WindowsPackage.ps1 -Package artifacts/Mode
 
 完整双协议测试需要可交互的桌面。回环 xrdp 每轮生成独立 TLS 证书，脚本打印其指纹。Windows 显示证书提示时，核对本轮证书后可确认这次连接。追加 `-RejectUntrustedRdp` 可验证严格拒绝、默认警告及取消，随后复验 SSH 和退出清理，无需接受证书。
 
-脚本将验收包解压到独立目录，启动仅绑定到 `127.0.0.1` 的 xrdp 和 OpenSSH。它从服务端核对登录次数、交互式 PTY 及已保存的 PuTTY 终端设置，并核对进程实际加载的 RDP ActiveX、PuTTYNG 路径和包内 Visual C++ 运行库。运行中检查 WebView、Chromium 和共享 .NET 运行时模块。通过 UI Automation 验证全屏、弹窗遮挡、三轮标签切换、RDP 连接失败、断开重连与原生进程退出。
+脚本将验收包解压到独立目录，启动仅绑定到 `127.0.0.1` 的 xrdp 和 OpenSSH。它通过主窗口的鼠标消息双击 SSH 连接行，核对单个 PuTTYNG 进程和服务端交互式登录。脚本还检查已保存的 PuTTY 终端设置、进程加载的 RDP ActiveX、PuTTYNG 路径和包内 Visual C++ 运行库。运行中检查 WebView、Chromium 和共享 .NET 运行时模块。通过 UI Automation 验证全屏、弹窗遮挡、三轮标签切换、RDP 连接失败、断开重连与原生进程退出。
 
 每轮创建独立配置、临时 Windows 凭据和 PuTTY 会话，结束后清理合成凭据、会话和容器。解压文件及失败时的诊断日志保存在 `artifacts/package-test-*`。这项自动检查使用 xrdp，Windows RDP 服务端、RD Gateway、Windows Hello PIN、前台输入和跨显示器 DPI 继续按首版规格单独验收。
 

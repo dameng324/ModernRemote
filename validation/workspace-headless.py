@@ -110,10 +110,10 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         tool('click', target='.add-connection')
         tool('click', target='.cancel-dialog')
         csv = root / 'artifacts' / 'workspace-mremoteng-test.csv'
-        csv.write_text('Name;Id;Parent;NodeType;Hostname;Protocol;Password;PuttySession;InheritSoundQuality\n'
-                       'Migrated folder;folder;root;Container;;;;;False;\n'
-                       '"Migrated; server";server;folder;Connection;ssh.example.test;SSH2;fixture-only;Ops;False;\n'
-                       'Legacy terminal;legacy;folder;Connection;legacy.example.test;Telnet;;;False;\n', encoding='utf-8')
+        csv.write_text('Name;Id;Parent;NodeType;Hostname;Protocol;Password;PuttySession;InheritSoundQuality;InheritProtocol\n'
+                       'Migrated folder;folder;root;Container;;SSH2;;;False;False;\n'
+                       '"Migrated; server";server;folder;Connection;ssh.example.test;SSH2;fixture-only;Ops;False;True;\n'
+                       'Legacy terminal;legacy;folder;Connection;legacy.example.test;Telnet;;;False;False;\n', encoding='utf-8')
         tool('click', target='.import-connections')
         tool('click', target='.connection-file-path')
         tool('type_text', target='.connection-file-path', text=str(csv))
@@ -128,15 +128,15 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         tool('press_key', key='Ctrl+A')
         tool('press_key', key='Backspace')
         tree = read()
-        assert 'Migrated folder' in tree and 'Migrated; server' in tree and 'fixture-only' not in tree
+        assert 'Migrated folder' in tree and '>_  Migrated; server' in tree and 'fixture-only' not in tree
         tool('resize', width=1100, height=860)
 
         xml = root / 'artifacts' / 'workspace-mremoteng-test.xml'
         xml.write_text('''<Connections ConfVersion="2.6">
-          <Node Name="Protected folder" Type="Container" Protocol="RDP" Password="protected-fixture" RedirectSound="DoNotPlay" SoundQuality="High" Expanded="False">
-            <Node Name="Build desktop" Type="Connection" Hostname="build.example.test" InheritPassword="True" InheritRedirectSound="True" InheritSoundQuality="True" />
+          <Node Name="Protected folder" Type="Container" Protocol="RDP" Hostname="inherited.example.test" Password="protected-fixture" RedirectSound="DoNotPlay" SoundQuality="High" Expanded="False">
+            <Node Name="Build desktop" Type="Connection" Hostname="build.example.test" InheritHostname="True" InheritPassword="True" InheritRedirectSound="True" InheritSoundQuality="True" />
             <Node Name="QA desktop" Type="Connection" Hostname="qa.example.test" InheritPassword="True" />
-            <Node Name="Open desktop" Type="Connection" Hostname="open.example.test" Password="" />
+            <Node Name="Open desktop" Type="Connection" Hostname="" Password="" />
           </Node>
         </Connections>''', encoding='utf-8')
         tool('click', target='.import-connections')
@@ -201,6 +201,7 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
                 row = by_ref[row['parent']]
             control = next(node['ref'] for node in nodes if node.get('parent') == row['ref'] and action in node.get('classes', '').split())
             tool('click', target=control)
+            return control
 
         def folder_is_expanded(name):
             nodes = json.loads(tool('get_accessibility_tree')['content'][0]['text'])['a11yNodes']
@@ -350,7 +351,9 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         tool('click', target='.connection-search')
         tool('press_key', key='Ctrl+A')
         tool('type_text', target='.connection-search', text='Windows')
-        connection_action('Windows 工作站', 'tree-open')
+        connection_action('Windows 工作站', 'tree-select')
+        assert 'RDP · Windows 工作站' not in read()
+        tool('press_key', key='Enter')
         assert '已连接 · 已登录 · desktop.example.test:3389' in read()
         tool('resize', width=700, height=520)
         tool('wait_frames', frames=2)
@@ -532,6 +535,18 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         tool('click', target='.save-connection')
         updated = exported_entry('Build desktop')
         assert updated['RdpAudioPlayback'] == 'Local' and updated['RdpAudioQuality'] == 'Dynamic'
+
+        tool('click', target='.connection-search')
+        tool('press_key', key='Ctrl+A')
+        tool('type_text', target='.connection-search', text='INHERITED.EXAMPLE.TEST')
+        state = read()
+        assert 'Build desktop' in state and 'QA desktop' not in state and 'Open desktop' not in state
+        row = connection_action('Build desktop', 'tree-select')
+        assert 'RDP · Build desktop' not in read()
+        tool('click', target=row)
+        state = read()
+        assert state.count('RDP · Build desktop') == 1 and '已连接 · 已登录 · inherited.example.test:3389' in state
+        shot('workspace-inherited-host-compact.png')
         logs = tool('get_console_logs')['content']
         (root / 'artifacts' / 'workspace-console-logs.json').write_text(json.dumps(logs, ensure_ascii=False), encoding='utf-8')
         print('PASS workspace, reconnect, inheritance, RDP controls, display settings and credential consent lifecycle')

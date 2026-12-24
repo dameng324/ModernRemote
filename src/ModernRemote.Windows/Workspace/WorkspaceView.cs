@@ -27,34 +27,62 @@ public sealed partial class WorkspacePage
         var children = _data.Entries.ToLookup(entry => entry.Parent);
         var matches = new Dictionary<Guid, bool>();
 
-        bool Matches(ConnectionEntry entry)
+        bool Matches(ConnectionEntry entry, string host)
         {
             if (!matches.TryGetValue(entry.Id, out var found))
             {
                 found = _search.Length == 0 || entry.Name.Contains(_search, StringComparison.OrdinalIgnoreCase)
-                    || (entry.Host?.Contains(_search, StringComparison.OrdinalIgnoreCase) ?? false)
-                    || (entry.Folder && children[entry.Id].Any(Matches));
+                    || host.Contains(_search, StringComparison.OrdinalIgnoreCase)
+                    || (entry.Folder && children[entry.Id].Any(child => Matches(child, child.Host ?? host)));
                 matches.Add(entry.Id, found);
             }
             return found;
         }
 
-        void AddRow(ConnectionEntry entry, int depth)
+        void AddRow(ConnectionEntry entry, int depth, string inheritedHost, string inheritedProtocol)
         {
-            if (!Matches(entry))
+            var host = entry.Host ?? inheritedHost;
+            if (!Matches(entry, host))
                 return;
+            var protocol = entry.Protocol ?? inheritedProtocol;
             var closed = entry.Collapsed && _search.Length == 0;
-            var tag = entry.Folder ? (closed ? "›" : "⌄") : (entry.Protocol == "SSH" ? ">_" : "▣");
+            var tag = entry.Folder ? (closed ? "›" : "⌄") : (protocol == "SSH" ? ">_" : "▣");
             rows.Add(new(entry, $"padding-left: {Math.Min(depth, 8) * 13}px", $"{tag}  {entry.Name}", _selected == entry.Id,
                 entry.Folder && _search.Length == 0 ? (closed ? "false" : "true") : null));
             if (entry.Folder && !closed)
                 foreach (var child in children[entry.Id])
-                    AddRow(child, depth + 1);
+                    AddRow(child, depth + 1, host, protocol);
         }
 
         foreach (var root in children[null])
-            AddRow(root, 0);
+            AddRow(root, 0, "", "RDP");
         return rows;
+    }
+
+    private void OnTreeClick(ConnectionEntry entry, PointerEvent click)
+    {
+        if (entry.Folder && click.ClickCount > 1)
+            return;
+        Perform(() =>
+        {
+            Select(entry);
+            if (!entry.Folder && click.ClickCount == 2)
+                Open(entry);
+        });
+    }
+
+    private void OnTreeKey(ConnectionEntry entry, KeyEvent key)
+    {
+        if (entry.Folder || key.DefaultPrevented || key.IsComposing || key.Modifiers != KeyModifiers.None
+            || key.PhysicalKey is not (PhysicalKey.Enter or PhysicalKey.NumpadEnter))
+            return;
+        key.PreventDefault();
+        if (!key.IsRepeat)
+            Perform(() =>
+            {
+                Select(entry);
+                Open(entry);
+            });
     }
 
     private void Open(ConnectionEntry entry) => Connect(ConnectionStore.Resolve(entry, _data.Entries), entry.Id);

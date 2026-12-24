@@ -60,8 +60,10 @@ public static class PackageTestWindows
     [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr window);
     [DllImport("user32.dll", ExactSpelling = true)] private static extern bool PostMessageW(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
     [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr window, out Rect rect);
+    [DllImport("user32.dll")] private static extern bool ScreenToClient(IntPtr window, ref Point point);
     [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr window, IntPtr order, int x, int y, int width, int height, uint flags);
     [StructLayout(LayoutKind.Sequential)] private struct Rect { public int Left, Top, Right, Bottom; }
+    [StructLayout(LayoutKind.Sequential)] private struct Point { public int X, Y; }
 
     public static bool HasVisibleChild(IntPtr parent, uint pid)
     {
@@ -91,6 +93,17 @@ public static class PackageTestWindows
 
     public static bool Resize(IntPtr window, int width, int height)
         => SetWindowPos(window, IntPtr.Zero, 0, 0, width, height, 0x16);
+
+    public static bool DoubleClick(IntPtr window, int x, int y)
+    {
+        var point = new Point { X = x, Y = y };
+        if (!ScreenToClient(window, ref point))
+            return false;
+        var position = (IntPtr)((point.Y << 16) | (point.X & 0xffff));
+        const uint mouseDown = 0x0201, mouseUp = 0x0202;
+        return PostMessageW(window, mouseDown, (IntPtr)1, position) && PostMessageW(window, mouseUp, IntPtr.Zero, position)
+            && PostMessageW(window, mouseDown, (IntPtr)1, position) && PostMessageW(window, mouseUp, IntPtr.Zero, position);
+    }
 }
 '@
 
@@ -105,6 +118,18 @@ function Invoke-Button([string]$name, [int]$index = 0) {
     $buttons = @(Find-Buttons $name)
     if ($buttons.Count -le $index) { throw "Missing button $name ($index)." }
     $buttons[$index].GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+}
+
+function Open-TreeConnection([string]$name) {
+    $root = [Windows.Automation.AutomationElement]::FromHandle($window)
+    $row = $root.FindAll('Descendants', [Windows.Automation.Condition]::TrueCondition) |
+        Where-Object { $_.Current.ControlType -eq [Windows.Automation.ControlType]::Button -and
+            ([string]$_.Current.Name).EndsWith($name, [StringComparison]::Ordinal) } | Select-Object -First 1
+    if (-not $row) { throw "Missing connection row for $name." }
+    $box = $row.Current.BoundingRectangle
+    if ($box.IsEmpty -or -not [PackageTestWindows]::DoubleClick($window, [int]($box.Left + $box.Width / 2), [int]($box.Top + $box.Height / 2))) {
+        throw "Could not double-click the connection row for $name."
+    }
 }
 
 function Has-Label([string]$prefix) {
@@ -238,14 +263,16 @@ try {
         Wait-For { (Has-Label "127.0.0.1:$rdpPort · 已连接") -and (Get-RdpCount) -eq 1 } 'the xrdp session' 90
         Write-MemorySample 'rdp'
     }
-    Invoke-Button '打开' 1
+    Open-TreeConnection 'Fixture SSH'
     Wait-For {
         Get-CimInstance Win32_Process -Filter "ParentProcessId=$($app.Id) AND Name='PuTTYNG.exe'"
     } 'the packaged PuTTYNG process'
-    $child = Get-CimInstance Win32_Process -Filter "ParentProcessId=$($app.Id) AND Name='PuTTYNG.exe'"
-    if (-not $child -or $child.ExecutablePath -ne $terminal) { throw 'ModernRemote did not start the packaged terminal.' }
+    $children = @(Get-CimInstance Win32_Process -Filter "ParentProcessId=$($app.Id) AND Name='PuTTYNG.exe'")
+    if ($children.Count -ne 1 -or $children[0].ExecutablePath -ne $terminal) { throw 'Expected one process running the packaged terminal.' }
+    $child = $children[0]
     $ssh = Get-Process -Id $child.ProcessId
     Wait-For { (Has-Label "127.0.0.1:$sshPort · 终端已打开") -and (Get-SshCount) -eq 1 } 'the OpenSSH interactive shell'
+    Write-Output 'PASS double-click opened a single embedded SSH session'
     if ((Use-Docker exec $fixture cat /home/probe/shell.log) -notmatch '^modernremote-package-test /dev/pts/\d+$') {
         throw 'SSH did not open an interactive PTY with the saved terminal settings.'
     }
