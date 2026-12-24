@@ -47,6 +47,8 @@ pwsh -NoProfile -File validation/Test-WindowsPackage.ps1 -Package artifacts/Mode
 
 源码 `b4102a2` 的 NativeAOT 包在同一轮启用了 `-ConfirmLoopbackCertificate -VerifyRdpDisplay -VerifyRdpKeyboard -VerifyRdpDrives -VerifyRdpIdle -VerifyLegacyTerminals`。窗口、原生输入、盘符读写、同 DPI 双屏切换、断线重连、后台空闲断开和三种遗留终端均通过。初次登录、重连和空闲验证各建立一次 RDP 连接，原 OpenSSH 会话保持在线至退出。验收包为 `9,416,280` 字节，本轮工作区约 `340 ms` 就绪，完成双协议及遗留终端操作后的主进程工作集约 `130 MiB`。
 
+源码 `5a9d209` 的 NativeAOT 验收包在同一轮以 `-ConfirmLoopbackCertificate -VerifyRdpIdle -VerifyRdpKeyboard -VerifyRdpDrives -VerifyRdpDisplay -VerifySshFailure -VerifyTerminalCrashCleanup -VerifyLegacyTerminals` 运行并通过。盘符读写及远端键盘在初连和重连后均通过。双屏移动使用两台 `144 DPI` 的物理显示器。另核对了 SSH 改密码后在原标签重连、后台 RDP 空闲断开、遗留终端及强退主进程后的 PuTTYNG 清理。ZIP 为 `9,389,549` 字节，SHA-256 为 `400EC4A0459FEC31AF50DA9C82763F7C3B57AFDC5B618964915B53222B915349`。日志在 `artifacts/modernremote-5a9d209-full-loopback.log`。
+
 使用源码版本 `98e05c5` 的 8.86 MiB 验收包完成整套检查。单次采样中，工作区用时 395 ms，空工作区和双会话应用工作集分别为 70.0 MiB 和 107.1 MiB。另用替换过 PuTTYNG 的副本复验，脚本在启动应用前报告摘要不匹配。
 
 ### 正式应用发布体积和运行采样
