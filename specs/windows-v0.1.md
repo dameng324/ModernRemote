@@ -28,12 +28,15 @@
 | --- | --- |
 | 连接树、属性继承、快速连接、多会话 | 工作区支持目录移动、字段继承与显式留空、临时连接和标签。 |
 | RDP、SSH2 | SSH2 映射为 SSH。RDP 与 SSH 已完成回环联调，正式发布以 Windows 桌面验收为准。 |
+| 已保存的 PuTTY 会话 | 从 XML 和 CSV 读取 `PuttySession`，保留目录继承及恢复默认设置的显式覆盖。导入与 JSON 导出仅记录会话名称，Windows 会话适配器读取当前用户下的本机 PuTTY 配置。 |
 | RD Gateway、RDP 重定向 | 从 XML 和 CSV 导入「不使用」「始终使用」「直连失败时使用」三种网关模式，以及 Windows 组合键、驱动器、打印机、串口和并口、智能卡的重定向设置，保留相应继承规则。网关认证可由 Windows 提示、使用远程主机凭据、使用独立网关凭据或使用智能卡。从 mRemoteNG 导入对应的认证来源、独立用户名和域，保留继承规则。 |
 | SSH1、VNC、Telnet、Rlogin、RAW、HTTP、HTTPS、ICA、IntApp | 导入保留协议名称和受支持的连接字段，并显示提示。运行这些连接继续使用 mRemoteNG。 |
 | XML、CSV、导出和密码 | 导入支持 mRemoteNG XML、CSV，兼容 v1.76.20 中保留继承时行尾多出的分号和子节点先于目录的顺序。导出使用 ModernRemote JSON。XML 中受保护的密码标记为需重新输入，可迁移的密码由 mRemoteNG 正常解锁并导出。 |
 | 外部工具、插件、停靠和浮动窗口及其他协议专属字段 | 继续使用 mRemoteNG。验收时以用户样例核对具体工作流。 |
 
 上游基准与样例见 [mRemoteNG v1.76.20](https://github.com/mRemoteNG/mRemoteNG/releases/tag/v1.76.20)、[协议列表](https://github.com/mRemoteNG/mRemoteNG/blob/068f5942e73a0b4e3c461d861216788ac5a4958a/mRemoteV1/Connection/Protocol/ProtocolType.cs)和[验证记录](../validation/README.md#连接文件回归)。
+
+PuTTYNG 先读取保存的会话，再应用 ModernRemote 的 SSH 协议、主机和端口。填写了用户名时使用连接条目的用户名。终端、密钥文件、代理等其余选项沿用本机 PuTTY 会话。主机身份按连接条目的目标核对。连接指纹和 PuTTY 会话的手动信任清单同时存在时，提示用户选择一处配置，避免 PuTTYNG 将两份清单合并。会话不存在或名称超出当前 Windows 代码页时，连接会显示具体原因。 [mRemoteNG 的 PuTTY 参数](https://github.com/mRemoteNG/mRemoteNG/blob/068f5942e73a0b4e3c461d861216788ac5a4958a/mRemoteV1/Connection/Protocol/PuttyBase.cs)
 
 升级旧版 ModernRemote 配置时，只有非空网关地址的条目仍会始终使用网关，显式留空仍可覆盖继承。显式选择使用网关但缺少地址时，连接界面会提示补全。 [Windows ActiveX 网关模式](https://learn.microsoft.com/en-us/windows/win32/termserv/imsrdpclienttransportsettings-gatewayusagemethod)
 

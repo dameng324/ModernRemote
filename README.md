@@ -20,6 +20,8 @@ dotnet run --project src/ModernRemote.Windows/ModernRemote.Windows.csproj
 
 使用 SSH 时，在设置里选择 PuTTYNG 的路径，也可以把 `PuTTYNG.exe` 放在应用同目录。连接配置保存在 `%LOCALAPPDATA%\ModernRemote`。在属性中勾选「记住新密码」可将密码存进当前用户的 Windows 凭据管理器。之后点击查看或复制，需经 Windows Hello 验证。
 
+SSH 高级选项可以引用当前 Windows 用户已保存的 PuTTY 会话。导入 mRemoteNG XML 或 CSV 时会保留会话名称和继承关系。换电脑后，先在 PuTTY 中保存同名会话。连接使用 ModernRemote 中的主机、端口和已填写的用户名。
+
 RDP 高级选项可以指定网关认证来源。选择独立网关凭据时，网关账户和密码可与远程主机分别设置。保存的网关密码也通过 Windows Hello 验证后查看或复制。
 
 工作区有焦点时，`Ctrl+T` 打开临时连接，`Ctrl+PageUp` 和 `Ctrl+PageDown` 切换会话，`Esc` 关闭当前弹窗或退出全屏。将焦点移入远程会话后，由协议客户端接收键盘输入。已连接的 RDP 标签可从工具栏发送 `Ctrl+Alt+Del`，连接属性也可启用 Windows 组合键重定向。

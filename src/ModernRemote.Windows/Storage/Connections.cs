@@ -27,6 +27,7 @@ internal sealed record ConnectionEntry(Guid Id, Guid? Parent, bool Folder, strin
     public bool GatewayRequiresPassword { get; init; }
     public bool IgnoreInheritedGatewayPassword { get; init; }
     public string? SshHostKey { get; init; }
+    public string? PuttySession { get; init; }
     public bool? RedirectClipboard { get; init; }
     public bool? RedirectDrives { get; init; }
     public bool? RedirectPrinters { get; init; }
@@ -51,6 +52,7 @@ internal sealed record ConnectionTarget(string Name, string Protocol, string Hos
     public string GatewayDomain { get; init; } = "";
     public Guid? GatewayCredential { get; init; }
     public bool GatewayRequiresPassword { get; init; }
+    public string PuttySession { get; init; } = "";
     public bool RedirectPrinters { get; init; }
     public bool RedirectPorts { get; init; }
     public bool RedirectSmartCards { get; init; }
@@ -150,6 +152,7 @@ internal sealed class ConnectionStore(string directory)
             GatewayDomain = chain.Select(item => item.GatewayDomain).FirstOrDefault(value => value is not null) ?? "",
             GatewayCredential = gatewayCredential?.GatewayCredential,
             GatewayRequiresPassword = gatewayCredential?.GatewayRequiresPassword ?? false,
+            PuttySession = chain.Select(item => item.PuttySession).FirstOrDefault(value => value is not null) ?? "",
             RedirectPrinters = chain.Select(item => item.RedirectPrinters).FirstOrDefault(value => value.HasValue) ?? false,
             RedirectPorts = chain.Select(item => item.RedirectPorts).FirstOrDefault(value => value.HasValue) ?? false,
             RedirectSmartCards = chain.Select(item => item.RedirectSmartCards).FirstOrDefault(value => value.HasValue) ?? false,
@@ -240,6 +243,7 @@ internal static class ConnectionImport
                 Host = ReadValue(node, "Hostname"),
                 Port = ReadPort(ReadValue(node, "Port"), diagnostics),
                 User = ReadValue(node, "Username"),
+                PuttySession = ReadPuttySession(ReadValue(node, "PuttySession")),
                 Domain = ReadValue(node, "Domain"),
                 Gateway = ReadValue(node, "RDGatewayHostname")?.Trim(),
                 GatewayMode = ReadGatewayMode(ReadValue(node, "RDGatewayUsageMethod"), diagnostics),
@@ -302,6 +306,9 @@ internal static class ConnectionImport
 
     internal static bool UsesIndependentGatewayPassword(RdpGatewayAuthentication? authentication)
         => authentication is null or RdpGatewayAuthentication.Separate;
+
+    internal static string? ReadPuttySession(string? value)
+        => string.Equals(value, "Default Settings", StringComparison.OrdinalIgnoreCase) ? "" : value;
 }
 
 internal sealed class ImportDiagnostics
@@ -313,9 +320,6 @@ internal sealed class ImportDiagnostics
 
     internal void CheckFields(Func<string, string?> value)
     {
-        if (value("PuttySession") is { Length: > 0 } putty && !putty.Equals("Default Settings", StringComparison.OrdinalIgnoreCase)
-            && !putty.Equals("DefaultSettings", StringComparison.OrdinalIgnoreCase))
-            Add("PuTTY 会话配置未迁移");
         if (!string.IsNullOrEmpty(value("PreExtApp")) || !string.IsNullOrEmpty(value("PostExtApp")) || !string.IsNullOrEmpty(value("ExtApp")))
             Add("外部工具关联未迁移");
         if (!string.IsNullOrEmpty(value("LoadBalanceInfo")))

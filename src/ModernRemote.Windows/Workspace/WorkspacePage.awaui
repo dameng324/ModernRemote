@@ -263,6 +263,9 @@
                                 }
                                 @if (editor.Effective.Protocol == "SSH" || draft.Entry.Folder)
                                 {
+                                    <WorkspaceField Selector="editor-putty-session" Label="PuTTY 会话名称" AccessibleName="PuTTY 会话名称" Value="@draft.PuttySession" Hint="@editor.PuttySession.Hint" OverrideLabel="@editor.PuttySession.Label"
+                                        Change="@(value => UpdateText(() => draft.PuttySession, next => draft.PuttySession = next, value))"
+                                        ChangeOverride="@(() => OverrideText(() => draft.PuttySession, next => draft.PuttySession = next, editor.PuttySession.Effective))" />
                                     <WorkspaceField Selector="editor-ssh-host-key" Label="SSH 主机密钥指纹" Value="@draft.SshHostKey" Hint="@editor.SshHostKey.Hint" OverrideLabel="@editor.SshHostKey.Label"
                                         Change="@(value => UpdateText(() => draft.SshHostKey, next => draft.SshHostKey = next, value))"
                                         ChangeOverride="@(() => OverrideText(() => draft.SshHostKey, next => draft.SshHostKey = next, editor.SshHostKey.Effective))" />

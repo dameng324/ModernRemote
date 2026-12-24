@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.IO.Pipes;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.Marshalling;
@@ -358,7 +359,18 @@ internal sealed class SshSession(nint owner, ConnectionTarget target, string? pa
 
     protected override void Start(string? password, string? gatewayPassword)
     {
+        var hostType = Uri.CheckHostName(Target.Host);
+        if (hostType == UriHostNameType.Unknown)
+            throw new ArgumentException("SSH 需要有效的主机名或 IP 地址，端口请单独填写。");
+        var host = hostType == UriHostNameType.Dns ? new IdnMapping().GetAscii(Target.Host) : Target.Host;
+        var hostKey = Target.SshHostKey;
+        PuttyProfiles.Validate(Target.PuttySession, !string.IsNullOrEmpty(hostKey));
+
         var start = new ProcessStartInfo(executable) { UseShellExecute = false };
+        // Apply the saved options first so the positional host and explicit SSH options take precedence.
+        if (Target.PuttySession.Length != 0)
+            foreach (var arg in new[] { "-load", Target.PuttySession, "-loghost", "" })
+                start.ArgumentList.Add(arg);
         foreach (var arg in new[] { "-hwndparent", Handle.ToString(), "-ssh", "-P", Target.Port.ToString() })
             start.ArgumentList.Add(arg);
         if (Target.User.Length != 0)
@@ -366,8 +378,9 @@ internal sealed class SshSession(nint owner, ConnectionTarget target, string? pa
             start.ArgumentList.Add("-l");
             start.ArgumentList.Add(Target.User);
         }
-        if (Target.SshHostKey is { Length: > 0 } hostKey)
+        if (hostKey is { Length: > 0 })
         {
+            start.ArgumentList.Add("-noshare");
             start.ArgumentList.Add("-hostkey");
             start.ArgumentList.Add(hostKey);
         }
@@ -381,7 +394,7 @@ internal sealed class SshSession(nint owner, ConnectionTarget target, string? pa
             start.ArgumentList.Add("-pwfile");
             start.ArgumentList.Add($@"\\.\pipe\{name}");
         }
-        start.ArgumentList.Add(Target.Host);
+        start.ArgumentList.Add(host);
         _process = Process.Start(start) ?? throw new InvalidOperationException("无法启动 PuTTYNG。");
     }
 

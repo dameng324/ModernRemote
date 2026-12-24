@@ -344,6 +344,9 @@ public sealed partial class WorkspacePage
             && target.GatewayAuthentication == RdpGatewayAuthentication.Separate && target.GatewayRequiresPassword);
         if (needsGatewayPassword != 0)
             details.Add($"{needsGatewayPassword} 个连接需要重新输入 RD Gateway 密码。");
+        var namedPuttySessions = connections.Count(target => target.Protocol == "SSH" && target.PuttySession.Length != 0);
+        if (namedPuttySessions != 0)
+            details.Add($"{namedPuttySessions} 个 SSH 连接引用本机 PuTTY 会话，请在当前 Windows 用户下准备对应的已保存会话。");
         var unsupported = connections.Where(target => !ConnectionTarget.Supports(target.Protocol)).ToList();
         if (unsupported.Count != 0)
         {
@@ -480,6 +483,7 @@ public sealed partial class WorkspacePage
         internal string Name = entry.Name, Port = entry.Port?.ToString() ?? "", Password = "";
         internal string? Protocol = entry.Protocol, Host = entry.Host, User = entry.User, Domain = entry.Domain,
             Gateway = entry.Gateway, SshHostKey = entry.SshHostKey, GatewayUser = entry.GatewayUser, GatewayDomain = entry.GatewayDomain;
+        internal string? PuttySession = entry.PuttySession;
         internal RdpGatewayMode? GatewayMode = entry.GatewayMode;
         internal RdpGatewayAuthentication? GatewayAuthentication = entry.GatewayAuthentication;
         internal bool? Clipboard = entry.RedirectClipboard, Drives = entry.RedirectDrives, Printers = entry.RedirectPrinters,
@@ -509,7 +513,8 @@ public sealed partial class WorkspacePage
                 GatewayRequiresPassword = GatewayPasswordSource == PasswordChoice.Original && Entry.GatewayRequiresPassword,
                 IgnoreInheritedGatewayPassword = GatewayPasswordSource == PasswordChoice.Ignore
                     || GatewayPasswordSource == PasswordChoice.Original && Entry.IgnoreInheritedGatewayPassword,
-                SshHostKey = SshHostKey?.Trim(), RedirectClipboard = Clipboard, RedirectDrives = Drives,
+                SshHostKey = SshHostKey?.Trim(), PuttySession = ConnectionImport.ReadPuttySession(PuttySession),
+                RedirectClipboard = Clipboard, RedirectDrives = Drives,
                 RedirectPrinters = Printers, RedirectPorts = Ports, RedirectSmartCards = SmartCards,
                 RedirectKeys = Keys,
                 Credential = PasswordSource == PasswordChoice.Original ? Entry.Credential : null,

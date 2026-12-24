@@ -47,9 +47,9 @@ try
     var xml = Path.Combine(directory.FullName, "sample.xml");
     File.WriteAllText(xml, $"""
         <Connections ConfVersion="2.6" xmlns="http://mremoteng.org">
-          <Node Type="Container" Name="Imported" Id="{folder.Id}" Protocol="SSH2" Username="deploy" Password="protected-fixture">
-            <Node Type="Connection" Name="Inherited" Id="{child.Id}" Hostname="first.example.test" InheritProtocol="True" InheritUsername="True" InheritPassword="True" />
-            <Node Type="Connection" Name="Blank" Hostname="second.example.test" Username="" Password="" InheritProtocol="True" />
+          <Node Type="Container" Name="Imported" Id="{folder.Id}" Protocol="SSH2" Username="deploy" Password="protected-fixture" PuttySession="Ops &amp; QA">
+            <Node Type="Connection" Name="Inherited" Id="{child.Id}" Hostname="first.example.test" InheritProtocol="True" InheritUsername="True" InheritPassword="True" InheritPuttySession="True" />
+            <Node Type="Connection" Name="Blank" Hostname="second.example.test" Username="" Password="" InheritProtocol="True" PuttySession="Default Settings" />
           </Node>
         </Connections>
         """);
@@ -59,15 +59,21 @@ try
     Require(protectedTarget.RequiresPassword && protectedTarget.User == "deploy" && protectedTarget.Port == 22, "XML inherits marked password and supported fields");
     var blankTarget = ConnectionStore.Resolve(imported[2], imported);
     Require(!blankTarget.RequiresPassword && blankTarget.User == "", "XML explicit blanks do not inherit");
+    Require(protectedTarget.PuttySession == "Ops & QA" && blankTarget.PuttySession == "", "XML named PuTTY inheritance and default override");
 
     var csv = Path.Combine(directory.FullName, "sample.csv");
-    File.WriteAllText(csv, "Name;Id;Parent;NodeType;Hostname;Protocol;Password;InheritPassword\n"
-        + "Folder;1;;Container;;SSH2;synthetic-password;False\n"
-        + "Child;2;1;Connection;one.example.test;SSH2;;True\n"
-        + "Blank;3;1;Connection;two.example.test;SSH2;;False\n");
+    File.WriteAllText(csv, "Name;Id;Parent;NodeType;Hostname;Protocol;Password;InheritPassword;PuttySession;InheritPuttySession\n"
+        + "Folder;1;;Container;;SSH2;synthetic-password;False;Ops & QA;False\n"
+        + "Child;2;1;Connection;one.example.test;SSH2;;True;;True\n"
+        + "Blank;3;1;Connection;two.example.test;SSH2;;False;Default Settings;False\n");
     var csvRows = ConnectionCsv.Read(csv, []);
     Require(csvRows[0].Password == "synthetic-password" && csvRows[1].Entry.Parent == csvRows[0].Entry.Id, "CSV hierarchy and password columns");
     Require(!csvRows[1].Entry.IgnoreInheritedPassword && csvRows[2].Entry.IgnoreInheritedPassword, "CSV empty and inherited passwords remain distinct");
+    var csvEntries = csvRows.Select(row => row.Entry).ToList();
+    recoveryStore.Save(new(csvEntries));
+    var reloaded = recoveryStore.Load(out _).Entries;
+    Require(ConnectionStore.Resolve(reloaded[1], reloaded).PuttySession == "Ops & QA" &&
+        ConnectionStore.Resolve(reloaded[2], reloaded).PuttySession == "", "CSV PuTTY inheritance and default override survive JSON round trip");
     var upstreamCsv = Path.Combine(directory.FullName, "mremoteng-inheritance.csv");
     File.WriteAllText(upstreamCsv, "Name;Id;Parent;NodeType;Hostname;Protocol;Port;InheritProtocol;InheritSoundQuality\n"
         + "Server;2;1;Connection;one.example.test;RDP;22;True;False;\n"

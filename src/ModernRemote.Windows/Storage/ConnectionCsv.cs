@@ -63,6 +63,7 @@ internal static class ConnectionCsv
                 Host = Value("Hostname"),
                 Port = ConnectionImport.ReadPort(Value("Port"), diagnostics),
                 User = Value("Username"),
+                PuttySession = ConnectionImport.ReadPuttySession(Value("PuttySession")),
                 Domain = Value("Domain"),
                 Gateway = Value("RDGatewayHostname")?.Trim(),
                 GatewayMode = ConnectionImport.ReadGatewayMode(Value("RDGatewayUsageMethod"), diagnostics),

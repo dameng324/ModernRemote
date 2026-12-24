@@ -202,6 +202,7 @@ public sealed partial class WorkspacePage
             DescribeField(draft.GatewayUser, effective.GatewayUser, SourceOf(item => item.GatewayUser is not null)),
             DescribeField(draft.GatewayDomain, effective.GatewayDomain, SourceOf(item => item.GatewayDomain is not null)),
             DescribeField(draft.SshHostKey, effective.SshHostKey ?? "", SourceOf(item => item.SshHostKey is not null)),
+            DescribeField(draft.PuttySession, effective.PuttySession, SourceOf(item => item.PuttySession is not null)),
             $"剪贴板 · {Flag(draft.Clipboard, effective.RedirectClipboard, SourceOf(item => item.RedirectClipboard.HasValue))}",
             $"驱动器 · {Flag(draft.Drives, effective.RedirectDrives, SourceOf(item => item.RedirectDrives.HasValue))}",
             $"打印机 · {Flag(draft.Printers, effective.RedirectPrinters, SourceOf(item => item.RedirectPrinters.HasValue))}",
@@ -296,5 +297,6 @@ public sealed partial class WorkspacePage
         string Location, string Protocol, string PortHint, string PasswordLabel, FieldDescription Host, FieldDescription User,
         FieldDescription Domain, FieldDescription Gateway, string GatewayMode, string GatewayAuthentication,
         string GatewayPasswordLabel, FieldDescription GatewayUser, FieldDescription GatewayDomain, FieldDescription SshHostKey,
+        FieldDescription PuttySession,
         string Clipboard, string Drives, string Printers, string Ports, string SmartCards, string Keys);
 }

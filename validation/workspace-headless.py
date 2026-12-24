@@ -119,7 +119,7 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         tool('type_text', target='.connection-file-path', text=str(csv))
         tool('click', target='.confirm-file-action')
         state = read()
-        assert all(label in state for label in ('导入结果', '导入 3 项', '已迁移 1 个密码', 'PuTTY 会话配置未迁移', 'TELNET'))
+        assert all(label in state for label in ('导入结果', '导入 3 项', '已迁移 1 个密码', '1 个 SSH 连接引用本机 PuTTY 会话', 'TELNET'))
         assert 'fixture-only' not in state and 'fixture-only' not in tool('get_accessibility_tree')['content'][0]['text']
         shot('workspace-import-result-compact.png')
         tool('click', target='.close-import-result')
@@ -179,6 +179,34 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
                 row = by_ref[row['parent']]
             control = next(node['ref'] for node in nodes if node.get('parent') == row['ref'] and action in node.get('classes', '').split())
             tool('click', target=control)
+
+        def exported_putty_session():
+            path = root / 'artifacts' / 'workspace-putty-session.json'
+            path.unlink(missing_ok=True)
+            tool('click', target='.export-connections')
+            enter('.connection-file-path', str(path))
+            tool('click', target='.confirm-file-action')
+            assert '已导出连接配置' in read()
+            entries = json.loads(path.read_text(encoding='utf-8'))['Entries']
+            return next(entry['PuttySession'] for entry in entries if entry['Name'] == 'Migrated; server')
+
+        assert exported_putty_session() == 'Ops'
+        connection_action('Migrated; server')
+        tool('click', target='.advanced-options')
+        a11y = json.loads(tool('get_accessibility_tree')['content'][0]['text'])['a11yNodes']
+        assert any(node.get('name') == 'PuTTY 会话名称' and node['role'] == 'textbox' for node in a11y)
+        shot('workspace-putty-session-wide.png')
+        tool('resize', width=820, height=590)
+        tool('scroll', target='.workspace-dialog', deltaY=-460)
+        time.sleep(0.35)
+        tool('wait_frames', frames=2)
+        shot('workspace-putty-session-compact.png')
+        tool('click', target='.editor-putty-session')
+        tool('press_key', key='Ctrl+A')
+        tool('type_text', target='.editor-putty-session', text='QA terminals')
+        tool('click', target='.save-connection')
+        assert exported_putty_session() == 'QA terminals'
+        tool('resize', width=1100, height=860)
 
         connection_action('新测试服务器')
         state = read()
@@ -240,6 +268,8 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         enter('.editor-name', '运维组')
         tool('click', target='.advanced-options')
         enter('.editor-user', 'relay')
+        tool('scroll', target='.workspace-dialog', deltaY=-530)
+        time.sleep(0.35)
         tool('click', target='.save-connection')
         enter('.connection-search', '部署')
         connection_action('部署服务器')

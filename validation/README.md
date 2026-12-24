@@ -42,10 +42,16 @@ NativeAOT 可执行文件的 `dumpbin /dependents` 匹配 Windows 系统 DLL，�
 
 将上游测试文件下载为 `artifacts/mremoteng-reference/confCons_v2_6.xml` 后追加文件参数，可以复跑实际样例。已验证 18 项连接与目录、SSH2 映射、用户名继承和 JSON 保存回读。 [mRemoteNG v1.76.20](https://github.com/mRemoteNG/mRemoteNG/releases/tag/v1.76.20) · [上游 XML v2.6 样例](https://github.com/mRemoteNG/mRemoteNG/blob/068f5942e73a0b4e3c461d861216788ac5a4958a/mRemoteNGTests/Resources/confCons_v2_6.xml)
 
-- 回归覆盖了 mRemoteNG v1.76.20 带继承字段的 CSV 末尾分隔符、目录后置和未导出的根节点。Headless 在宽、窄窗口验证了导入结果，覆盖两条子连接从同一目录继承待补密码、其他协议保留、指定 PuTTY 会话无法迁移、损坏的 JSON 与 CSV 失败行号。 [mRemoteNG CSV 导出格式](https://github.com/mRemoteNG/mRemoteNG/blob/068f5942e73a0b4e3c461d861216788ac5a4958a/mRemoteV1/Config/Serializers/ConnectionSerializers/Csv/CsvConnectionsSerializerMremotengFormat.cs)
+- 回归覆盖了 mRemoteNG v1.76.20 带继承字段的 CSV 末尾分隔符、目录后置和未导出的根节点。Headless 在宽、窄窗口验证了导入结果，覆盖两条子连接从同一目录继承待补密码、其他协议保留、PuTTY 本机会话引用、损坏的 JSON 与 CSV 失败行号。 [mRemoteNG CSV 导出格式](https://github.com/mRemoteNG/mRemoteNG/blob/068f5942e73a0b4e3c461d861216788ac5a4958a/mRemoteV1/Config/Serializers/ConnectionSerializers/Csv/CsvConnectionsSerializerMremotengFormat.cs)
 - 使用本机 mRemoteNG `1.76.20.24615` 的原始 CSV 序列化器生成两份合成导出，并用 Windows 11 x64 NativeAOT 应用导入独立配置目录。保留继承的版本保住了目录、SSH2、端口和账号继承，只为目录的合成密码写入一条 Windows 凭据。省略密码和继承列的导出保留了目录及导出栏位的有效值，重复的连接和目录 ID 均重分配。配置文件及备份没有保存合成密码。导入超长密码时保留连接并标记需重输，读取损坏 JSON 时原有条目数保持一致。
 
 复跑原始 CSV 导出时，在 mRemoteNG 的合成连接树中为目录设置测试账号和密码，让一个 SSH 子连接继承两者。分别导出带继承和密码的 CSV，以及省略继承和密码的 CSV。用独立的 `MODERNREMOTE_DATA_DIR` 将两份文件导入 ModernRemote，检查结果对话框、目录关系和凭据引用。测试结束后可在属性页清除合成凭据。
+
+## PuTTY 会话迁移
+
+- 连接文件回归验证了 XML 和 CSV 中的会话名称、目录继承、显式默认值和 JSON 回读。Headless MCP 在 `820 × 590` 和 `1100 × 860` 的浅色窗口检查 SSH 高级选项的名称和可编辑性。导出 JSON 核对了导入的名称及保存后的新名称。
+- Windows x64 NativeAOT 使用 PuTTYNG `v0.85.0.1x64` 连接回环 OpenSSH。单独创建的合成会话名称包含空格、问号、百分号和星号。该会话保存了另一个地址、端口、用户名和 Telnet 协议，实际仍以 ModernRemote 的 SSH 目标和测试账号登录。服务端记录的 `TERM` 与保存的 PuTTY 会话一致。添加相冲突的手动主机密钥，以及随后删除本机会话的两次试验，应用均给出对应错误，且未启动新的 PuTTYNG 子进程。
+- 复跑时在 PuTTY 为当前用户新建合成会话，设置不同的回环地址、端口和账号，并设置可识别的终端类型。在 ModernRemote 的 SSH 高级选项填入该会话名称，连接本机临时 OpenSSH 端点，运行 `printf '%s\n' "$TERM"` 核对终端类型。保存额外的手动主机密钥后重连，核对应用提示。删除测试会话后再次重连，核对缺失会话提示和服务端登录次数。
 
 ## RDP 键盘
 
