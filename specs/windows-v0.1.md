@@ -47,6 +47,8 @@ RDP 系统验证对话框由 ModernRemote 主窗口拥有。当对话框打开�
 
 Windows x64 的发布目标是 NativeAOT。通过原生会话和双协议联调验收前，使用普通 .NET 构建生产适配器和验证功能。需要免装运行时时，可先用关闭裁剪的自包含 .NET 发布。旧 WinForms `AxHost` 原型可作为会话行为比对基线。
 
+验收用 ZIP 由 `build/Build-WindowsPackage.ps1` 在 Windows 上生成，包含 NativeAOT 主程序、固定版本并校验摘要的 PuTTYNG、构建信息及第三方许可。解压后从同一目录启动。最终发布仍需通过下文的 Windows 桌面验收。
+
 Headless MCP 用于 Debug 开发，正式构建关闭诊断会话。记录空壳、单会话和多会话的启动时间与空闲内存，并检查应用包体积与依赖。已有的 NativeAOT 原型分别验证了 ATL RDP 登录 xrdp、窗口缩放与隐藏恢复，以及 PuTTYNG 登录 SSH。实测范围见[验证记录](../validation/README.md#nativeaot-与自包含发布验证)。
 
 ## Windows 凭据
@@ -64,7 +66,7 @@ Headless MCP 用于 Debug 开发，正式构建关闭诊断会话。记录空壳
 1. 从 ATL 与源生成 COM 原型提炼正式 RDP 适配器，接入 `IMsTscAxEvents`，验证错误、取消、重连和关闭。用现有原型核对显示、缩放和会话行为。当前结果见[验证记录](../validation/README.md)。
 2. 建立应用壳、调试预览入口和会话边界，接入连接树、快速连接和标签。在同一主程序联调 ATL RDP 与 PuTTYNG，覆盖普通 .NET 和 NativeAOT 两种构建。
 3. 确定 mRemoteNG 兼容基准，验证导入、保存与回读。补齐首版日常流程并演练从原应用迁移。
-4. 完成下面的 Windows 桌面验收后制作发布包。
+4. 使用验证包完成下面的 Windows 桌面验收，再制作正式发布包。
 
 ## 发布验收
 
