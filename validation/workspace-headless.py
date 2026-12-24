@@ -148,7 +148,29 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         a11y = json.dumps(json.loads(tool('get_accessibility_tree')['content'][0]['text']), ensure_ascii=False)
         assert '留空以覆盖继承值' in a11y and '运维组 · relay' not in a11y
         shot('workspace-inheritance.png')
-        print('PASS title bar, a11y, search, SSH tabs, editor, theme, CSV import, directory moves and inheritance')
+
+        tool('click', target='.editor-name')
+        tool('press_key', key='Ctrl+A')
+        tool('type_text', target='.editor-name', text='部署服务器 (更新)')
+        tool('click', target='.save-connection')
+        original = next(node['ref'] for node in json.loads(read())['nodes']
+                        if node.get('text') == 'SSH · 部署服务器' and 'session-tab' in node.get('classes', '').split())
+        tool('click', target=original)
+        tool('click', target='.reconnect-session')
+        assert 'SSH · 部署服务器 (更新)' in read()
+        assert '2 个会话' in read() and 'SSH · temp.example.test' in read()
+
+        tool('press_key', key='Ctrl+PageDown')
+        assert 'temp.example.test:2200 · 已连接' in read()
+        tool('press_key', key='Ctrl+PageUp')
+        assert 'ssh.example.test:22 · 已连接' in read()
+        tool('press_key', key='Ctrl+T')
+        assert 'workspace-dialog' in read()
+        tool('click', target='.quick-connect')
+        assert '请输入主机名或地址' in read() and 'workspace-dialog' in read()
+        tool('press_key', key='Escape')
+        assert 'workspace-dialog' not in read()
+        print('PASS title bar, a11y, search, SSH tabs, editor, theme, CSV, inheritance, reconnect and invalid connection')
     finally:
         proc.stdin.close()
         try:

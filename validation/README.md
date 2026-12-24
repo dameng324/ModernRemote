@@ -8,10 +8,23 @@
 - 在 NativeAOT 产物中通过 Windows 窗口命中测试确认标题栏拖动区与最大化按钮区，实测最小化、最大化、还原和关闭。实现使用 AwAUI 的 `ExtendClientArea` 和 `data-window-region`。 [AwAUI 官方标题栏示例](https://github.com/AwAUI/AwAUI/blob/v0.3.16/samples/TitleBarDemo/README.md)
 - 使用回环 xrdp 和 OpenSSH 在同一主窗口完成双协议登录，来回切换三轮没有重新连接。测试账户的密码通过正式应用的编辑器保存，连接文件中只保留凭据引用。SSH 的测试密码通过当前用户专用命名管道交给 PuTTYNG，服务端确认交互式 shell。
 - 声明式界面的 NativeAOT 产物在 Windows 11 x64 上复验了标题栏命中、最小化、最大化、还原、关闭，以及 xrdp 与 OpenSSH 同时连接和三轮标签切换。服务端分别记录一次 RDP 登录和一次 SSH 交互式 shell。
+- 会话生命周期在 Windows 11 x64 的 NativeAOT 产物上通过回环实测。RDP 连接到未监听的回环端口时，页面显示失败、断开代码 `516` 和控件提供的说明。停止临时 xrdp 的会话进程后，原标签显示已关闭与断开代码 `2`，重连后服务端记录第二次登录。同窗口的 OpenSSH 交互式 shell 在往返切换和 RDP 重连期间始终保持一条连接，关闭应用后对应的 PuTTYNG 进程退出。SSH 会话期间还验证了全屏进出和临时连接弹窗。 [Microsoft RDP 断开事件](https://learn.microsoft.com/en-us/windows/win32/termserv/imstscaxevents-ondisconnected)
+- Headless 增加了连接改名后重连、临时连接错误和工作区快捷键检查。重连沿用原有标签并使用新名称，其他标签保持打开。缺少主机时提示错误并留在输入弹窗，`Esc` 可关闭弹窗。Windows 锁屏期间只能检查原生窗体及登录状态，前台焦点和远程按键传递需在解锁的桌面复验。
 
 复跑界面检查时，从仓库根目录执行 `dotnet tool restore` 和 `python validation/workspace-headless.py`。Windows 原生验证使用专用 `MODERNREMOTE_DATA_DIR`，准备两条指向回环测试端点的连接，并从应用内保存一次性密码。SSH 可在高级选项填入从测试端点读取的主机密钥指纹。分别打开会话，使用服务器日志核对每条连接的实际认证，并检查切换标签时的登录次数。
 
 待验收项目包括 Windows RDP 服务端、RD Gateway、设备重定向、不同 DPI 的显示器切换、Windows Hello 实际弹窗、旧版 mRemoteNG 文件变种与其他协议的工作流。
+
+### 正式应用发布体积和运行采样
+
+同一台 Windows 11 x64 主机使用回环 xrdp 和 OpenSSH。启动耗时从启动进程到 UI Automation 读取工作区控件。工作集在空工作区就绪、RDP 登录、SSH 打开并显示后三个时点各采样一次。文件体积排除 PDB，应用工作集不计 PuTTYNG。
+
+| 发布类型 | 应用文件 | 工作区就绪 | 应用工作集（空 / RDP / RDP 与 SSH） | PuTTYNG 工作集 |
+| --- | ---: | ---: | ---: | ---: |
+| Windows x64 NativeAOT | 18.35 MiB | 468 ms | 69.9 / 97.8 / 106.3 MiB | 18.3 MiB |
+| Windows x64 依赖本机 .NET 11 | 32.86 MiB | 1020 ms | 103.7 / 143.0 / 154.5 MiB | 18.3 MiB |
+
+NativeAOT 可执行文件的 `dumpbin /dependents` 匹配 Windows 系统 DLL，发布目录包含可执行文件及调试符号。普通 .NET 发布目录也未包含 WebView、Chromium 或 CEF 文件。双协议复验使用 Windows RDP ActiveX 和外置 PuTTYNG。
 
 ## 连接文件回归
 

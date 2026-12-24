@@ -107,6 +107,12 @@
     border: 1px solid var(--border);
 }
 
+.session-detail {
+    max-width: 480px;
+    width: 100%;
+    white-space: normal;
+}
+
 .session-mark {
     width: 52px;
     height: 44px;

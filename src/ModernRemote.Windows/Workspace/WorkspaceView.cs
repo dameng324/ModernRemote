@@ -1,4 +1,5 @@
 using AwAUI.Platform;
+using AwAUI.UI;
 using ModernRemote.Sessions;
 using ModernRemote.Storage;
 
@@ -6,6 +7,10 @@ namespace ModernRemote.Workspace;
 
 public sealed partial class WorkspacePage
 {
+    private static readonly KeyGesture OpenQuickGesture = KeyGesture.Parse("Mod+T");
+    private static readonly KeyGesture PreviousSessionGesture = KeyGesture.Parse("Mod+PageUp");
+    private static readonly KeyGesture NextSessionGesture = KeyGesture.Parse("Mod+PageDown");
+
     private string SidebarWidthStyle => $"width: {_data.SidebarWidth}px";
     private ConnectionEntry? SelectedEntry => _data.Entries.Find(entry => entry.Id == _selected);
     private string PlaceholderTitle => Active?.Session.Target.Name ?? SelectedEntry?.Name ?? "打开远程连接";
@@ -50,7 +55,7 @@ public sealed partial class WorkspacePage
         return rows;
     }
 
-    private void Open(ConnectionEntry entry) => Connect(ConnectionStore.Resolve(entry, _data.Entries));
+    private void Open(ConnectionEntry entry) => Connect(ConnectionStore.Resolve(entry, _data.Entries), entry.Id);
     private static string NativeSessionKey(OpenSession tab) => $"{tab.Id:N}-{tab.Session.Handle}";
 
     private void ActivateTab(OpenSession tab)
@@ -59,20 +64,55 @@ public sealed partial class WorkspacePage
         _revealed = null;
     }
 
+    private void OnWorkspaceKey(KeyEvent key)
+    {
+        if (key.DefaultPrevented || key.IsComposing || key.IsRepeat || key.Target is NativeViewHostElement)
+            return;
+        if (key.PhysicalKey == PhysicalKey.Escape && key.Modifiers == KeyModifiers.None && (DialogOpen || _full))
+        {
+            key.PreventDefault();
+            Perform(DialogOpen ? CloseDialog : ToggleFullScreen);
+        }
+        else if (!DialogOpen && key.Matches(OpenQuickGesture))
+        {
+            key.PreventDefault();
+            Perform(OpenQuickDialog);
+        }
+        else if (!DialogOpen && _sessions.Count > 1 && (key.Matches(PreviousSessionGesture) || key.Matches(NextSessionGesture)))
+        {
+            var current = _sessions.FindIndex(tab => tab.Id == _active);
+            var delta = key.Matches(PreviousSessionGesture) ? -1 : 1;
+            var next = (current + delta + _sessions.Count) % _sessions.Count;
+            key.PreventDefault();
+            Perform(() => ActivateTab(_sessions[next]));
+        }
+    }
+
     private void Reconnect(OpenSession tab)
     {
-        var replacement = CreateSession(tab.Session.Target, null);
         var index = _sessions.IndexOf(tab);
+        if (index < 0)
+            return;
+        var target = tab.Session.Target;
+        if (tab.EntryId is { } id)
+        {
+            var saved = _data.Entries.Find(entry => entry.Id == id && !entry.Folder)
+                ?? throw new InvalidOperationException("保存的连接已删除。");
+            target = ConnectionStore.Resolve(saved, _data.Entries);
+        }
+
+        var replacement = CreateSession(target);
+        _sessions[index] = tab with { Session = replacement };
         tab.Session.Dispose();
-        _sessions[index] = new(tab.Id, replacement);
-        if (_preview)
-            replacement.Tick();
+        _notice = "";
     }
 
     private void ToggleFullScreen()
     {
+        if (!_full)
+            _beforeFullScreen = _window.WindowState;
         _full = !_full;
-        _window.WindowState = _full ? WindowState.FullScreen : WindowState.Normal;
+        _window.WindowState = _full ? WindowState.FullScreen : _beforeFullScreen;
     }
 
     private void OpenFileAction(bool import) => Perform(() =>

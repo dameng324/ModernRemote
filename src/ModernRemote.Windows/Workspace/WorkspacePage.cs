@@ -23,6 +23,7 @@ public sealed partial class WorkspacePage
     private bool _quickSsh;
     private bool _quickDialog;
     private bool _full;
+    private WindowState _beforeFullScreen;
     private bool _closed;
     private string _notice = "";
     private string? _fileAction;
@@ -363,25 +364,29 @@ public sealed partial class WorkspacePage
         CloseDialog();
     }
 
-    private void Connect(ConnectionTarget target, string? password = null)
+    private void Connect(ConnectionTarget target, Guid? entryId = null)
+    {
+        var session = CreateSession(target);
+        var tab = new OpenSession(Guid.NewGuid(), session, entryId);
+        _sessions.Add(tab);
+        _active = tab.Id;
+        _notice = "";
+    }
+
+    private RemoteSession CreateSession(ConnectionTarget target)
     {
         if (!ConnectionTarget.Supports(target.Protocol))
             throw new ArgumentException($"当前版本尚未接入 {target.Protocol}。");
         if (target.Host.Length == 0 || target.Host.StartsWith('-') || target.Host.Any(char.IsWhiteSpace))
             throw new ArgumentException("请输入有效的主机地址。");
-        var session = CreateSession(target, password);
-        var tab = new OpenSession(Guid.NewGuid(), session);
-        _sessions.Add(tab);
-        _active = tab.Id;
-        _notice = "";
-        if (_preview) session.Tick();
-    }
-
-    private RemoteSession CreateSession(ConnectionTarget target, string? password)
-    {
         if (_preview)
-            return new PreviewSession(target);
-        if (password is null && target.Credential is { } id)
+        {
+            var preview = new PreviewSession(target);
+            preview.Tick();
+            return preview;
+        }
+        string? password = null;
+        if (target.Credential is { } id)
             password = _credentials.Read(id) ?? throw new InvalidOperationException("保存的凭据已不存在，请在连接属性中重新输入密码。");
         if (password is null && target.RequiresPassword)
             throw new InvalidOperationException("请在连接属性中重新输入密码。");
@@ -397,11 +402,15 @@ public sealed partial class WorkspacePage
 
     private void CloseTab(OpenSession tab)
     {
-        tab.Session.Dispose();
         var index = _sessions.IndexOf(tab);
+        if (index < 0)
+            return;
         _sessions.RemoveAt(index);
         if (_active == tab.Id)
             _active = _sessions.Count == 0 ? null : _sessions[Math.Min(index, _sessions.Count - 1)].Id;
+        tab.Session.Dispose();
+        if (_sessions.Count == 0 && _full)
+            ToggleFullScreen();
     }
 
     internal void Tick()
@@ -434,7 +443,7 @@ public sealed partial class WorkspacePage
         CloseDialog();
     }
 
-    private sealed record OpenSession(Guid Id, RemoteSession Session);
+    private sealed record OpenSession(Guid Id, RemoteSession Session, Guid? EntryId);
 
     private enum PasswordChoice { Original, Inherit, Ignore }
 

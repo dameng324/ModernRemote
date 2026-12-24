@@ -2,7 +2,7 @@
 @using AwAUI.Platform
 @using ModernRemote.Storage
 
-<div class="workspace relative h-full w-full" data-theme="@(_data.Dark ? "dark" : "light")" data-revision="@_revision.Value">
+<div class="workspace relative h-full w-full" data-theme="@(_data.Dark ? "dark" : "light")" data-revision="@_revision.Value" @onkeydown="OnWorkspaceKey">
     <div class="workspace-frame flex h-full w-full flex-col">
         <div class="window-titlebar flex shrink-0 items-center gap-2 pl-3" data-window-region="caption">
             <div class="caption-mark flex items-center justify-center rounded font-bold"><text>&gt;_</text></div>
@@ -69,12 +69,12 @@
                         <text class="workspace-muted p-2 text-sm">会话</text>
                     }
                     <div class="flex-1"></div>
-                    <AwAUI.UI.Button class="command open-quick-connect mb-1 shrink-0" @onclick="_ => Perform(OpenQuickDialog)">＋ 临时连接</AwAUI.UI.Button>
+                    <AwAUI.UI.Button class="command open-quick-connect mb-1 shrink-0" title="临时连接 (Ctrl+T)" @onclick="_ => Perform(OpenQuickDialog)">＋ 临时连接</AwAUI.UI.Button>
                 </div>
                 @if (Active is { } active)
                 {
                     <div class="session-toolbar flex shrink-0 items-center gap-1 px-2">
-                        <text class="workspace-muted text-xs">@($"{active.Session.Target.Host}:{active.Session.Target.Port}")</text>
+                        <text class="workspace-muted text-xs session-state">@($"{active.Session.Target.Host}:{active.Session.Target.Port} · {Status(active.Session.Phase)}")</text>
                         <div class="flex-1"></div>
                         <AwAUI.UI.Button class="command focus-session" @onclick="_ => active.Session.Focus()">焦点</AwAUI.UI.Button>
                         <AwAUI.UI.Button class="command reconnect-session" @onclick="_ => Perform(() => Reconnect(active))">重连</AwAUI.UI.Button>
@@ -92,10 +92,10 @@
                     }
                     @if (Active?.Session.Handle is null or 0)
                     {
-                        <div class="session-placeholder flex h-full w-full flex-col items-center justify-center gap-3 rounded-lg">
+                        <div class="session-placeholder flex h-full w-full flex-col items-center justify-center gap-3 rounded-lg px-4">
                             <div class="session-mark flex items-center justify-center rounded-lg text-xl"><text>&gt;_</text></div>
                             <text class="text-xl font-semibold">@PlaceholderTitle</text>
-                            <text class="workspace-muted text-sm">@PlaceholderDetails</text>
+                            <text class="session-detail workspace-muted text-center text-sm">@PlaceholderDetails</text>
                             @if (Active is null && SelectedEntry is { Folder: false } selected)
                             {
                                 <AwAUI.UI.Button class="command command-primary open-selected" @onclick="_ => Perform(() => Open(selected))">打开连接</AwAUI.UI.Button>

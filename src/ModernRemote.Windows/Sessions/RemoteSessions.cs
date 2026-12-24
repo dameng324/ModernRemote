@@ -97,8 +97,19 @@ internal abstract class WindowsSession : RemoteSession
     internal override void Focus()
     {
         var child = Native.GetWindow(_pane, 5);
-        if (child != 0 && Native.IsWindowVisible(child))
-            Native.SetFocus(child);
+        if (child == 0 || !Native.IsWindowVisible(child))
+            return;
+
+        Native.SetFocus(child);
+        if (Native.GetFocus() == child)
+            return;
+
+        var currentThread = Native.GetCurrentThreadId();
+        var targetThread = Native.GetWindowThreadProcessId(child, out _);
+        if (targetThread == 0 || targetThread == currentThread || !Native.AttachThreadInput(currentThread, targetThread, true))
+            return;
+        try { Native.SetFocus(child); }
+        finally { Native.AttachThreadInput(currentThread, targetThread, false); }
     }
 
     public override void Dispose()
@@ -127,7 +138,7 @@ internal sealed class RdpSession(nint owner, ConnectionTarget target, string? pa
     private Automation? _client;
     private IConnectionPoint? _events;
     private uint _cookie;
-    private int? _disconnected;
+    private (RdpEvent Event, int Code)? _ended;
 
     protected override void Start(string? password)
     {
@@ -181,10 +192,10 @@ internal sealed class RdpSession(nint owner, ConnectionTarget target, string? pa
         Native.Check(points.FindConnectionPoint(RdpEvents.Id, out var connection));
         try { _events = (IConnectionPoint)_wrappers.GetOrCreateObjectForComInstance(connection, CreateObjectFlags.UniqueInstance); }
         finally { Marshal.Release(connection); }
-        var sink = _wrappers.GetOrCreateComInterfaceForObject(new RdpEvents((id, value) =>
+        var sink = _wrappers.GetOrCreateComInterfaceForObject(new RdpEvents((kind, code) =>
         {
-            if (id is 4 or 10)
-                _disconnected = value;
+            if (_ended is null || kind == RdpEvent.FatalError)
+                _ended = (kind, code);
         }), CreateComInterfaceFlags.None);
         try { Native.Check(_events.Advise(sink, out _cookie)); }
         finally { Marshal.Release(sink); }
@@ -192,19 +203,41 @@ internal sealed class RdpSession(nint owner, ConnectionTarget target, string? pa
 
     protected override void Observe()
     {
-        if (_disconnected is { } reason)
+        if (_ended is { } ended)
         {
-            if (Phase == SessionPhase.Connecting)
-                Fail($"RDP 连接已断开（{reason}）。");
+            if (ended.Event == RdpEvent.FatalError)
+                Fail($"RDP 控件出错（{ended.Code}）。");
             else
             {
-                Phase = SessionPhase.Closed;
-                Message = $"RDP 连接已断开（{reason}）。";
-                Dispose();
+                var message = DisconnectMessage(ended.Code);
+                if (Phase == SessionPhase.Connecting)
+                    Fail(message);
+                else
+                {
+                    Phase = SessionPhase.Closed;
+                    Message = message;
+                    Dispose();
+                }
             }
         }
         else if (_client!.GetInt16("Connected") == 1)
             Phase = SessionPhase.Connected;
+    }
+
+    private string DisconnectMessage(int reason)
+    {
+        var message = $"RDP 连接已断开（{reason}）。";
+        try
+        {
+            var extended = _client!.GetInt32("ExtendedDisconnectReason");
+            if (extended != 0)
+                message = $"RDP 连接已断开（{reason}，扩展代码 {extended}）。";
+            var description = _client.GetRdpErrorDescription(reason, extended)?.Trim();
+            if (!string.IsNullOrWhiteSpace(description))
+                message += $" {description}";
+        }
+        catch (Exception error) when (error is COMException or InvalidOperationException) { }
+        return message;
     }
 
     protected override void Release()

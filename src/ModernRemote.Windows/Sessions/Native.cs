@@ -42,8 +42,14 @@ internal partial interface IConnectionPoint
 [Guid("336D5562-EFA8-482E-8CB3-C5C0FC7A7DB6")]
 internal partial interface IRdpEvents : IDispatchAbi;
 
+internal enum RdpEvent
+{
+    Disconnected = 4,
+    FatalError = 10,
+}
+
 [GeneratedComClass]
-internal sealed partial class RdpEvents(Action<int, int> received) : IRdpEvents
+internal sealed partial class RdpEvents(Action<RdpEvent, int> received) : IRdpEvents
 {
     internal static Guid Id { get; } = new("336D5562-EFA8-482E-8CB3-C5C0FC7A7DB6");
 
@@ -53,9 +59,9 @@ internal sealed partial class RdpEvents(Action<int, int> received) : IRdpEvents
 
     public unsafe int Invoke(int dispid, in Guid riid, uint lcid, ushort flags, in DispatchArgs args, nint result, nint exception, nint badArg)
     {
-        int value = args is { Count: > 0, Arguments: not 0 } && ((Variant*)args.Arguments)->Type == 3
-            ? ((Variant*)args.Arguments)->Int32 : 0;
-        received(dispid, value);
+        if ((RdpEvent)dispid is RdpEvent.Disconnected or RdpEvent.FatalError
+            && args is { Count: 1, Arguments: not 0 } && ((Variant*)args.Arguments)->Type == 3)
+            received((RdpEvent)dispid, ((Variant*)args.Arguments)->Int32);
         return 0;
     }
 }
@@ -82,7 +88,7 @@ internal struct Variant
 internal sealed unsafe class Automation(IDispatchAbi dispatch) : IDisposable
 {
     private const ushort Method = 1, PropertyGet = 2, PropertyPut = 4;
-    private const ushort VtInt16 = 2, VtInt32 = 3, VtBstr = 8, VtDispatch = 9;
+    private const ushort VtInt16 = 2, VtInt32 = 3, VtBstr = 8, VtDispatch = 9, VtUInt32 = 19;
 
     internal void Call(string member)
         => Dispatch(member, Method, new DispatchArgs(), null);
@@ -96,6 +102,35 @@ internal sealed unsafe class Automation(IDispatchAbi dispatch) : IDisposable
             if (result.Type != VtInt16)
                 throw new InvalidOperationException($"{member}: unexpected variant {result.Type}");
             return result.Int16;
+        }
+        finally { Native.Check(Native.VariantClear(ref result)); }
+    }
+
+    internal int GetInt32(string member)
+    {
+        Variant result = default;
+        try
+        {
+            Dispatch(member, PropertyGet, default, &result);
+            if (result.Type is not (VtInt32 or VtUInt32))
+                throw new InvalidOperationException($"{member}: unexpected variant {result.Type}");
+            return result.Int32;
+        }
+        finally { Native.Check(Native.VariantClear(ref result)); }
+    }
+
+    internal string? GetRdpErrorDescription(int reason, int extendedReason)
+    {
+        // IDispatch expects positional arguments in reverse order.
+        Variant* values = stackalloc Variant[2];
+        values[0] = new() { Type = VtUInt32, Int32 = extendedReason };
+        values[1] = new() { Type = VtUInt32, Int32 = reason };
+        var arguments = new DispatchArgs { Arguments = (nint)values, Count = 2 };
+        Variant result = default;
+        try
+        {
+            Dispatch("GetErrorDescription", Method, arguments, &result);
+            return result.Type == VtBstr && result.Pointer != 0 ? Marshal.PtrToStringBSTR(result.Pointer) : null;
         }
         finally { Native.Check(Native.VariantClear(ref result)); }
     }
@@ -169,6 +204,8 @@ internal static class Native
     internal static extern void OleUninitialize();
     [DllImport("oleaut32.dll", ExactSpelling = true)]
     internal static extern int VariantClear(ref Variant value);
+    [DllImport("kernel32.dll", ExactSpelling = true)]
+    internal static extern uint GetCurrentThreadId();
 
     [DllImport("atl.dll", ExactSpelling = true)]
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
@@ -195,6 +232,12 @@ internal static class Native
     internal static extern bool MoveWindow(nint window, int x, int y, int width, int height, bool repaint);
     [DllImport("user32.dll")]
     internal static extern nint SetFocus(nint window);
+    [DllImport("user32.dll")]
+    internal static extern nint GetFocus();
+    [DllImport("user32.dll")]
+    internal static extern uint GetWindowThreadProcessId(nint window, out uint processId);
+    [DllImport("user32.dll")]
+    internal static extern bool AttachThreadInput(uint fromThread, uint toThread, bool attach);
     [DllImport("user32.dll")]
     internal static extern bool PostMessageW(nint window, uint message, nuint wParam, nint lParam);
     [DllImport("user32.dll")]
