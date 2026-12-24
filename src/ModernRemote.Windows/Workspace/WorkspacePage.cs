@@ -485,6 +485,7 @@ public sealed partial class WorkspacePage
         internal string? Protocol = entry.Protocol, Host = entry.Host, User = entry.User, Domain = entry.Domain,
             Gateway = entry.Gateway, SshHostKey = entry.SshHostKey, GatewayUser = entry.GatewayUser, GatewayDomain = entry.GatewayDomain;
         internal string? PuttySession = entry.PuttySession;
+        internal string? RdpLoadBalanceInfo = entry.RdpLoadBalanceInfo;
         internal RdpDisplayMode? DisplayMode = entry.RdpDisplay?.Mode;
         internal string DisplaySize = entry.RdpDisplay is { Mode: RdpDisplayMode.Fixed } size ? $"{size.Width}×{size.Height}" : "1280×800";
         internal bool? AutomaticResize = entry.RdpAutomaticResize, AdminSession = entry.RdpAdminSession;
@@ -492,7 +493,7 @@ public sealed partial class WorkspacePage
         internal RdpGatewayAuthentication? GatewayAuthentication = entry.GatewayAuthentication;
         internal bool? Clipboard = entry.RedirectClipboard, Drives = entry.RedirectDrives, Printers = entry.RedirectPrinters,
             Ports = entry.RedirectPorts, SmartCards = entry.RedirectSmartCards, Keys = entry.RedirectKeys;
-        internal bool Advanced, ChoosingParent;
+        internal bool Advanced, ChoosingParent, EditingRdpLoadBalanceInfo;
         internal bool RememberPassword;
         internal PasswordChoice PasswordSource;
         internal string GatewayPassword = "";
@@ -507,7 +508,10 @@ public sealed partial class WorkspacePage
                 throw new ArgumentException("端口必须为 1 到 65535。");
             if (DisplayMode == RdpDisplayMode.Fixed && RdpDisplay.FixedSize(DisplaySize) is null)
                 throw new ArgumentException("请输入有效的宽和高，如 1280×800。每边支持 200 至 8192 像素。");
-            return Preview();
+            var entry = Preview();
+            if (entry.RdpLoadBalanceInfo is { } token && !RdpRoutingToken.IsValid(token))
+                throw new ArgumentException($"请输入单行 RDP 负载均衡令牌，最多 {RdpRoutingToken.MaxBytes} 个 UTF-8 字节。");
+            return entry;
         }
 
         internal ConnectionEntry Preview() => Entry with
@@ -521,6 +525,7 @@ public sealed partial class WorkspacePage
                     { } mode => new(mode),
                 },
                 RdpAutomaticResize = AutomaticResize, RdpAdminSession = AdminSession,
+                RdpLoadBalanceInfo = RdpLoadBalanceInfo is { } token ? RdpRoutingToken.WithoutTerminator(token) : null,
                 GatewayAuthentication = GatewayAuthentication, GatewayUser = GatewayUser?.Trim(), GatewayDomain = GatewayDomain?.Trim(),
                 GatewayCredential = GatewayPasswordSource == PasswordChoice.Original ? Entry.GatewayCredential : null,
                 GatewayRequiresPassword = GatewayPasswordSource == PasswordChoice.Original && Entry.GatewayRequiresPassword,

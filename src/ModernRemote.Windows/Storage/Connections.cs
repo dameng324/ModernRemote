@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Xml;
@@ -13,6 +14,24 @@ internal enum RdpGatewayAuthentication { Prompt, SameAsHost, Separate, SmartCard
 
 [JsonConverter(typeof(JsonStringEnumConverter<RdpDisplayMode>))]
 internal enum RdpDisplayMode { FitToWindow, SmartSize, Fullscreen, Fixed }
+
+internal static class RdpRoutingToken
+{
+    // Leave room in the one-byte X.224 length for the header, negotiation, correlation info and CRLF.
+    internal const int MaxBytes = 203;
+    internal static readonly UTF8Encoding Encoding = new(false, true);
+
+    internal static string WithoutTerminator(string value) => value.EndsWith("\r\n", StringComparison.Ordinal)
+        ? value[..^2] : value.EndsWith('\n') ? value[..^1] : value;
+
+    internal static bool IsValid(string value)
+    {
+        if (value.Any(char.IsControl))
+            return false;
+        try { return Encoding.GetByteCount(value) <= MaxBytes; }
+        catch (EncoderFallbackException) { return false; }
+    }
+}
 
 internal readonly record struct RdpDisplay(RdpDisplayMode Mode, int Width = 0, int Height = 0)
 {
@@ -41,6 +60,7 @@ internal sealed record ConnectionEntry(Guid Id, Guid? Parent, bool Folder, strin
     public RdpDisplay? RdpDisplay { get; init; }
     public bool? RdpAutomaticResize { get; init; }
     public bool? RdpAdminSession { get; init; }
+    public string? RdpLoadBalanceInfo { get; init; }
     public string? Gateway { get; init; }
     public RdpGatewayMode? GatewayMode { get; init; }
     public RdpGatewayAuthentication? GatewayAuthentication { get; init; }
@@ -72,6 +92,7 @@ internal sealed record ConnectionTarget(string Name, string Protocol, string Hos
     public RdpDisplay RdpDisplay { get; init; }
     public bool RdpAutomaticResize { get; init; } = true;
     public bool RdpAdminSession { get; init; }
+    public string RdpLoadBalanceInfo { get; init; } = "";
     public RdpGatewayMode GatewayMode { get; init; }
     public RdpGatewayAuthentication GatewayAuthentication { get; init; }
     public string GatewayUser { get; init; } = "";
@@ -174,6 +195,7 @@ internal sealed class ConnectionStore(string directory)
             RdpDisplay = chain.Select(item => item.RdpDisplay).FirstOrDefault(value => value.HasValue) ?? default,
             RdpAutomaticResize = chain.Select(item => item.RdpAutomaticResize).FirstOrDefault(value => value.HasValue) ?? true,
             RdpAdminSession = chain.Select(item => item.RdpAdminSession).FirstOrDefault(value => value.HasValue) ?? false,
+            RdpLoadBalanceInfo = chain.Select(item => item.RdpLoadBalanceInfo).FirstOrDefault(value => value is not null) ?? "",
             GatewayMode = gatewayMode,
             GatewayAuthentication = chain.Select(item => item.GatewayAuthentication).FirstOrDefault(value => value.HasValue)
                 ?? RdpGatewayAuthentication.Prompt,
@@ -277,6 +299,7 @@ internal static class ConnectionImport
                 RdpDisplay = ReadRdpDisplay(ReadValue(node, "Resolution"), diagnostics),
                 RdpAutomaticResize = ReadFlag(node, "AutomaticResize"),
                 RdpAdminSession = ReadRdpAdminSession(name => (string?)node.Attribute(name)),
+                RdpLoadBalanceInfo = ReadRdpLoadBalanceInfo(ReadValue(node, "LoadBalanceInfo"), diagnostics),
                 Gateway = ReadValue(node, "RDGatewayHostname")?.Trim(),
                 GatewayMode = ReadGatewayMode(ReadValue(node, "RDGatewayUsageMethod"), diagnostics),
                 GatewayAuthentication = gatewayAuth,
@@ -362,6 +385,17 @@ internal static class ConnectionImport
         return bool.TryParse(field("UseConsoleSession") ?? field("ConnectToConsole"), out var value) ? value : null;
     }
 
+    internal static string? ReadRdpLoadBalanceInfo(string? value, ImportDiagnostics? diagnostics)
+    {
+        if (value is null)
+            return null;
+        var token = RdpRoutingToken.WithoutTerminator(value);
+        if (RdpRoutingToken.IsValid(token))
+            return token;
+        diagnostics?.Add("RDP 负载均衡令牌无效，使用继承值或默认值");
+        return null;
+    }
+
     internal static string? ReadPuttySession(string? value)
         => string.Equals(value, "Default Settings", StringComparison.OrdinalIgnoreCase) ? "" : value;
 }
@@ -377,8 +411,6 @@ internal sealed class ImportDiagnostics
     {
         if (!string.IsNullOrEmpty(value("PreExtApp")) || !string.IsNullOrEmpty(value("PostExtApp")) || !string.IsNullOrEmpty(value("ExtApp")))
             Add("外部工具关联未迁移");
-        if (!string.IsNullOrEmpty(value("LoadBalanceInfo")))
-            Add("RDP 负载均衡信息未迁移");
     }
 }
 
@@ -418,6 +450,8 @@ internal static class EntryLookup
                 throw new InvalidDataException("连接文件含有无法识别的 RD Gateway 认证来源。");
             if (entry.RdpDisplay is { IsValid: false })
                 throw new InvalidDataException("连接文件含有无法识别的 RDP 桌面尺寸。");
+            if (entry.RdpLoadBalanceInfo is { } token && !RdpRoutingToken.IsValid(token))
+                throw new InvalidDataException("连接文件含有无效的 RDP 负载均衡令牌。");
             if (!nodes.TryAdd(entry.Id, entry))
                 throw new InvalidDataException("连接文件含有重复 ID。");
         }

@@ -23,6 +23,8 @@ internal static class RdpOptions
             settings.PutInt32("overallConnectionTimeout", ConnectionTimeoutSeconds);
             settings.PutBoolean("SmartSizing", true);
             settings.PutBoolean("ConnectToAdministerServer", target.RdpAdminSession);
+            if (target.RdpLoadBalanceInfo.Length != 0)
+                settings.PutByteString("LoadBalanceInfo", RdpRoutingToken.Encoding.GetBytes(target.RdpLoadBalanceInfo + "\r\n"));
             settings.PutBoolean("RedirectClipboard", target.RedirectClipboard);
             settings.PutBoolean("RedirectDrives", target.RedirectDrives);
             settings.PutBoolean("RedirectPrinters", target.RedirectPrinters);

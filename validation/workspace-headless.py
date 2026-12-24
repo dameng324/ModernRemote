@@ -184,17 +184,17 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
             control = next(node['ref'] for node in nodes if node.get('parent') == row['ref'] and action in node.get('classes', '').split())
             tool('click', target=control)
 
-        def exported_putty_session():
-            path = root / 'artifacts' / 'workspace-putty-session.json'
+        def exported_entry(name):
+            path = root / 'artifacts' / 'workspace-connections-export.json'
             path.unlink(missing_ok=True)
             tool('click', target='.export-connections')
             enter('.connection-file-path', str(path))
             tool('click', target='.confirm-file-action')
             assert '已导出连接配置' in read()
             entries = json.loads(path.read_text(encoding='utf-8'))['Entries']
-            return next(entry['PuttySession'] for entry in entries if entry['Name'] == 'Migrated; server')
+            return next(entry for entry in entries if entry['Name'] == name)
 
-        assert exported_putty_session() == 'Ops'
+        assert exported_entry('Migrated; server')['PuttySession'] == 'Ops'
         connection_action('Migrated; server')
         tool('click', target='.advanced-options')
         a11y = json.loads(tool('get_accessibility_tree')['content'][0]['text'])['a11yNodes']
@@ -209,7 +209,7 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         tool('press_key', key='Ctrl+A')
         tool('type_text', target='.editor-putty-session', text='QA terminals')
         tool('click', target='.save-connection')
-        assert exported_putty_session() == 'QA terminals'
+        assert exported_entry('Migrated; server')['PuttySession'] == 'QA terminals'
         tool('resize', width=1100, height=860)
 
         connection_action('新测试服务器')
@@ -439,6 +439,24 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         wait_for('退出全屏')
         tool('click', target='.fullscreen-session')
         wait_for('新建连接')
+
+        connection_action('Windows 工作站')
+        tool('click', target='.advanced-options')
+        tool('click', target='.editor-open-rdp-route')
+        enter('.editor-rdp-route', 'tsv://Fixture.1.测试')
+        nodes = json.loads(tool('get_accessibility_tree')['content'][0]['text'])['a11yNodes']
+        assert any(node.get('name') == 'RDP 负载均衡令牌' and node['role'] == 'textbox' for node in nodes)
+        shot('workspace-rdp-route-wide.png')
+        tool('resize', width=820, height=590)
+        tool('scroll', target='.workspace-dialog', deltaY=-320)
+        time.sleep(0.35)
+        route = json.loads(tool('get_tree', target='.editor-rdp-route')['content'][0]['text'])['nodes'][0]
+        assert 12 <= route['y'] and route['y'] + route['height'] <= 578, route
+        shot('workspace-rdp-route-compact.png')
+        tool('resize', width=1180, height=940)
+        scroll_dialog_end()
+        tool('click', target='.save-connection')
+        assert exported_entry('Windows 工作站')['RdpLoadBalanceInfo'] == 'tsv://Fixture.1.测试'
         logs = tool('get_console_logs')['content']
         (root / 'artifacts' / 'workspace-console-logs.json').write_text(json.dumps(logs, ensure_ascii=False), encoding='utf-8')
         print('PASS workspace, reconnect, inheritance, RDP controls, display settings and credential consent lifecycle')

@@ -215,6 +215,19 @@ internal sealed unsafe class Automation(IDispatchAbi dispatch) : IDisposable
         finally { Native.Check(Native.VariantClear(ref argument)); }
     }
 
+    internal void PutByteString(string member, ReadOnlySpan<byte> bytes)
+    {
+        fixed (byte* data = bytes)
+        {
+            var pointer = Native.SysAllocStringByteLen((nint)data, (uint)bytes.Length);
+            if (pointer == 0)
+                throw new OutOfMemoryException();
+            var argument = new Variant { Type = VtBstr, Pointer = pointer };
+            try { Put(member, argument); }
+            finally { Native.Check(Native.VariantClear(ref argument)); }
+        }
+    }
+
     internal void PutPassword(string member, string value)
     {
         var pointer = Marshal.StringToBSTR(value);
@@ -274,6 +287,8 @@ internal static class Native
     internal static extern void OleUninitialize();
     [DllImport("oleaut32.dll", ExactSpelling = true)]
     internal static extern int VariantClear(ref Variant value);
+    [DllImport("oleaut32.dll", ExactSpelling = true)]
+    internal static extern nint SysAllocStringByteLen(nint data, uint length);
     [DllImport("kernel32.dll", ExactSpelling = true)]
     internal static extern uint GetCurrentThreadId();
 

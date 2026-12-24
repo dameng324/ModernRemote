@@ -169,6 +169,39 @@ try
     Reject(() => recoveryStore.Save(new([child with { Parent = null, RdpDisplay = new(RdpDisplayMode.Fixed, -1, 0) }])));
     Console.WriteLine("PASS XML and CSV RDP resolution, automatic resizing, administration and JSON round trip");
 
+    var routingXml = Path.Combine(directory.FullName, "route.xml");
+    File.WriteAllText(routingXml, """
+        <Connections>
+          <Node Type="Container" Name="Broker" Protocol="RDP" LoadBalanceInfo="tsv://测试A &#xD;&#xA;">
+            <Node Type="Connection" Name="Inherited" InheritLoadBalanceInfo="True" LoadBalanceInfo="ignored" />
+            <Node Type="Connection" Name="Default" LoadBalanceInfo="" />
+            <Node Type="Connection" Name="Invalid" LoadBalanceInfo="line1&#xA;line2" />
+          </Node>
+        </Connections>
+        """);
+    var routingDiagnostics = new ImportDiagnostics();
+    var routingEntries = ConnectionImport.Read(routingXml, [], routingDiagnostics);
+    Require(ConnectionStore.Resolve(routingEntries[1], routingEntries).RdpLoadBalanceInfo == "tsv://测试A ",
+        "XML RDP routes inherit and preserve trailing spaces before the terminator");
+    Require(ConnectionStore.Resolve(routingEntries[2], routingEntries).RdpLoadBalanceInfo.Length == 0,
+        "XML blank RDP route overrides inheritance");
+    Require(routingDiagnostics.Messages.Single().Contains("负载均衡令牌无效") && routingEntries[3].RdpLoadBalanceInfo is null,
+        "multi-line RDP route reports a fallback");
+    var routingCsv = Path.Combine(directory.FullName, "route.csv");
+    File.WriteAllText(routingCsv, "Name;Id;Parent;NodeType;Hostname;Protocol;LoadBalanceInfo;InheritLoadBalanceInfo\n"
+        + "Broker;1;;Container;;RDP;tsv://测试A;False\n"
+        + "Desktop;2;1;Connection;localhost;RDP;;True\n"
+        + "Direct;3;1;Connection;localhost;RDP;;False\n");
+    recoveryStore.Save(new(ConnectionCsv.Read(routingCsv, []).Select(row => row.Entry).ToList()));
+    var migratedRoutes = recoveryStore.Load(out _).Entries;
+    Require(ConnectionStore.Resolve(migratedRoutes[1], migratedRoutes).RdpLoadBalanceInfo == "tsv://测试A"
+        && ConnectionStore.Resolve(migratedRoutes[2], migratedRoutes).RdpLoadBalanceInfo == "",
+        "CSV RDP routing settings survive JSON round trip");
+    Require(RdpRoutingToken.IsValid(new string('a', RdpRoutingToken.MaxBytes))
+        && !RdpRoutingToken.IsValid(new string('测', RdpRoutingToken.MaxBytes)), "routing limit counts UTF-8 bytes");
+    Reject(() => recoveryStore.Save(new([child with { Parent = null, RdpLoadBalanceInfo = "invalid\rroute" }])));
+    Console.WriteLine("PASS XML and CSV RDP routing token, inheritance, explicit default, invalid input and JSON round trip");
+
     var gatewayAccountCsv = Path.Combine(directory.FullName, "gateway-account.csv");
     File.WriteAllText(gatewayAccountCsv,
         "Name;Id;Parent;NodeType;Hostname;Protocol;RDGatewayUseConnectionCredentials;RDGatewayUsername;RDGatewayDomain;RDGatewayPassword\n"

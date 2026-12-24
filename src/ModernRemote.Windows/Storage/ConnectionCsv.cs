@@ -68,6 +68,7 @@ internal static class ConnectionCsv
                 RdpDisplay = ConnectionImport.ReadRdpDisplay(Value("Resolution"), diagnostics),
                 RdpAutomaticResize = ParseBoolean(Value("AutomaticResize")),
                 RdpAdminSession = ConnectionImport.ReadRdpAdminSession(Get),
+                RdpLoadBalanceInfo = ConnectionImport.ReadRdpLoadBalanceInfo(Value("LoadBalanceInfo"), diagnostics),
                 Gateway = Value("RDGatewayHostname")?.Trim(),
                 GatewayMode = ConnectionImport.ReadGatewayMode(Value("RDGatewayUsageMethod"), diagnostics),
                 GatewayAuthentication = gatewayAuth,

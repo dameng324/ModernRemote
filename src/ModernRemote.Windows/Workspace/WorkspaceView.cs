@@ -205,6 +205,7 @@ public sealed partial class WorkspacePage
             DescribeField(draft.User, effective.User, SourceOf(item => item.User is not null)),
             DescribeField(draft.Domain, effective.Domain, SourceOf(item => item.Domain is not null)),
             DescribeField(draft.Gateway, effective.Gateway, SourceOf(item => item.Gateway is not null)),
+            DescribeField(draft.RdpLoadBalanceInfo, effective.RdpLoadBalanceInfo, SourceOf(item => item.RdpLoadBalanceInfo is not null)),
             gatewayMode, gatewayAuthentication, gatewayPasswordLabel,
             DescribeField(draft.GatewayUser, effective.GatewayUser, SourceOf(item => item.GatewayUser is not null)),
             DescribeField(draft.GatewayDomain, effective.GatewayDomain, SourceOf(item => item.GatewayDomain is not null)),
@@ -324,7 +325,7 @@ public sealed partial class WorkspacePage
     private sealed record FieldDescription(string Hint, string Label, string Effective);
     private sealed record EditorDescription(ConnectionEntry Entry, ConnectionTarget Effective, bool Known, string Title,
         string Location, string Protocol, string PortHint, string PasswordLabel, FieldDescription Host, FieldDescription User,
-        FieldDescription Domain, FieldDescription Gateway, string GatewayMode, string GatewayAuthentication,
+        FieldDescription Domain, FieldDescription Gateway, FieldDescription RdpLoadBalanceInfo, string GatewayMode, string GatewayAuthentication,
         string GatewayPasswordLabel, FieldDescription GatewayUser, FieldDescription GatewayDomain, FieldDescription SshHostKey,
         FieldDescription PuttySession,
         string DisplayMode, string AutomaticResize, string AdminSession,

@@ -82,6 +82,15 @@ NativeAOT 可执行文件的 `dumpbin /dependents` 匹配 Windows 系统 DLL，�
 - Windows x64 NativeAOT 连接支持显示更新的回环 xrdp 时，固定分辨率 `1440 × 900` 在窗口缩放和全屏进出时保持不变。智能缩放和关闭自动调整分别保持初始 `1344 × 896`。连接时全屏自动进入全屏，退出后恢复尺寸变化。每轮同时打开一条 OpenSSH 会话，两端均只记录一次登录。复跑时在连接属性设置相应模式，按上一条步骤从远端读取尺寸。
 - Headless MCP 在 `1180 × 940` 和 `820 × 590` 的浅色窗口检查 RDP 高级选项。验证无障碍名称、非法宽高提示、保存后重新编辑、连接时全屏和退出全屏。截图为 `artifacts/workspace-rdp-display-wide.png` 与 `artifacts/workspace-rdp-display-compact.png`。
 
+## RDP 负载均衡令牌
+
+- 连接文件回归覆盖 mRemoteNG XML、CSV 的负载均衡令牌、继承及显式清空，检查 JSON 回读、无效多行内容提示和 UTF-8 字节长度。Headless MCP 在 `1180 × 940` 与 `820 × 590` 两种窗口下验证了令牌字段的可访问名称、编辑及导出回读。
+- Windows x64 NativeAOT 连接独立的回环监听器，监听器只读取 X.224 首包。实测默认 Cookie、偶数字节令牌、包含中文的奇数字节令牌和 203 字节边界。自定义字段按预期逐字节发送，结尾包含 CRLF。实际 Windows 连接代理的服务器集合选择仍需在部署环境验证。 [ActiveX 负载均衡属性](https://learn.microsoft.com/en-us/windows/win32/termserv/imsrdpclientadvancedsettings-loadbalanceinfo) · [X.224 路由字段](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-rdpbcgr/18a27ef9-6f9a-4501-b000-94b1fe3c2c10)
+
+```powershell
+pwsh -NoProfile -File validation/Test-RdpRoutingToken.ps1 -Executable artifacts/ModernRemote-rdp-routing-aot/ModernRemote.exe
+```
+
 ## RD Gateway 与设备重定向
 
 - 连接文件回归覆盖三种网关模式、网关地址及各自的继承行为、旧版 ModernRemote 非空或显式空网关、XML 与 CSV 的设备重定向，以及 JSON 保存回读。Headless MCP 验证了网关缺地址提示、高级选项修改和保存后重新打开。
