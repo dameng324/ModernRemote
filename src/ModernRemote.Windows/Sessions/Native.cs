@@ -1,0 +1,204 @@
+using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.Marshalling;
+
+namespace ModernRemote.Sessions;
+
+[GeneratedComInterface]
+[Guid("00020400-0000-0000-C000-000000000046")]
+internal partial interface IDispatchAbi
+{
+    [PreserveSig] int GetTypeInfoCount(out uint count);
+    [PreserveSig] int GetTypeInfo(uint index, uint lcid, out nint typeInfo);
+    [PreserveSig] int GetIdsOfNames(in Guid riid, in nint names, uint count, uint lcid, out int dispid);
+    [PreserveSig] int Invoke(int dispid, in Guid riid, uint lcid, ushort flags, in DispatchArgs args, nint result, nint exception, nint badArg);
+}
+
+[GeneratedComInterface(Options = ComInterfaceOptions.ComObjectWrapper)]
+[Guid("C1E6743A-41C1-4A74-832A-0DD06C1C7A0E")]
+internal partial interface IRdpPassword
+{
+    [PreserveSig] int PutClearTextPassword(nint bstr);
+}
+
+[GeneratedComInterface(Options = ComInterfaceOptions.ComObjectWrapper)]
+[Guid("B196B284-BAB4-101A-B69C-00AA00341D07")]
+internal partial interface IConnectionPoints
+{
+    [PreserveSig] int EnumConnectionPoints(out nint result);
+    [PreserveSig] int FindConnectionPoint(in Guid iid, out nint result);
+}
+
+[GeneratedComInterface(Options = ComInterfaceOptions.ComObjectWrapper)]
+[Guid("B196B286-BAB4-101A-B69C-00AA00341D07")]
+internal partial interface IConnectionPoint
+{
+    [PreserveSig] int GetConnectionInterface(out Guid iid);
+    [PreserveSig] int GetConnectionPointContainer(out nint result);
+    [PreserveSig] int Advise(nint sink, out uint cookie);
+    [PreserveSig] int Unadvise(uint cookie);
+}
+
+[GeneratedComInterface]
+[Guid("336D5562-EFA8-482E-8CB3-C5C0FC7A7DB6")]
+internal partial interface IRdpEvents : IDispatchAbi;
+
+[GeneratedComClass]
+internal sealed partial class RdpEvents(Action<int, int> received) : IRdpEvents
+{
+    internal static Guid Id { get; } = new("336D5562-EFA8-482E-8CB3-C5C0FC7A7DB6");
+
+    public int GetTypeInfoCount(out uint count) { count = 0; return 0; }
+    public int GetTypeInfo(uint index, uint lcid, out nint typeInfo) { typeInfo = 0; return unchecked((int)0x80004001); }
+    public int GetIdsOfNames(in Guid riid, in nint names, uint count, uint lcid, out int dispid) { dispid = -1; return unchecked((int)0x80020006); }
+
+    public unsafe int Invoke(int dispid, in Guid riid, uint lcid, ushort flags, in DispatchArgs args, nint result, nint exception, nint badArg)
+    {
+        int value = args is { Count: > 0, Arguments: not 0 } && ((Variant*)args.Arguments)->Type == 3
+            ? ((Variant*)args.Arguments)->Int32 : 0;
+        received(dispid, value);
+        return 0;
+    }
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal struct DispatchArgs
+{
+    public nint Arguments;
+    public nint NamedArguments;
+    public uint Count;
+    public uint NamedCount;
+}
+
+// x64 VARIANT, with the scalar fields used by the RDP automation adapter.
+[StructLayout(LayoutKind.Explicit, Size = 24)]
+internal struct Variant
+{
+    [FieldOffset(0)] public ushort Type;
+    [FieldOffset(8)] public nint Pointer;
+    [FieldOffset(8)] public int Int32;
+    [FieldOffset(8)] public short Int16;
+}
+
+internal sealed unsafe class Automation(IDispatchAbi dispatch) : IDisposable
+{
+    private const ushort Method = 1, PropertyGet = 2, PropertyPut = 4;
+    private const ushort VtInt16 = 2, VtInt32 = 3, VtBstr = 8, VtDispatch = 9;
+
+    internal void Call(string member)
+        => Dispatch(member, Method, new DispatchArgs(), null);
+
+    internal short GetInt16(string member)
+    {
+        Variant result = default;
+        try
+        {
+            Dispatch(member, PropertyGet, new DispatchArgs(), &result);
+            if (result.Type != VtInt16)
+                throw new InvalidOperationException($"{member}: unexpected variant {result.Type}");
+            return result.Int16;
+        }
+        finally { Native.Check(Native.VariantClear(ref result)); }
+    }
+
+    internal Automation GetObject(string member, ComWrappers wrappers)
+    {
+        Variant result = default;
+        try
+        {
+            Dispatch(member, PropertyGet, new DispatchArgs(), &result);
+            if (result.Type != VtDispatch || result.Pointer == 0)
+                throw new InvalidOperationException($"{member}: no dispatch object (variant {result.Type})");
+            return new Automation((IDispatchAbi)wrappers.GetOrCreateObjectForComInstance(result.Pointer, CreateObjectFlags.UniqueInstance));
+        }
+        finally { Native.Check(Native.VariantClear(ref result)); }
+    }
+
+    internal void PutString(string member, string value)
+    {
+        var argument = new Variant { Type = VtBstr, Pointer = Marshal.StringToBSTR(value) };
+        try { Put(member, argument); }
+        finally { Native.Check(Native.VariantClear(ref argument)); }
+    }
+
+    internal void PutInt32(string member, int value)
+        => Put(member, new Variant { Type = VtInt32, Int32 = value });
+
+    internal void PutBoolean(string member, bool value)
+        => Put(member, new Variant { Type = 11, Int16 = value ? (short)-1 : (short)0 });
+
+    public void Dispose() => ((ComObject)(object)dispatch).FinalRelease();
+
+    private void Put(string member, Variant value)
+    {
+        int named = -3;
+        var args = new DispatchArgs { Arguments = (nint)(&value), NamedArguments = (nint)(&named), Count = 1, NamedCount = 1 };
+        Dispatch(member, PropertyPut, args, null);
+    }
+
+    private void Dispatch(string member, ushort flags, DispatchArgs args, Variant* result)
+    {
+        Guid empty = Guid.Empty;
+        fixed (char* memberName = member)
+        {
+            nint names = (nint)memberName;
+            int hr = dispatch.GetIdsOfNames(in empty, in names, 1, 0, out int dispid);
+            if (hr < 0) throw new COMException($"GetIDsOfNames({member}) returned 0x{hr:X8}", hr);
+            hr = dispatch.Invoke(dispid, in empty, 0, flags, in args, (nint)result, 0, 0);
+            if (hr < 0) throw new COMException($"Invoke({member}) returned 0x{hr:X8}", hr);
+        }
+    }
+}
+
+internal static class Native
+{
+    internal static void Check(int hr)
+    {
+        if (hr < 0)
+            throw new COMException($"COM HRESULT 0x{hr:X8}", hr);
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct Rect { public int Left, Top, Right, Bottom; }
+
+    [UnmanagedFunctionPointer(CallingConvention.Winapi)]
+    internal delegate void TimerProc(nint hwnd, uint message, nuint id, uint elapsed);
+
+    [DllImport("ole32.dll", ExactSpelling = true)]
+    internal static extern int OleInitialize(nint reserved);
+    [DllImport("ole32.dll", ExactSpelling = true)]
+    internal static extern void OleUninitialize();
+    [DllImport("oleaut32.dll", ExactSpelling = true)]
+    internal static extern int VariantClear(ref Variant value);
+
+    [DllImport("atl.dll", ExactSpelling = true)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    internal static extern bool AtlAxWinInit();
+    [DllImport("atl.dll", EntryPoint = "AtlAxCreateControlEx", ExactSpelling = true, CharSet = CharSet.Unicode)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    internal static extern int AtlAxCreateControlEx(string classId, nint hwnd, nint stream, out nint container, out nint control, in Guid sinkId, nint sink);
+
+    [DllImport("user32.dll", EntryPoint = "CreateWindowExW", ExactSpelling = true, CharSet = CharSet.Unicode)]
+    internal static extern nint CreateWindowEx(uint exStyle, string windowClass, string title, uint style, int x, int y, int width, int height, nint parent, nint menu, nint instance, nint parameter);
+    [DllImport("user32.dll")]
+    internal static extern nint GetParent(nint window);
+    [DllImport("user32.dll")]
+    internal static extern bool DestroyWindow(nint window);
+    [DllImport("user32.dll")]
+    internal static extern nint GetWindow(nint window, uint command);
+    [DllImport("user32.dll")]
+    internal static extern bool IsWindowVisible(nint window);
+    [DllImport("user32.dll")]
+    internal static extern bool GetClientRect(nint window, out Rect rect);
+    [DllImport("user32.dll", EntryPoint = "FindWindowExW", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    internal static extern nint FindWindowEx(nint parent, nint after, string className, string? caption);
+    [DllImport("user32.dll")]
+    internal static extern bool MoveWindow(nint window, int x, int y, int width, int height, bool repaint);
+    [DllImport("user32.dll")]
+    internal static extern nint SetFocus(nint window);
+    [DllImport("user32.dll")]
+    internal static extern bool PostMessageW(nint window, uint message, nuint wParam, nint lParam);
+    [DllImport("user32.dll")]
+    internal static extern nuint SetTimer(nint hwnd, nuint id, uint milliseconds, TimerProc proc);
+    [DllImport("user32.dll")]
+    internal static extern bool KillTimer(nint hwnd, nuint id);
+}

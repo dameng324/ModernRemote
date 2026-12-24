@@ -1,5 +1,17 @@
 # AwAUI 原生会话与 Headless 验证
 
+## 正式应用验证
+
+目标项目为 `src/ModernRemote.Windows/ModernRemote.Windows.csproj`，使用 .NET 11 和 AwAUI `0.3.16`。在 Windows 11 x64 上完成 Debug 构建与 NativeAOT 发布。
+
+- Headless MCP 检查了自绘标题栏三键的悬停颜色、无障碍树、连接搜索、临时连接弹窗、SSH 标签、属性保存和取消、mRemoteNG CSV 导入以及左下角的主题切换。宽窗口、紧凑窗口和关闭键悬停的截图输出到 `artifacts/`。
+- 在 NativeAOT 产物中通过 Windows 窗口命中测试确认标题栏拖动区与最大化按钮区，实测最小化、最大化、还原和关闭。实现使用 AwAUI 的 `ExtendClientArea` 和 `data-window-region`。 [AwAUI 官方标题栏示例](https://github.com/AwAUI/AwAUI/blob/v0.3.16/samples/TitleBarDemo/README.md)
+- 使用回环 xrdp 和 OpenSSH 在同一主窗口完成双协议登录，来回切换三轮没有重新连接。测试账户的密码通过正式应用的编辑器保存，连接文件中只保留凭据引用。SSH 的测试密码通过当前用户专用命名管道交给 PuTTYNG，服务端确认交互式 shell。
+
+复跑界面检查时，从仓库根目录执行 `dotnet tool restore` 和 `python validation/workspace-headless.py`。Windows 原生验证使用专用 `MODERNREMOTE_DATA_DIR`，准备两条指向回环测试端点的连接，并从应用内保存一次性密码。SSH 可在高级选项填入从测试端点读取的主机密钥指纹。分别打开会话，使用服务器日志核对每条连接的实际认证，并检查切换标签时的登录次数。
+
+待验收项目包括 Windows RDP 服务端、RD Gateway、设备重定向、不同 DPI 的显示器切换、Windows Hello 实际弹窗、旧版 mRemoteNG 文件变种与其他协议的工作流。
+
 ## 2026-12-24 实测
 
 环境为 Windows 11 Pro x64、.NET 10、AwAUI `0.3.16` 和 PuTTYNG `v0.85.0.1x64`。RDP 和 SSH 服务运行于一次性 Debian 容器，宿主端口只绑定到 `127.0.0.1`。PuTTYNG 从上游 Release 获取，SHA-256 与 GitHub 发布资产摘要一致。
@@ -13,6 +25,45 @@
 | 构建和体积 | Debug 编译通过，零警告。依赖已安装 .NET Desktop Runtime 的 Release 原型文件约 `6.38 MiB`，没有 WebView 或 Chromium 文件。该数字包含仍随框架包发布的 Headless 和 Diagnostics 程序集，未计入系统运行时和外置 PuTTYNG。 |
 
 待验证项目包括 Windows RDP 服务端、RD Gateway、键盘与输入法、剪贴板、多屏 DPI、全屏、弹窗叠层和长时间会话。Headless 验证覆盖原型界面，真实会话能力以 Windows 桌面测试为准。
+
+## Windows 凭据 API 验证
+
+在当前 Windows 11 用户会话中，用唯一的测试条目写入、读回和删除了合成通用凭据，并确认删除后查无该条目。`UserConsentVerifier.CheckAvailabilityAsync()` 返回 `Available`，桌面应用的 `RequestVerificationForWindowAsync` 已通过 .NET 编译验证。真实 PIN、指纹或人脸弹窗与应用内查看、复制流程仍待集成验证。
+
+## NativeAOT 与自包含发布验证
+
+在 Windows 11 x64 使用 .NET SDK `11.0.101`，目标为 `net10.0-windows`。
+
+| 构建 | 实测结果 |
+| --- | --- |
+| 现有双协议原型启用 `PublishAot` | 发布在 SDK 阶段报 `NETSDK1175`，涉及 WinForms 和裁剪。NativeAOT 不提供现有 RDP `AxHost` 所依赖的 .NET 内置 COM 互操作。 |
+| 临时 AwAUI + PuTTYNG 原生子窗口原型启用 `PublishAot` | Windows x64 NativeAOT 可执行文件启动成功，PuTTYNG 外部进程窗口嵌入 AwAUI。临时 OpenSSH 服务端确认打开了交互式 shell。此原型仅包含 SSH 路径。 |
+| AwAUI + ATL ActiveX + 源生成 COM 启用 `PublishAot` | 原型在同一 NativeAOT 进程内托管 Windows RDP ActiveX。显式 `IDispatch` ABI 配置连接并调用 `Connect`，`IMsTscNonScriptable` 设置测试密码。服务端确认一次登录并启动 Xorg 桌面。容器缩放和隐藏恢复期间连接保持。 |
+| 现有双协议原型自包含、关闭裁剪 | 发布和运行通过。RDP ActiveX 连接临时 xrdp，PuTTYNG 打开真实 SSH shell，标签来回切换三轮后两侧宿主保持。 |
+
+可在仓库根目录用下面两条命令复现双协议原型的发布结果。运行自包含输出内的 `NativeHostProbe.exe` 时，沿用下文的测试环境变量。
+
+```powershell
+dotnet publish validation/NativeHostProbe/NativeHostProbe.csproj -c Release -r win-x64 -p:PublishAot=true -o artifacts/aot-existing-probe
+dotnet publish validation/NativeHostProbe/NativeHostProbe.csproj -c Release -r win-x64 --self-contained true -p:PublishTrimmed=false -o artifacts/self-contained-existing-probe
+```
+
+[.NET NativeAOT 限制](https://learn.microsoft.com/en-us/dotnet/core/deploying/native-aot/?tabs=windows#limitations-of-native-aot-deployment) · [.NET COM 互操作与源生成](https://learn.microsoft.com/en-us/dotnet/standard/native-interop/comwrappers-source-generation)
+
+### 复跑源生成 COM 与 RDP
+
+原型位于 [`NativeAotRdpProbe`](NativeAotRdpProbe)。它调用本机 `atl.dll` 的 `AtlAxCreateControlEx` 将 ActiveX 放入 AwAUI `NativeViewHost` 内的子窗口，并使用显式 x64 COM ABI 调用。源生成器负责生成调用代码，测试原型自行定义 `IDispatch` 调用和相关 `VARIANT` 布局。
+
+在 Windows 11 x64 上安装 .NET SDK 和用于 NativeAOT 的 Visual Studio C++ 生成工具。用下方复跑说明准备临时 xrdp 服务，账号名为 `probe`。在进程环境中设置 `MR_COM_RDP_PORT` 和 `MR_COM_RDP_PASSWORD`，分别指向 `127.0.0.1` 的映射端口和一次性密码。
+
+```powershell
+dotnet publish validation/NativeAotRdpProbe/RdpAotProbe.csproj -c Release -o artifacts/aot-rdp
+.\artifacts\aot-rdp\RdpAotProbe.exe
+```
+
+继续验收 Windows RDP 服务端、`IMsTscAxEvents` 事件、失败重连、焦点、剪贴板、全屏和 RD Gateway。当前 NativeAOT 的 RDP 和 SSH 分别在独立的验证原型中实测。
+
+[ATL 原生 ActiveX 宿主](https://learn.microsoft.com/en-us/cpp/atl/reference/composite-control-global-functions?view=msvc-170#atlaxcreatecontrolex) · [RDP ActiveX 的 `IMsTscAx` 接口](https://learn.microsoft.com/en-us/windows/win32/termserv/imstscax-interface)
 
 ## 复跑 Headless
 

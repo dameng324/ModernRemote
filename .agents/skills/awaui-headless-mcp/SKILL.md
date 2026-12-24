@@ -5,13 +5,13 @@ description: 开发、调试或验收 ModernRemote 的 AwAUI 界面时使用。�
 
 # AwAUI Headless MCP 界面验证
 
-本技能改编自 RoboRelay 的 `.agents/skills/awaui-headless-mcp/SKILL.md`，保留其无窗口启动、检查、修改和复验流程。ModernRemote 当前可运行的目标是 `validation/NativeHostProbe/NativeHostProbe.csproj`。正式 UI 项目建立后，改用对应的 Debug 入口。
+本技能改编自 RoboRelay 的 `.agents/skills/awaui-headless-mcp/SKILL.md`，保留其无窗口启动、检查、修改和复验流程。ModernRemote 正式界面的 Debug 入口是 `src/ModernRemote.Windows/ModernRemote.Windows.csproj`。
 
 ## 启动
 
 ```powershell
 dotnet tool restore
-dotnet tool run awaui debug mcp --project validation/NativeHostProbe/NativeHostProbe.csproj --headless --no-watch
+dotnet tool run awaui debug mcp --project src/ModernRemote.Windows/ModernRemote.Windows.csproj --headless --no-watch
 ```
 
 将命令作为 MCP 客户端的 stdio 子进程。启动后依次发送 `initialize` 和 `notifications/initialized`，用 `tools/list` 查看当前版本提供的工具。没有 MCP 客户端时，可用脚本通过 stdin/stdout 交换逐行 JSON-RPC，并单独记录 stderr。
@@ -20,8 +20,8 @@ dotnet tool run awaui debug mcp --project validation/NativeHostProbe/NativeHostP
 
 ## 验证步骤
 
-1. 调用 `wait_frames` 等两帧，读取 `get_tree` 和 `get_accessibility_tree`，保存并查看截图。原型当前应显示 RDP 标签和占位会话。
-2. 根据元素引用或选择器操作。原型用 `click` 点击 `.ssh-tab`，再读树，确认 `.session-placeholder` 显示 `SSH session preview`。正式界面按任务验证搜索、编辑、标签、错误和对话框等实际交互。
+1. 调用 `wait_frames` 等两帧，读取 `get_tree` 和 `get_accessibility_tree`，保存并查看截图。正式项目的无窗口模式使用预设的假连接。
+2. 根据元素引用或选择器操作。工作区可先点击 `.connection-search` 并输入筛选条件，再点击匹配行的 `.tree-open`，确认 `.session-tab` 和 `.session-placeholder` 显示相应的假会话。可按任务验证搜索、编辑、标签、错误和对话框等实际交互。
 3. 调整到紧凑和宽窗口，检查布局、截断和焦点可见性。主题跟随系统时用 `set_theme`，应用有主题按钮时从按钮切换。截图用于检查最终效果。
 4. 用 `get_console_logs` 查看运行错误。检查结束后关闭 MCP 的 stdin，让 CLI 正常退出并关闭它启动的预览进程。
 
@@ -29,8 +29,8 @@ dotnet tool run awaui debug mcp --project validation/NativeHostProbe/NativeHostP
 
 ```powershell
 dotnet tool run awaui debug sessions --probe --json
-dotnet tool run awaui debug snapshot --project validation/NativeHostProbe/NativeHostProbe.csproj --screenshot --json
-dotnet tool run awaui debug inspect '.session-placeholder' --project validation/NativeHostProbe/NativeHostProbe.csproj --json
+dotnet tool run awaui debug snapshot --project src/ModernRemote.Windows/ModernRemote.Windows.csproj --screenshot --json
+dotnet tool run awaui debug inspect '.session-placeholder' --project src/ModernRemote.Windows/ModernRemote.Windows.csproj --json
 ```
 
 ## 环境边界

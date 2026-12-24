@@ -1,0 +1,324 @@
+using System.Diagnostics;
+using System.IO.Pipes;
+using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.Marshalling;
+using System.Text;
+using ModernRemote.Storage;
+
+namespace ModernRemote.Sessions;
+
+internal enum SessionPhase { Starting, Connecting, Connected, Terminal, Closed, Failed }
+
+internal abstract class RemoteSession(ConnectionTarget target) : IDisposable
+{
+    internal ConnectionTarget Target { get; } = target;
+    internal abstract nint Handle { get; }
+    internal SessionPhase Phase { get; private protected set; }
+    internal string? Message { get; private protected set; }
+    internal virtual void Tick() { }
+    internal virtual void Focus() { }
+    public abstract void Dispose();
+}
+
+internal sealed class PreviewSession(ConnectionTarget target) : RemoteSession(target)
+{
+    internal override nint Handle => 0;
+    internal override void Tick() => Phase = SessionPhase.Connected;
+    public override void Dispose() { }
+}
+
+internal abstract class WindowsSession : RemoteSession
+{
+    private string? _password;
+    private readonly Stopwatch _clock = Stopwatch.StartNew();
+    private readonly nint _owner;
+    private nint _pane;
+    private bool _started;
+    private bool _advancing;
+    private bool _closeRequested;
+
+    protected WindowsSession(nint owner, ConnectionTarget target, string? password) : base(target)
+    {
+        _owner = owner;
+        _password = password;
+        _pane = Native.CreateWindowEx(0, "STATIC", "", 0x42000000, 0, 0, 120, 100, owner, 0, 0, 0);
+        if (_pane == 0)
+            throw new InvalidOperationException("无法创建会话窗口。");
+    }
+
+    internal override nint Handle => _pane;
+    protected abstract void Start(string? password);
+    protected abstract void Observe();
+    protected abstract void Release();
+
+    internal override void Tick()
+    {
+        if (_pane == 0 || Phase is SessionPhase.Closed or SessionPhase.Failed)
+            return;
+        _advancing = true;
+        try
+        {
+            if (!_started)
+            {
+                if (Native.GetParent(Native.GetParent(_pane)) != _owner || !Native.IsWindowVisible(_pane))
+                    return;
+                _started = true;
+                _clock.Restart();
+                Phase = SessionPhase.Connecting;
+                try { Start(_password); }
+                finally { _password = null; }
+            }
+
+            if (_closeRequested)
+                return;
+            Observe();
+            if (Phase == SessionPhase.Connecting && _clock.Elapsed > TimeSpan.FromSeconds(60))
+                Fail("连接超时。请检查服务器地址或重连。");
+        }
+        catch (Exception exception)
+        {
+            Fail(exception.Message);
+        }
+        finally
+        {
+            _advancing = false;
+            if (_closeRequested)
+                Dispose();
+        }
+    }
+
+    protected void Fail(string reason)
+    {
+        Phase = SessionPhase.Failed;
+        Message = reason;
+        Dispose();
+    }
+
+    internal override void Focus()
+    {
+        var child = Native.GetWindow(_pane, 5);
+        if (child != 0 && Native.IsWindowVisible(child))
+            Native.SetFocus(child);
+    }
+
+    public override void Dispose()
+    {
+        _password = null;
+        if (_pane == 0)
+            return;
+        // ActiveX can pump messages while a connection operation is on the stack.
+        if (_advancing)
+        {
+            _closeRequested = true;
+            return;
+        }
+        var pane = _pane;
+        _pane = 0;
+        try { Release(); }
+        catch (COMException) { }
+        finally { Native.DestroyWindow(pane); }
+    }
+}
+
+internal sealed class RdpSession(nint owner, ConnectionTarget target, string? password) : WindowsSession(owner, target, password)
+{
+    private const string ClientClass = "{A0C63C30-F08D-4AB4-907C-34905D770C7D}";
+    private readonly StrategyBasedComWrappers _wrappers = new();
+    private Automation? _client;
+    private IConnectionPoint? _events;
+    private uint _cookie;
+    private int? _disconnected;
+
+    protected override void Start(string? password)
+    {
+        if (!Native.AtlAxWinInit())
+            throw new InvalidOperationException("无法初始化 RDP ActiveX 宿主。");
+        int result = Native.AtlAxCreateControlEx(ClientClass, Handle, 0, out var container, out var control, Guid.Empty, 0);
+        try
+        {
+            Native.Check(result);
+            var wrapper = _wrappers.GetOrCreateObjectForComInstance(control, CreateObjectFlags.UniqueInstance);
+            _client = new((IDispatchAbi)wrapper);
+            Subscribe((IConnectionPoints)wrapper);
+            _client.PutString("Server", Target.Host);
+            _client.PutString("UserName", Target.User);
+            _client.PutString("Domain", Target.Domain);
+            if (Native.GetClientRect(Handle, out var area))
+            {
+                _client.PutInt32("DesktopWidth", Math.Clamp(area.Right, 640, 4096));
+                _client.PutInt32("DesktopHeight", Math.Clamp(area.Bottom, 480, 4096));
+            }
+            using (var settings = _client.GetObject("AdvancedSettings9", _wrappers))
+            {
+                settings.PutInt32("RDPPort", Target.Port);
+                settings.PutBoolean("SmartSizing", true);
+                settings.PutBoolean("RedirectClipboard", Target.RedirectClipboard);
+                settings.PutBoolean("RedirectDrives", Target.RedirectDrives);
+            }
+            if (Target.Gateway.Length != 0)
+            {
+                using var gateway = _client.GetObject("TransportSettings", _wrappers);
+                gateway.PutString("GatewayHostname", Target.Gateway);
+                gateway.PutInt32("GatewayUsageMethod", 1);
+            }
+            if (password is not null)
+            {
+                var bstr = Marshal.StringToBSTR(password);
+                try { Native.Check(((IRdpPassword)wrapper).PutClearTextPassword(bstr)); }
+                finally { Marshal.ZeroFreeBSTR(bstr); }
+            }
+            _client.Call("Connect");
+        }
+        finally
+        {
+            if (control != 0) Marshal.Release(control);
+            if (container != 0) Marshal.Release(container);
+        }
+    }
+
+    private void Subscribe(IConnectionPoints points)
+    {
+        Native.Check(points.FindConnectionPoint(RdpEvents.Id, out var connection));
+        try { _events = (IConnectionPoint)_wrappers.GetOrCreateObjectForComInstance(connection, CreateObjectFlags.UniqueInstance); }
+        finally { Marshal.Release(connection); }
+        var sink = _wrappers.GetOrCreateComInterfaceForObject(new RdpEvents((id, value) =>
+        {
+            if (id is 4 or 10)
+                _disconnected = value;
+        }), CreateComInterfaceFlags.None);
+        try { Native.Check(_events.Advise(sink, out _cookie)); }
+        finally { Marshal.Release(sink); }
+    }
+
+    protected override void Observe()
+    {
+        if (_disconnected is { } reason)
+        {
+            if (Phase == SessionPhase.Connecting)
+                Fail($"RDP 连接已断开（{reason}）。");
+            else
+            {
+                Phase = SessionPhase.Closed;
+                Message = $"RDP 连接已断开（{reason}）。";
+                Dispose();
+            }
+        }
+        else if (_client!.GetInt16("Connected") == 1)
+            Phase = SessionPhase.Connected;
+    }
+
+    protected override void Release()
+    {
+        try
+        {
+            if (_events is not null && _cookie != 0)
+                _events.Unadvise(_cookie);
+        }
+        finally
+        {
+            if (_events is not null)
+                ((ComObject)(object)_events).FinalRelease();
+            if (_client is not null)
+            {
+                using (_client)
+                    if (_client.GetInt16("Connected") != 0)
+                        _client.Call("Disconnect");
+                _client = null;
+            }
+        }
+    }
+}
+
+internal sealed class SshSession(nint owner, ConnectionTarget target, string? password, string executable) : WindowsSession(owner, target, password)
+{
+    private Process? _process;
+    private nint _terminal;
+    private int _width, _height;
+    private CancellationTokenSource? _passwordDelivery;
+
+    protected override void Start(string? password)
+    {
+        var start = new ProcessStartInfo(executable) { UseShellExecute = false };
+        foreach (var arg in new[] { "-hwndparent", Handle.ToString(), "-ssh", "-P", Target.Port.ToString() })
+            start.ArgumentList.Add(arg);
+        if (Target.User.Length != 0)
+        {
+            start.ArgumentList.Add("-l");
+            start.ArgumentList.Add(Target.User);
+        }
+        if (Target.SshHostKey is { Length: > 0 } hostKey)
+        {
+            start.ArgumentList.Add("-hostkey");
+            start.ArgumentList.Add(hostKey);
+        }
+        if (password is not null)
+        {
+            var name = $"ModernRemote-{Guid.NewGuid():N}";
+            var pipe = new NamedPipeServerStream(name, PipeDirection.Out, 1, PipeTransmissionMode.Byte,
+                PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+            _passwordDelivery = new(TimeSpan.FromSeconds(30));
+            _ = DeliverAsync(pipe, password, _passwordDelivery.Token);
+            start.ArgumentList.Add("-pwfile");
+            start.ArgumentList.Add($@"\\.\pipe\{name}");
+        }
+        start.ArgumentList.Add(Target.Host);
+        _process = Process.Start(start) ?? throw new InvalidOperationException("无法启动 PuTTYNG。");
+    }
+
+    private static async Task DeliverAsync(NamedPipeServerStream pipe, string password, CancellationToken token)
+    {
+        using (pipe)
+        {
+            var bytes = Encoding.UTF8.GetBytes(password + "\n");
+            try
+            {
+                await pipe.WaitForConnectionAsync(token).ConfigureAwait(false);
+                await pipe.WriteAsync(bytes, token).ConfigureAwait(false);
+            }
+            catch (Exception e) when (e is IOException or OperationCanceledException) { }
+            finally { Array.Clear(bytes); }
+        }
+    }
+
+    protected override void Observe()
+    {
+        if (_process!.HasExited)
+        {
+            Phase = SessionPhase.Closed;
+            Message = $"SSH 终端已退出（{_process.ExitCode}）。";
+            Dispose();
+            return;
+        }
+        if (_terminal == 0)
+            _terminal = Native.FindWindowEx(Handle, 0, "PuTTY", null);
+        if (_terminal == 0 || !Native.GetClientRect(Handle, out var rect))
+            return;
+        if (_width != rect.Right || _height != rect.Bottom)
+        {
+            (_width, _height) = (rect.Right, rect.Bottom);
+            Native.MoveWindow(_terminal, 0, 0, _width, _height, true);
+        }
+        Phase = SessionPhase.Terminal;
+    }
+
+    protected override void Release()
+    {
+        _passwordDelivery?.Cancel();
+        _passwordDelivery?.Dispose();
+        if (_process is not { } process)
+            return;
+        using (process)
+        {
+            if (!process.HasExited)
+            {
+                if (_terminal != 0)
+                    Native.PostMessageW(_terminal, 0x0010, 0, 0);
+                if (_terminal == 0 || !process.WaitForExit(250))
+                {
+                    try { process.Kill(); }
+                    catch (InvalidOperationException) when (process.HasExited) { }
+                }
+            }
+        }
+    }
+}

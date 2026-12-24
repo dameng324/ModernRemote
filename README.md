@@ -1,8 +1,8 @@
 # ModernRemote
 
-ModernRemote 是面向 Windows 的轻量远程连接管理器方案。它以 mRemoteNG 的连接管理和多协议工作流为基础，计划用 AwAUI 原生控件重新设计连接树、快速连接、标签页和属性编辑。RDP 使用 Windows 自带的 ActiveX，SSH 使用 PuTTYNG。应用界面使用 AwAUI 的原生渲染器。
+ModernRemote 是面向 Windows 11 x64 的远程连接管理器。正式应用使用 .NET 11 和 AwAUI，提供自绘标题栏、连接树、快速连接、会话标签和属性编辑。RDP 在主进程内通过 ATL 与源生成 COM 托管 Windows 自带的 ActiveX，SSH 使用嵌入式 PuTTYNG。
 
-当前仓库包含首版规格和独立验证程序。验证程序能在同一 AwAUI 窗口内托管 RDP 与 SSH 会话，也能用 Headless MCP 验证标签操作。正式应用、现有连接文件迁移及安装包仍待实现。
+当前应用可从源码运行。Windows x64 NativeAOT 构建已在测试环境连接 xrdp 和 OpenSSH。Windows RDP 服务端、RD Gateway、完整凭据和会话操作仍按首版规格验收。
 
 ## 从这里开始
 
@@ -10,17 +10,27 @@ ModernRemote 是面向 Windows 的轻量远程连接管理器方案。它以 mRe
 - [验证记录和复现步骤](validation/README.md)说明已实测的行为和所需环境。
 - [AGENTS.md](AGENTS.md)说明 Agent 开发和验收界面的工作流。
 
-在 Windows 上使用 .NET 10 SDK 编译验证程序：
+在 Windows 上使用 .NET 11 SDK 从源码启动应用。
 
 ```powershell
-dotnet build validation/NativeHostProbe/NativeHostProbe.csproj
+dotnet run --project src/ModernRemote.Windows/ModernRemote.Windows.csproj
+```
+
+使用 SSH 时，在设置里选择 PuTTYNG 的路径，也可以把 `PuTTYNG.exe` 放在应用同目录。连接配置保存在 `%LOCALAPPDATA%\ModernRemote`，记住的密码保存在当前用户的 Windows 凭据管理器。
+
+导入支持 mRemoteNG XML、mRemoteNG CSV 和 ModernRemote JSON。XML 导入连接、目录与已支持的配置字段，受保护的密码标记为需要重新输入。经 mRemoteNG 正常导出并包含密码的 CSV 可将这些密码存入 Windows 凭据管理器。导出的 ModernRemote JSON 记录凭据引用，导入外部 JSON 时需要重新绑定凭据。
+
+安装 Visual Studio C++ 生成工具后，可生成 Windows x64 NativeAOT 验证产物。
+
+```powershell
+dotnet publish src/ModernRemote.Windows/ModernRemote.Windows.csproj -c Release -r win-x64 -p:PublishAot=true -o artifacts/ModernRemote-aot
 ```
 
 用仓库锁定的 AwAUI CLI 启动 Headless MCP。命令使用 stdio，需由 MCP 客户端启动或通过脚本发送 JSON-RPC：
 
 ```powershell
 dotnet tool restore
-dotnet tool run awaui debug mcp --project validation/NativeHostProbe/NativeHostProbe.csproj --headless --no-watch
+dotnet tool run awaui debug mcp --project src/ModernRemote.Windows/ModernRemote.Windows.csproj --headless --no-watch
 ```
 
 [mRemoteNG](https://github.com/mRemoteNG/mRemoteNG) 提供已有的连接管理实现，[AwAUI](https://github.com/AwAUI/AwAUI) 提供界面框架，[PuTTYNG](https://github.com/mRemoteNG/PuTTYNG) 提供可嵌入的终端。
