@@ -4,6 +4,10 @@ RUN apt-get update \
     && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends xrdp xorgxrdp xterm xauth xinput openssh-server \
     && rm -rf /var/lib/apt/lists/* /etc/ssh/ssh_host_*
 
+RUN apt-get update \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends fuse \
+    && rm -rf /var/lib/apt/lists/*
+
 RUN useradd -m -s /bin/bash probe \
     && printf '%s\n' 'exec xterm' > /home/probe/.xsession \
     && chown probe:probe /home/probe/.xsession \

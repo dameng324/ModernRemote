@@ -7,7 +7,7 @@ using ModernRemote.Storage;
 internal static class Program
 {
     [STAThread]
-    private static void Main()
+    private static void Main(string[] args)
     {
         const string clientClass = "{A0C63C30-F08D-4AB4-907C-34905D770C7D}";
         Native.Check(Native.OleInitialize(0));
@@ -35,6 +35,7 @@ internal static class Program
                 }
                 CheckOptions(client, wrappers);
                 CheckPerformance(client, wrappers);
+                CheckDriveSelection(client, (IRdpDriveAccess)instance, wrappers, args.SingleOrDefault());
             }
             finally
             {
@@ -47,6 +48,36 @@ internal static class Program
             if (host != 0) Native.DestroyWindow(host);
             Native.OleUninitialize();
         }
+    }
+
+    private static void CheckDriveSelection(Automation client, IRdpDriveAccess access, ComWrappers wrappers, string? requested)
+    {
+        var names = new List<string>();
+        RdpOptions.ReadDrives(access, wrappers, (_, name) => names.Add(name));
+        var selection = requested ?? RdpDriveSelection.Normalize(names.First(name => name.Length >= 2 && name[1] == ':')[..2]);
+        Require(selection is { Length: 1 }, "drive selection probe requires one drive letter");
+        var target = new ConnectionTarget("Drive probe", "RDP", "localhost", 3389) { RedirectDriveLetters = selection };
+        RdpOptions.Apply(client, wrappers, target);
+        RdpOptions.ApplyDriveSelection(access, wrappers, selection!);
+        var redirected = new List<string>();
+        RdpOptions.ReadDrives(access, wrappers, (drive, name) =>
+        {
+            Native.Check(drive.GetRedirectionState(out var enabled));
+            if (enabled != 0)
+                redirected.Add(name);
+        });
+        using var settings = client.GetObject("AdvancedSettings9", wrappers);
+        Native.Check(access.GetRedirectDynamicDrives(out var dynamicDrives));
+        Require(settings.GetBoolean("RedirectDrives") && dynamicDrives == 0
+            && redirected is [var selected] && selected.StartsWith(selection + ":", StringComparison.OrdinalIgnoreCase),
+            "the selection must enable only its drive, with dynamic redirection off");
+        Console.WriteLine($"PASS ActiveX enabled only selected drive {selection}: ({names.Count} enumerated)");
+        RdpOptions.Apply(client, wrappers, target with { RedirectDriveLetters = null });
+        RdpOptions.ReadDrives(access, wrappers, (drive, _) =>
+        {
+            Native.Check(drive.GetRedirectionState(out var enabled));
+            Require(enabled == 0, "turning off drive redirection clears each drive");
+        });
     }
 
     private static unsafe void CheckRdpEvents(ComWrappers wrappers)

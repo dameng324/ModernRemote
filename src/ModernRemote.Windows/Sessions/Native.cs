@@ -47,6 +47,45 @@ internal partial interface IRdpWindowOwner : IRdpNonScriptable
 }
 
 [GeneratedComInterface(Options = ComInterfaceOptions.ComObjectWrapper)]
+[Guid("B3378D90-0728-45C7-8ED7-B6159FB92219")]
+internal partial interface IRdpDriveAccess : IRdpWindowOwner
+{
+    // IMsRdpClientNonScriptable3 includes these properties before DriveCollection.
+    [PreserveSig] int PutShowRedirectionWarningDialog(short enabled);
+    [PreserveSig] int GetShowRedirectionWarningDialog(out short enabled);
+    [PreserveSig] int PutPromptForCredentials(short enabled);
+    [PreserveSig] int GetPromptForCredentials(out short enabled);
+    [PreserveSig] int PutNegotiateSecurityLayer(short enabled);
+    [PreserveSig] int GetNegotiateSecurityLayer(out short enabled);
+    [PreserveSig] int PutEnableCredSspSupport(short enabled);
+    [PreserveSig] int GetEnableCredSspSupport(out short enabled);
+    [PreserveSig] int PutRedirectDynamicDrives(short enabled);
+    [PreserveSig] int GetRedirectDynamicDrives(out short enabled);
+    [PreserveSig] int PutRedirectDynamicDevices(short enabled);
+    [PreserveSig] int GetRedirectDynamicDevices(out short enabled);
+    [PreserveSig] int GetDeviceCollection(out nint devices);
+    [PreserveSig] int GetDriveCollection(out nint drives);
+}
+
+[GeneratedComInterface(Options = ComInterfaceOptions.ComObjectWrapper)]
+[Guid("7FF17599-DA2C-4677-AD35-F60C04FE1585")]
+internal partial interface IRdpDriveCollection
+{
+    [PreserveSig] int RescanDrives(short redirectDynamicDrives);
+    [PreserveSig] int GetDriveByIndex(uint index, out nint drive);
+    [PreserveSig] int GetDriveCount(out uint count);
+}
+
+[GeneratedComInterface(Options = ComInterfaceOptions.ComObjectWrapper)]
+[Guid("D28B5458-F694-47A8-8E61-40356A767E46")]
+internal partial interface IRdpDrive
+{
+    [PreserveSig] int GetName(out nint bstr);
+    [PreserveSig] int PutRedirectionState(short enabled);
+    [PreserveSig] int GetRedirectionState(out short enabled);
+}
+
+[GeneratedComInterface(Options = ComInterfaceOptions.ComObjectWrapper)]
 [Guid("B196B284-BAB4-101A-B69C-00AA00341D07")]
 internal partial interface IConnectionPoints
 {

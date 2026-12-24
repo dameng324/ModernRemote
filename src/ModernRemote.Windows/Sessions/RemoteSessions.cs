@@ -217,6 +217,8 @@ internal sealed class RdpSession(nint owner, ConnectionTarget target, string? pa
             var viewport = ReadDesktopSize();
             _requestedSize = viewport ?? default;
             RdpOptions.Apply(_client, _wrappers, Target, password, gatewayPassword, viewport);
+            if (Target.RedirectDriveLetters is { } selectedDrives)
+                RdpOptions.ApplyDriveSelection((IRdpDriveAccess)wrapper, _wrappers, selectedDrives);
             if (password is not null)
             {
                 var bstr = Marshal.StringToBSTR(password);

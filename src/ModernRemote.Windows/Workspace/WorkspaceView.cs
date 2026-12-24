@@ -287,6 +287,10 @@ public sealed partial class WorkspacePage
         var idleTimeout = draft.IdleMinutes is null
             ? new FieldDescription($"{SourceOf(item => item.RdpIdleMinutes.HasValue)} · {(effective.RdpIdleMinutes == 0 ? "关闭" : $"{idleMinutes} 分钟")}", "自定义", idleMinutes)
             : new FieldDescription($"0 至 {RdpIdleTimeout.MaxMinutes} 分钟，0 表示关闭", "使用继承", idleMinutes);
+        var driveSource = SourceOf(item => item.RedirectDrives.HasValue || item.RedirectDriveLetters is not null);
+        var drives = draft.DriveLetters is not null ? "指定盘符"
+            : effective.RedirectDriveLetters is { } letters ? $"{driveSource} · {string.Join("、", letters.Split(',').Select(letter => letter + ":"))}"
+            : Flag(draft.Drives, effective.RedirectDrives, driveSource);
 
         RdpPerformanceEditor? performance = null;
         if (draft.EditingRdpPerformance)
@@ -327,7 +331,7 @@ public sealed partial class WorkspacePage
             $"声音播放 · {audioPlayback}", $"本地播放音质 · {audioQuality}", performance, idleTimeout,
             $"空闲断开提醒 · {Flag(draft.AlertOnIdle, effective.RdpAlertOnIdle, SourceOf(item => item.RdpAlertOnIdle.HasValue))}",
             $"剪贴板 · {Flag(draft.Clipboard, effective.RedirectClipboard, SourceOf(item => item.RedirectClipboard.HasValue))}",
-            $"驱动器 · {Flag(draft.Drives, effective.RedirectDrives, SourceOf(item => item.RedirectDrives.HasValue))}",
+            $"驱动器 · {drives}",
             $"打印机 · {Flag(draft.Printers, effective.RedirectPrinters, SourceOf(item => item.RedirectPrinters.HasValue))}",
             $"串口和并口 · {Flag(draft.Ports, effective.RedirectPorts, SourceOf(item => item.RedirectPorts.HasValue))}",
             $"智能卡 · {Flag(draft.SmartCards, effective.RedirectSmartCards, SourceOf(item => item.RedirectSmartCards.HasValue))}",
@@ -493,6 +497,30 @@ public sealed partial class WorkspacePage
     private static string Flag(bool? value, bool effective, string source)
         => value.HasValue ? (value.Value ? "开启" : "关闭") : $"{source} · {(effective ? "开启" : "关闭")}";
     private static bool? Next(bool? value) => value switch { true => false, false => null, _ => true };
+
+    private void CycleDriveRedirection(ConnectionDraft draft)
+    {
+        draft.Drives = draft.DriveLetters is null ? Next(draft.Drives) : null;
+        draft.DriveLetters = null;
+        if (_notice == InvalidRdpDriveLetters)
+            _notice = "";
+    }
+
+    private static void SelectDriveLetters(ConnectionDraft draft, string? inherited)
+    {
+        draft.Drives = null;
+        draft.DriveLetters = inherited ?? "";
+    }
+
+    private void ChangeDriveLetters(ConnectionDraft draft, string value)
+    {
+        draft.DriveLetters = value;
+        if (_notice == InvalidRdpDriveLetters && RdpDriveSelection.Normalize(value) is not null)
+        {
+            _notice = "";
+            Refresh();
+        }
+    }
     private static string Status(SessionPhase phase) => phase switch
     {
         SessionPhase.Connected => "已连接", SessionPhase.LoggedOn => "已连接 · 已登录",

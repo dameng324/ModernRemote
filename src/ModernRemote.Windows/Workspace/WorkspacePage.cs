@@ -8,6 +8,7 @@ namespace ModernRemote.Workspace;
 public sealed partial class WorkspacePage
 {
     private static readonly string InvalidRdpIdleMinutes = $"RDP 空闲断开时间须为 0 至 {RdpIdleTimeout.MaxMinutes} 分钟，0 表示关闭。";
+    private const string InvalidRdpDriveLetters = "请输入要重定向的盘符，例如 D:、E:。";
     private readonly Window _window;
     private readonly bool _preview;
     private readonly ConnectionStore _store;
@@ -531,6 +532,7 @@ public sealed partial class WorkspacePage
         internal RdpGatewayAuthentication? GatewayAuthentication = entry.GatewayAuthentication;
         internal bool? Clipboard = entry.RedirectClipboard, Drives = entry.RedirectDrives, Printers = entry.RedirectPrinters,
             Ports = entry.RedirectPorts, SmartCards = entry.RedirectSmartCards, Keys = entry.RedirectKeys;
+        internal string? DriveLetters = entry.RedirectDriveLetters;
         internal bool Advanced, ChoosingParent, EditingRdpLoadBalanceInfo, EditingRdpPerformance;
         internal bool EditingMetadata;
         internal bool ChoosingProtocol;
@@ -553,6 +555,8 @@ public sealed partial class WorkspacePage
             var entry = Preview();
             if (entry.RdpLoadBalanceInfo is { } token && !RdpRoutingToken.IsValid(token))
                 throw new ArgumentException($"请输入单行 RDP 负载均衡令牌，最多 {RdpRoutingToken.MaxBytes} 个 UTF-8 字节。");
+            if (DriveLetters is not null && entry.RedirectDriveLetters is null)
+                throw new ArgumentException(InvalidRdpDriveLetters);
             return entry;
         }
 
@@ -582,6 +586,7 @@ public sealed partial class WorkspacePage
                     || GatewayPasswordSource == PasswordChoice.Original && Entry.IgnoreInheritedGatewayPassword,
                 SshHostKey = SshHostKey?.Trim(), PuttySession = ConnectionImport.ReadPuttySession(PuttySession),
                 RedirectClipboard = Clipboard, RedirectDrives = Drives,
+                RedirectDriveLetters = DriveLetters is { } letters ? RdpDriveSelection.Normalize(letters) : null,
                 RedirectPrinters = Printers, RedirectPorts = Ports, RedirectSmartCards = SmartCards,
                 RedirectKeys = Keys,
                 Credential = PasswordSource == PasswordChoice.Original ? Entry.Credential : null,

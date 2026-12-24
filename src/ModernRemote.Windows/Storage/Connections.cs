@@ -33,6 +33,21 @@ internal static class RdpIdleTimeout
             && minutes is >= 0 and <= MaxMinutes ? minutes : null;
 }
 
+internal static class RdpDriveSelection
+{
+    internal static string? Normalize(string value)
+    {
+        var letters = new SortedSet<char>();
+        foreach (var token in value.Split([',', ';', '、', '，', '；'], StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (!char.IsAsciiLetter(token[0]) || (token.Length != 1 && (token.Length != 2 || token[1] != ':')))
+                return null;
+            letters.Add(char.ToUpperInvariant(token[0]));
+        }
+        return letters.Count == 0 ? null : string.Join(',', letters);
+    }
+}
+
 internal readonly record struct RdpPerformance(int? ColorDepth = null, bool? CacheBitmaps = null, bool? Wallpaper = null,
     bool? Themes = null, bool? FontSmoothing = null, bool? DesktopComposition = null)
 {
@@ -114,6 +129,8 @@ internal sealed record ConnectionEntry(Guid Id, Guid? Parent, bool Folder, strin
     public string? PuttySession { get; init; }
     public bool? RedirectClipboard { get; init; }
     public bool? RedirectDrives { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? RedirectDriveLetters { get; init; }
     public bool? RedirectPrinters { get; init; }
     public bool? RedirectPorts { get; init; }
     public bool? RedirectSmartCards { get; init; }
@@ -149,6 +166,7 @@ internal sealed record ConnectionTarget(string Name, string Protocol, string Hos
     public string PuttySession { get; init; } = "";
     public bool RedirectPrinters { get; init; }
     public bool RedirectPorts { get; init; }
+    public string? RedirectDriveLetters { get; init; }
     public bool RedirectSmartCards { get; init; }
     public bool RedirectKeys { get; init; }
 
@@ -274,6 +292,7 @@ internal sealed class ConnectionStore(string directory)
         var credential = chain.FirstOrDefault(item => item.HasPasswordRule);
         var gatewayCredential = chain.FirstOrDefault(item => item.HasGatewayPasswordRule);
         var gateway = chain.Select(item => item.Gateway).FirstOrDefault(value => value is not null)?.Trim() ?? "";
+        var driveRule = chain.FirstOrDefault(item => item.RedirectDrives.HasValue || item.RedirectDriveLetters is not null);
         var gatewayMode = chain.FirstOrDefault(DefinesGatewayMode)?.GatewayMode
             ?? (gateway.Length == 0 ? RdpGatewayMode.Never : RdpGatewayMode.Always);
         return new(entry.Name, protocol,
@@ -283,7 +302,7 @@ internal sealed class ConnectionStore(string directory)
             chain.Select(item => item.Domain).FirstOrDefault(value => value is not null) ?? "",
             gateway,
             chain.Select(item => item.RedirectClipboard).FirstOrDefault(value => value.HasValue) ?? true,
-            chain.Select(item => item.RedirectDrives).FirstOrDefault(value => value.HasValue) ?? false,
+            driveRule?.RedirectDrives ?? false,
             credential?.Credential, credential?.RequiresPassword ?? false,
             chain.Select(item => item.SshHostKey).FirstOrDefault(value => value is not null))
         {
@@ -308,6 +327,7 @@ internal sealed class ConnectionStore(string directory)
             PuttySession = chain.Select(item => item.PuttySession).FirstOrDefault(value => value is not null) ?? "",
             RedirectPrinters = chain.Select(item => item.RedirectPrinters).FirstOrDefault(value => value.HasValue) ?? false,
             RedirectPorts = chain.Select(item => item.RedirectPorts).FirstOrDefault(value => value.HasValue) ?? false,
+            RedirectDriveLetters = driveRule?.RedirectDriveLetters is { } letters ? RdpDriveSelection.Normalize(letters) : null,
             RedirectSmartCards = chain.Select(item => item.RedirectSmartCards).FirstOrDefault(value => value.HasValue) ?? false,
             RedirectKeys = chain.Select(item => item.RedirectKeys).FirstOrDefault(value => value.HasValue) ?? false,
         };
@@ -703,6 +723,8 @@ internal static class EntryLookup
                 throw new InvalidDataException("连接文件含有无法识别的 RDP 颜色深度。");
             if (entry.RdpIdleMinutes is < 0 or > RdpIdleTimeout.MaxMinutes)
                 throw new InvalidDataException("连接文件含有无效的 RDP 空闲断开时间。");
+            if (entry.RedirectDriveLetters is { } letters && (entry.RedirectDrives.HasValue || RdpDriveSelection.Normalize(letters) is null))
+                throw new InvalidDataException("连接文件含有无效的 RDP 驱动器重定向盘符。");
             if (!nodes.TryAdd(entry.Id, entry))
                 throw new InvalidDataException("连接文件含有重复 ID。");
         }

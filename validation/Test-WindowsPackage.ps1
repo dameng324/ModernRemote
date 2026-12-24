@@ -7,12 +7,15 @@ param(
     [switch]$ConfirmLoopbackCertificate,
     [switch]$VerifyRdpIdle,
     [switch]$VerifyRdpKeyboard,
+    [switch]$VerifyRdpDrives,
     [switch]$VerifyLegacyTerminals
 )
 
 $ErrorActionPreference = 'Stop'
 if (-not $IsWindows) { throw 'Run the package test in a Windows desktop session with a local Linux Docker engine.' }
-if ($RejectUntrustedRdp -and ($VerifyRdpIdle -or $VerifyRdpKeyboard)) { throw 'The idle and keyboard tests require a successful RDP login.' }
+if ($RejectUntrustedRdp -and ($VerifyRdpIdle -or $VerifyRdpKeyboard -or $VerifyRdpDrives)) {
+    throw 'The idle, keyboard and drive tests require a successful RDP login.'
+}
 if ($RejectUntrustedRdp -and $ConfirmLoopbackCertificate) { throw 'Choose either certificate rejection or verified one-time confirmation.' }
 $archive = (Resolve-Path -LiteralPath $Package).Path
 $runId = [Guid]::NewGuid().ToString('N')
@@ -314,6 +317,27 @@ function Get-RdpCount { [int](Use-Docker exec $fixture sh -c 'grep -c "xrdp_wm_l
 
 function Read-RdpKeyLog { (Use-Docker exec $fixture sh -c 'cat /home/probe/rdp-key-events.log 2>/dev/null || :') -join "`n" }
 
+function Get-RedirectedDriveNames {
+    Use-Docker exec --user probe $fixture sh -c 'find /home/probe/thinclient_drives -mindepth 1 -maxdepth 1 -type d -printf "%f\n" 2>/dev/null || :'
+}
+
+function Test-RdpDriveRedirection {
+    Wait-For { @(Get-RedirectedDriveNames).Count -gt 0 } 'the redirected drive in the loopback xrdp session' 45
+    $drives = @(Get-RedirectedDriveNames)
+    if ($drives.Count -ne 1 -or $drives[0] -notmatch "^${driveLetter}(?:$|:| )") {
+        throw "Expected only disposable drive ${driveLetter}: at the xrdp endpoint."
+    }
+    $path = "/home/probe/thinclient_drives/$($drives[0])"
+    if ((Use-Docker exec --user probe $fixture cat -- "$path/readback.txt") -cne $driveMarker) {
+        throw 'The xrdp endpoint did not receive the disposable drive file contents.'
+    }
+    Use-Docker exec --user probe $fixture sh -c 'printf "%s" "$1" > "$2"' sh $driveMarker "$path/roundtrip.txt"
+    if ([IO.File]::ReadAllText((Join-Path $driveSource 'roundtrip.txt')) -cne $driveMarker) {
+        throw 'The write through the redirected drive did not reach the disposable host folder.'
+    }
+    Write-Output "PASS only disposable drive ${driveLetter}: reached xrdp, and read/write contents round-tripped"
+}
+
 function Get-RdpKeyEvents {
     $events = [regex]::Matches((Read-RdpKeyLog), 'EVENT type \d+ \(RawKey(Press|Release)\)[ \t]*\r?\n[ \t]*device:[^\r\n]*\r?\n[ \t]*detail:[ \t]*(\d+)')
     $events | ForEach-Object { "$($_.Groups[1].Value)$($_.Groups[2].Value)" }
@@ -467,6 +491,8 @@ $rdpAuthentication = if ($RejectUntrustedRdp) { 'Require' } else { 'Warn' }
 $closedPort = [Net.Sockets.Socket]::new('InterNetwork', 'Stream', 'Tcp')
 $app = $ssh = $secondSsh = $root = $null
 $started = $saved = $sessionSaved = $false
+$driveLetter = $driveSource = $null
+$driveMounted = $false
 $terminalListeners = [ordered]@{}
 try {
     Use-Docker build --tag $image (Join-Path $PSScriptRoot 'package-fixture') | Out-Host
@@ -475,7 +501,20 @@ try {
     $refusedPort = $closedPort.LocalEndPoint.Port
     $env:MODERNREMOTE_FIXTURE_PASSWORD = 'MR6!' + [Guid]::NewGuid().ToString('N')
     $recordRdp = if ($VerifyRdpKeyboard) { 1 } else { 0 }
-    Use-Docker run --rm --detach --name $fixture --env MODERNREMOTE_FIXTURE_PASSWORD --env "MODERNREMOTE_FIXTURE_RECORD_RDP=$recordRdp" --publish 127.0.0.1::3389 --publish 127.0.0.1::22 $image | Out-Null
+    $dockerDevices = @()
+    if ($VerifyRdpDrives) {
+        $existingDrives = [IO.DriveInfo]::GetDrives().Name
+        $driveLetter = 'Z', 'Y', 'X', 'W', 'V' | Where-Object { "${_}:\" -notin $existingDrives } | Select-Object -First 1
+        if (-not $driveLetter) { throw 'No free drive letter is available for the disposable RDP fixture.' }
+        $driveSource = (New-Item -ItemType Directory -Path (Join-Path $work 'drive-source')).FullName
+        $driveMarker = "modernremote-$runId"
+        [IO.File]::WriteAllText((Join-Path $driveSource 'readback.txt'), $driveMarker)
+        & subst.exe "${driveLetter}:" $driveSource
+        if ($LASTEXITCODE) { throw 'Could not map the disposable RDP fixture directory.' }
+        $driveMounted = $true
+        $dockerDevices = @('--device', '/dev/fuse', '--cap-add', 'SYS_ADMIN')
+    }
+    Use-Docker run --rm --detach --name $fixture --env MODERNREMOTE_FIXTURE_PASSWORD --env "MODERNREMOTE_FIXTURE_RECORD_RDP=$recordRdp" --publish 127.0.0.1::3389 --publish 127.0.0.1::22 @dockerDevices $image | Out-Null
     $started = $true
     $rdpPort = [int]((Use-Docker port $fixture '3389/tcp') -split ':')[-1]
     $sshPort = [int]((Use-Docker port $fixture '22/tcp') -split ':')[-1]
@@ -504,6 +543,7 @@ try {
                 Id = [Guid]::NewGuid(); Name = 'Fixture RDP'; Host = '127.0.0.1'; Port = $rdpPort; Protocol = 'RDP'
                 User = 'probe'; Credential = $credential; RedirectClipboard = $false; RdpLoadBalanceInfo = 'tsv://fixture'
                 Description = "Loopback fixture`nInitial note"
+                RedirectDriveLetters = $driveLetter
                 RdpServerAuthentication = $rdpAuthentication; RdpPerformance = @{ ColorDepth = 24; CacheBitmaps = $false; Wallpaper = $false }
             }
             @{ Id = [Guid]::NewGuid(); Name = 'Fixture SSH'; Host = '127.0.0.1'; Port = $sshPort; Protocol = 'SSH'; User = 'probe'; Credential = $credential; SshHostKey = $fingerprint; PuttySession = $puttySession }
@@ -593,6 +633,7 @@ try {
     } else {
         Wait-ForFixtureRdpLogin 'the xrdp session' 1
         Write-MemorySample 'rdp'
+        if ($VerifyRdpDrives) { Test-RdpDriveRedirection }
     }
     Open-TreeConnection 'Fixture SSH'
     Wait-For {
@@ -777,6 +818,7 @@ try {
     if ($secondSsh -and -not $secondSsh.HasExited) { Stop-Process -Id $secondSsh.Id -ErrorAction SilentlyContinue }
     if ($saved) { & cmdkey.exe "/delete:$credentialName" | Out-Null }
     if ($started) { & docker stop $fixture | Out-Null }
+    if ($driveMounted) { & subst.exe "${driveLetter}:" /D | Out-Null }
     foreach ($listener in $terminalListeners.Values) { $listener.Stop() }
     $closedPort.Dispose()
     $env:MODERNREMOTE_DATA_DIR = $oldDataDirectory

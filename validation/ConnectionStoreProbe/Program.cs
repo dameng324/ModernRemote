@@ -108,6 +108,19 @@ try
         "CSV inheritance export accepts a terminal delimiter and child-first order");
     Console.WriteLine("PASS saved IDs, directory moves, inheritance, XML and CSV, and backup recovery");
 
+    var selectedDrives = folder with { RedirectDriveLetters = "e:、 d:; E" };
+    var allDrives = child with { Id = Guid.NewGuid(), RedirectDrives = true };
+    var noDrives = child with { Id = Guid.NewGuid(), RedirectDrives = false };
+    recoveryStore.Save(new([selectedDrives, child, allDrives, noDrives]));
+    var driveEntries = recoveryStore.Load(out _).Entries;
+    Require(ConnectionStore.Resolve(driveEntries[1], driveEntries) is { RedirectDrives: false, RedirectDriveLetters: "D,E" }
+        && ConnectionStore.Resolve(driveEntries[2], driveEntries) is { RedirectDrives: true, RedirectDriveLetters: null }
+        && ConnectionStore.Resolve(driveEntries[3], driveEntries) is { RedirectDrives: false, RedirectDriveLetters: null },
+        "all, off and selective drive modes override each other across directory inheritance");
+    Reject(() => recoveryStore.Save(new([folder with { RedirectDriveLetters = "*" }])));
+    Reject(() => recoveryStore.Save(new([folder with { RedirectDrives = true, RedirectDriveLetters = "D" }])));
+    Console.WriteLine("PASS selective RDP drive settings, inheritance and validation");
+
     var terminalCsv = Path.Combine(directory.FullName, "terminals.csv");
     File.WriteAllText(terminalCsv, "Name;Id;Parent;NodeType;Hostname;Protocol;Port;PuttySession;InheritPuttySession\n"
         + "Devices;1;;Container;;RDP;;Lab terminal;False\n"

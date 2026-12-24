@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.Marshalling;
 using ModernRemote.Storage;
 
 namespace ModernRemote.Sessions;
@@ -30,7 +31,7 @@ internal static class RdpOptions
             if (target.RdpLoadBalanceInfo.Length != 0)
                 settings.PutByteString("LoadBalanceInfo", RdpRoutingToken.Encoding.GetBytes(target.RdpLoadBalanceInfo + "\r\n"));
             settings.PutBoolean("RedirectClipboard", target.RedirectClipboard);
-            settings.PutBoolean("RedirectDrives", target.RedirectDrives);
+            settings.PutBoolean("RedirectDrives", target.RedirectDrives && target.RedirectDriveLetters is null);
             settings.PutBoolean("RedirectPrinters", target.RedirectPrinters);
             settings.PutBoolean("RedirectPorts", target.RedirectPorts);
             settings.PutBoolean("RedirectSmartCards", target.RedirectSmartCards);
@@ -59,6 +60,50 @@ internal static class RdpOptions
             gateway.PutUInt32("GatewayProfileUsageMethod", 1); // Explicit settings.
             ApplyGatewayAuthentication(client, wrappers, target, hostPassword, gatewayPassword);
         }
+    }
+
+    internal static void ApplyDriveSelection(IRdpDriveAccess client, ComWrappers wrappers, string selected)
+    {
+        Native.Check(client.PutRedirectDynamicDrives(0));
+        var requested = selected.Split(',').Select(letter => letter[0]).ToHashSet();
+        var missing = new HashSet<char>(requested);
+        ReadDrives(client, wrappers, (drive, name) =>
+        {
+            var letter = name.Length >= 2 && name[1] == ':' ? char.ToUpperInvariant(name[0]) : '\0';
+            Native.Check(drive.PutRedirectionState(requested.Contains(letter) ? (short)-1 : (short)0));
+            missing.Remove(letter);
+        });
+        if (missing.Count != 0)
+            throw new InvalidOperationException($"找不到本机驱动器 {string.Join("、", missing.Order().Select(letter => $"{letter}:"))}。请核对连接属性或接入对应驱动器。");
+    }
+
+    internal static void ReadDrives(IRdpDriveAccess client, ComWrappers wrappers, Action<IRdpDrive, string> visit)
+    {
+        Native.Check(client.GetDriveCollection(out var pointer));
+        var collection = Wrap<IRdpDriveCollection>(pointer, wrappers);
+        try
+        {
+            Native.Check(collection.GetDriveCount(out var count));
+            for (uint index = 0; index < count; index++)
+            {
+                Native.Check(collection.GetDriveByIndex(index, out pointer));
+                var drive = Wrap<IRdpDrive>(pointer, wrappers);
+                try
+                {
+                    Native.Check(drive.GetName(out var name));
+                    try { visit(drive, Marshal.PtrToStringBSTR(name)); }
+                    finally { Marshal.FreeBSTR(name); }
+                }
+                finally { ((ComObject)(object)drive).FinalRelease(); }
+            }
+        }
+        finally { ((ComObject)(object)collection).FinalRelease(); }
+    }
+
+    private static T Wrap<T>(nint pointer, ComWrappers wrappers) where T : class
+    {
+        try { return (T)wrappers.GetOrCreateObjectForComInstance(pointer, CreateObjectFlags.UniqueInstance); }
+        finally { Marshal.Release(pointer); }
     }
 
     private static void ApplyPerformance(Automation client, Automation settings, RdpPerformance performance)

@@ -311,12 +311,22 @@
                                     }
                                     <div class="dialog-actions">
                                         <AwAUI.UI.Button class="command editor-clipboard" @onclick="_ => Perform(() => draft.Clipboard = Next(draft.Clipboard))">@editor.Clipboard</AwAUI.UI.Button>
-                                        <AwAUI.UI.Button class="command editor-drives" @onclick="_ => Perform(() => draft.Drives = Next(draft.Drives))">@editor.Drives</AwAUI.UI.Button>
+                                        <AwAUI.UI.Button class="command editor-drives" @onclick="_ => Perform(() => CycleDriveRedirection(draft))">@editor.Drives</AwAUI.UI.Button>
+                                        @if (draft.DriveLetters is null)
+                                        {
+                                            <AwAUI.UI.Button class="command editor-select-drives" @onclick="_ => Perform(() => SelectDriveLetters(draft, editor.Effective.RedirectDriveLetters))">指定盘符</AwAUI.UI.Button>
+                                        }
                                         <AwAUI.UI.Button class="command editor-printers" @onclick="_ => Perform(() => draft.Printers = Next(draft.Printers))">@editor.Printers</AwAUI.UI.Button>
                                         <AwAUI.UI.Button class="command editor-ports" @onclick="_ => Perform(() => draft.Ports = Next(draft.Ports))">@editor.Ports</AwAUI.UI.Button>
                                         <AwAUI.UI.Button class="command editor-smart-cards" @onclick="_ => Perform(() => draft.SmartCards = Next(draft.SmartCards))">@editor.SmartCards</AwAUI.UI.Button>
                                         <AwAUI.UI.Button class="command editor-redirect-keys" @onclick="_ => Perform(() => draft.Keys = Next(draft.Keys))">@editor.Keys</AwAUI.UI.Button>
                                     </div>
+                                    @if (draft.DriveLetters is not null)
+                                    {
+                                        <WorkspaceField Selector="editor-drive-letters" Label="重定向盘符" AccessibleName="RDP 重定向盘符"
+                                            Value="@draft.DriveLetters" Hint="例如 D:、E:" Change="@(value => ChangeDriveLetters(draft, value))"
+                                            OverrideLabel="使用继承" ChangeOverride="@(() => Perform(() => CycleDriveRedirection(draft)))" />
+                                    }
                                     <div class="flex flex-wrap items-center gap-1">
                                         <text class="field-label">远程桌面</text>
                                         <AwAUI.UI.Button class="command editor-display-mode" @onclick="_ => Perform(() => CycleDisplayMode(draft))">@editor.DisplayMode</AwAUI.UI.Button>

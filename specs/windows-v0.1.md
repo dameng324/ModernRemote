@@ -37,6 +37,7 @@
 | RDP 负载均衡 | 从 XML 和 CSV 导入 `LoadBalanceInfo` 和继承规则。属性页输入连接代理提供的令牌值，例如 `tsv://` 开头的集合标识。支持单行、最多 203 个 UTF-8 字节。连接时通过 ActiveX 发送，并补上协议要求的 CRLF。显式留空使用控件的默认路由字段。 |
 | 已保存的 PuTTY 会话 | 从 XML 和 CSV 读取 `PuttySession`，保留目录继承及恢复默认设置的显式覆盖。导入与 JSON 导出仅记录会话名称，Windows 会话适配器读取当前用户下的本机 PuTTY 配置。适用于 SSH、Telnet、Rlogin 和 RAW。 |
 | RD Gateway、RDP 重定向 | 从 XML 和 CSV 导入「不使用」「始终使用」「直连失败时使用」三种网关模式，以及 Windows 组合键、驱动器、打印机、串口和并口、智能卡的重定向设置，保留相应继承规则。网关认证可由 Windows 提示、使用远程主机凭据、使用独立网关凭据或使用智能卡。从 mRemoteNG 导入对应的认证来源、独立用户名和域，保留继承规则。 |
+| RDP 指定重定向盘符 | 连接属性可指定本机盘符，应用在连接前逐项启用 ActiveX 驱动器，并关闭动态驱动器重定向。关闭、全部和指定盘符作为一项规则继承，子项可重新配置。mRemoteNG 的 `RedirectDiskDrives` 仍分别映射为全部或关闭。指定盘符在 ModernRemote JSON 中保存，盘符不可用时在连接标签报告。 [ActiveX 驱动器集合](https://learn.microsoft.com/en-us/windows/win32/termserv/imsrdpclientnonscriptable3-drivecollection) · [ActiveX 盘符重定向状态](https://learn.microsoft.com/en-us/windows/win32/termserv/imsrdpdrive-redirectionstate) |
 | Telnet、Rlogin、RAW | 使用同一 PuTTYNG 宿主和会话标签。连接属性和临时连接均可选择这些协议，迁移保留上游协议、主机、端口和 PuTTY 会话。默认端口分别为 23、513 和 23，按 mRemoteNG v1.76.20 处理。应用将保存的密码用于 RDP 和 SSH 的自动登录，明文协议需要认证时在终端内完成。 |
 | SSH1、VNC、HTTP、HTTPS、ICA、IntApp | 导入保留协议名称和受支持的连接字段，并显示提示。运行这些连接继续使用 mRemoteNG。 |
 | XML、CSV、导出和密码 | 导入支持 mRemoteNG XML、CSV，兼容 v1.76.20 中保留继承时行尾多出的分号和子节点先于目录的顺序。导出使用 ModernRemote JSON。XML 中受保护的密码标记为需重新输入，可迁移的密码由 mRemoteNG 正常解锁并导出。 |
