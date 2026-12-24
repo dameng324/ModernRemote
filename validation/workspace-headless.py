@@ -727,6 +727,20 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         assert '终端已打开 · legacy.example.test:513' in read()
         assert_tab_visible('RLOGIN · legacy.example.test')
 
+        tool('click', target='.open-quick-connect')
+        tool('click', target='.quick-protocol')
+        tool('click', target='.protocol-option[data-protocol="SSH"]')
+        enter('.quick-host', 'terminal-inactive.example.test')
+        tool('click', target='.quick-connect')
+        status = 'terminal-inactive.example.test:22 · 终端报告未活动'
+        wait_for(status)
+        accessible = json.loads(tool('get_accessibility_tree')['content'][0]['text'])['a11yNodes']
+        assert any(node.get('name') == status for node in accessible)
+        shot('workspace-terminal-inactive-compact.png')
+        tool('resize', width=1180, height=940)
+        shot('workspace-terminal-inactive-wide.png')
+        tool('resize', width=820, height=590)
+
         search_rows('Legacy desktop')
         connection_action('Legacy desktop')
         tool('click', target='.editor-name')

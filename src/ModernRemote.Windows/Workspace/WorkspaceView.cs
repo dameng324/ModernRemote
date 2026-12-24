@@ -524,7 +524,8 @@ public sealed partial class WorkspacePage
     private static string Status(SessionPhase phase) => phase switch
     {
         SessionPhase.Connected => "已连接", SessionPhase.LoggedOn => "已连接 · 已登录",
-        SessionPhase.Terminal => "终端已打开", SessionPhase.Closed => "已关闭", SessionPhase.IdleTimeout => "空闲断开",
+        SessionPhase.Terminal => "终端已打开", SessionPhase.TerminalInactive => "终端报告未活动",
+        SessionPhase.Closed => "已关闭", SessionPhase.IdleTimeout => "空闲断开",
         SessionPhase.Failed => "连接失败", _ => "正在连接",
     };
 

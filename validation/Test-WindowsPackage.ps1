@@ -9,6 +9,7 @@ param(
     [switch]$VerifyRdpKeyboard,
     [switch]$VerifyRdpDrives,
     [switch]$VerifyRdpDisplay,
+    [switch]$VerifySshFailure,
     [switch]$VerifyLegacyTerminals
 )
 
@@ -581,6 +582,22 @@ function Test-RdpShortcut([string]$stage) {
 function Get-SshCount { [int](Use-Docker exec $fixture sh -c 'wc -l < /home/probe/shell.log') }
 function Get-SshPtys { Use-Docker exec $fixture cut -d ' ' -f 2 /home/probe/shell.log }
 
+function Test-SshFailure([string]$name, [int]$port) {
+    $status = "127.0.0.1:$port · 终端报告未活动"
+    Open-TreeConnection $name
+    Wait-For { Has-Label $status } "$name to keep the inactive PuTTY terminal"
+    $terminal = Get-CimInstance Win32_Process -Filter "ParentProcessId=$($app.Id) AND Name='PuTTYNG.exe'" |
+        Where-Object ProcessId -ne $ssh.Id | Select-Object -First 1
+    if (-not $terminal -or -not [PackageTestWindows]::HasVisibleChild($window, $terminal.ProcessId)) {
+        throw "$name did not retain its embedded terminal and error output."
+    }
+    $failed = Get-Process -Id $terminal.ProcessId
+    Invoke-Button '关闭会话' (@(Find-Buttons '关闭会话').Count - 1)
+    Wait-For { $failed.HasExited -and [PackageTestWindows]::HasVisibleChild($window, $ssh.Id) } "the original terminal after closing $name"
+    if ((Get-SshCount) -ne 1) { throw "$name established another shell or restarted the original session." }
+    Write-Output "PASS $name retained its terminal for error details and left the existing SSH session running"
+}
+
 function Test-TerminalText([Diagnostics.Process]$process, [string]$pty, [string]$stage) {
     $sample = '中日한 café e' + [char]0x0301 + ' ' + [char]::ConvertFromUtf32(0x20000)
     $remotePath = "/home/probe/terminal-text-$stage.txt"
@@ -682,6 +699,8 @@ $image = 'modernremote-validation:bookworm'
 $fixture = "modernremote-test-$runId"
 $credential = [Guid]::NewGuid()
 $credentialName = "ModernRemote/$($credential.ToString('N'))"
+$rejectedCredential = [Guid]::NewGuid()
+$rejectedCredentialName = "ModernRemote/$($rejectedCredential.ToString('N'))"
 $puttySession = "ModernRemote package $runId"
 $puttySessionKey = "Software\SimonTatham\PuTTY\Sessions\ModernRemote%20package%20$runId"
 $oldDataDirectory = $env:MODERNREMOTE_DATA_DIR
@@ -691,7 +710,7 @@ $oldPlatform = $env:AWAUI_PLATFORM
 $rdpAuthentication = if ($RejectUntrustedRdp) { 'Require' } else { 'Warn' }
 $closedPort = [Net.Sockets.Socket]::new('InterNetwork', 'Stream', 'Tcp')
 $app = $ssh = $secondSsh = $root = $null
-$started = $saved = $sessionSaved = $false
+$started = $saved = $rejectedSaved = $sessionSaved = $false
 $driveLetter = $driveSource = $null
 $driveMounted = $false
 $terminalListeners = [ordered]@{}
@@ -702,6 +721,7 @@ try {
     $refusedPort = $closedPort.LocalEndPoint.Port
     $env:MODERNREMOTE_FIXTURE_PASSWORD = 'MR6!' + [Guid]::NewGuid().ToString('N')
     $recordRdp = if ($VerifyRdpKeyboard) { 1 } else { 0 }
+    $singleAttempt = if ($VerifySshFailure) { 1 } else { 0 }
     $dockerDevices = @()
     if ($VerifyRdpDrives) {
         $existingDrives = [IO.DriveInfo]::GetDrives().Name
@@ -715,7 +735,7 @@ try {
         $driveMounted = $true
         $dockerDevices = @('--device', '/dev/fuse', '--cap-add', 'SYS_ADMIN')
     }
-    Use-Docker run --rm --detach --name $fixture --env MODERNREMOTE_FIXTURE_PASSWORD --env "MODERNREMOTE_FIXTURE_RECORD_RDP=$recordRdp" --publish 127.0.0.1::3389 --publish 127.0.0.1::22 @dockerDevices $image | Out-Null
+    Use-Docker run --rm --detach --name $fixture --env MODERNREMOTE_FIXTURE_PASSWORD --env "MODERNREMOTE_FIXTURE_RECORD_RDP=$recordRdp" --env "MODERNREMOTE_FIXTURE_SSH_SINGLE_ATTEMPT=$singleAttempt" --publish 127.0.0.1::3389 --publish 127.0.0.1::22 @dockerDevices $image | Out-Null
     $started = $true
     $rdpPort = [int]((Use-Docker port $fixture '3389/tcp') -split ':')[-1]
     $sshPort = [int]((Use-Docker port $fixture '22/tcp') -split ':')[-1]
@@ -725,11 +745,20 @@ try {
     if ($LASTEXITCODE) { throw 'Could not store the disposable test credential.' }
     $saved = $true
     $env:MODERNREMOTE_FIXTURE_PASSWORD = $oldPassword
+    if ($VerifySshFailure) {
+        & cmdkey.exe "/generic:$rejectedCredentialName" /user:probe '/pass:wrong-fixture-password' | Out-Null
+        if ($LASTEXITCODE) { throw 'Could not store the disposable rejected credential.' }
+        $rejectedSaved = $true
+    }
     $key = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey($puttySessionKey)
     $sessionSaved = $true
     try {
         $key.SetValue('TerminalType', 'modernremote-package-test')
         $key.SetValue('LineCodePage', 'UTF-8')
+        if ($VerifySshFailure) {
+            $key.SetValue('TryAgent', 0)
+            $key.SetValue('AuthKI', 0)
+        }
     }
     finally { $key.Dispose() }
     if ($VerifyLegacyTerminals) {
@@ -749,6 +778,10 @@ try {
             }
             @{ Id = [Guid]::NewGuid(); Name = 'Fixture SSH'; Host = '127.0.0.1'; Port = $sshPort; Protocol = 'SSH'; User = 'probe'; Credential = $credential; SshHostKey = $fingerprint; PuttySession = $puttySession }
             @{ Id = [Guid]::NewGuid(); Name = 'Refused RDP'; Host = '127.0.0.1'; Port = $refusedPort; Protocol = 'RDP'; RedirectClipboard = $false }
+            if ($VerifySshFailure) {
+                @{ Id = [Guid]::NewGuid(); Name = 'Refused SSH'; Host = '127.0.0.1'; Port = $refusedPort; Protocol = 'SSH'; PuttySession = $puttySession }
+                @{ Id = [Guid]::NewGuid(); Name = 'Rejected SSH'; Host = '127.0.0.1'; Port = $sshPort; Protocol = 'SSH'; User = 'probe'; Credential = $rejectedCredential; SshHostKey = $fingerprint; PuttySession = $puttySession }
+            }
             if ($VerifyRdpIdle) {
                 @{
                     Id = [Guid]::NewGuid(); Name = 'Idle fixture RDP'; Host = '127.0.0.1'; Port = $rdpPort; Protocol = 'RDP'
@@ -860,6 +893,14 @@ try {
     Wait-For { [PackageTestWindows]::HasVisibleChild($window, $ssh.Id) } 'the visible embedded terminal'
     $initialPty = Get-SshPtys | Select-Object -First 1
     Test-TerminalText $ssh $initialPty 'initial'
+    if ($VerifySshFailure) {
+        Test-SshFailure 'Refused SSH' $refusedPort
+        Test-SshFailure 'Rejected SSH' $sshPort
+        if (-not (& docker logs $fixture 2>&1 | Select-String 'Failed password for probe' -Quiet)) {
+            throw 'The SSH fixture did not reject the supplied password.'
+        }
+        Test-TerminalText $ssh $initialPty 'after-ssh-failures'
+    }
     $windowSize = [PackageTestWindows]::WindowSize($window)
     if (-not [PackageTestWindows]::Resize($window, 820, 590)) { throw 'Could not resize the test workspace.' }
     Invoke-Button '编辑' 0
@@ -1021,6 +1062,7 @@ try {
     if ($ssh -and -not $ssh.HasExited) { Stop-Process -Id $ssh.Id -ErrorAction SilentlyContinue }
     if ($secondSsh -and -not $secondSsh.HasExited) { Stop-Process -Id $secondSsh.Id -ErrorAction SilentlyContinue }
     if ($saved) { & cmdkey.exe "/delete:$credentialName" | Out-Null }
+    if ($rejectedSaved) { & cmdkey.exe "/delete:$rejectedCredentialName" | Out-Null }
     if ($started) { & docker stop $fixture | Out-Null }
     if ($driveMounted) { & subst.exe "${driveLetter}:" /D | Out-Null }
     foreach ($listener in $terminalListeners.Values) { $listener.Stop() }

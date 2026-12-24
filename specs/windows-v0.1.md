@@ -57,6 +57,8 @@ RDP 会话建立后显示「已连接」。ActiveX 发出 `OnLoginComplete` 后�
 
 PuTTYNG 先读取保存的会话，再应用 ModernRemote 的协议、主机和端口。SSH、Telnet 和 Rlogin 可使用连接条目填写的用户名。终端、密钥文件、代理等其余选项沿用本机 PuTTY 会话。SSH 主机身份按连接条目的目标核对。连接指纹和 PuTTY 会话的手动信任清单同时存在时，提示用户选择一处配置，避免 PuTTYNG 将两份清单合并。会话不存在或名称超出当前 Windows 代码页时，连接会显示具体原因。 [mRemoteNG 的 PuTTY 参数](https://github.com/mRemoteNG/mRemoteNG/blob/068f5942e73a0b4e3c461d861216788ac5a4958a/mRemoteV1/Connection/Protocol/PuttyBase.cs) · [PuTTY 协议和命令行](https://the.earth.li/~sgtatham/putty/0.85/htmldoc/Chapter3.html)
 
+PuTTYNG 在会话结束后保留原生终端时，根据其未活动窗口标题显示「终端报告未活动」。用户可在原标签查看错误并重连，应用继续观察终端状态。PuTTYNG 进程以非零退出码退出时，标签显示「连接失败」和退出码。 [PuTTYNG 终端内错误输出](https://github.com/mRemoteNG/PuTTYNG/blob/e1185e021c2a8328feea207d590a5b2140f02af3/patches/0003-window-inline-error-output.patch)
+
 升级旧版 ModernRemote 配置时，只有非空网关地址的条目仍会始终使用网关，显式留空仍可覆盖继承。显式选择使用网关但缺少地址时，连接界面会提示补全。 [Windows ActiveX 网关模式](https://learn.microsoft.com/en-us/windows/win32/termserv/imsrdpclienttransportsettings-gatewayusagemethod)
 
 独立网关密码和远程主机密码使用各自的 Windows 凭据引用，查看和复制均须经 Windows Hello 验证。mRemoteNG XML 中受保护的网关密码标为需重新输入，正常导出的 CSV 可将独立网关密码存入凭据管理器。选择「直连失败时使用网关」时，由 Windows 判定路由，并在需要时提示补填网关凭据。 [ActiveX 网关认证来源](https://learn.microsoft.com/en-us/windows/win32/termserv/imsrdpclienttransportsettings-gatewaycredssource) · [ActiveX 网关账户属性](https://learn.microsoft.com/en-us/windows/win32/termserv/imsrdpclienttransportsettings2)

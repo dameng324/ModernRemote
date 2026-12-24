@@ -8,7 +8,7 @@ using ModernRemote.Storage;
 
 namespace ModernRemote.Sessions;
 
-internal enum SessionPhase { Starting, Connecting, Connected, LoggedOn, Terminal, Closed, IdleTimeout, Failed }
+internal enum SessionPhase { Starting, Connecting, Connected, LoggedOn, Terminal, TerminalInactive, Closed, IdleTimeout, Failed }
 
 internal abstract class RemoteSession(ConnectionTarget target) : IDisposable
 {
@@ -32,6 +32,7 @@ internal sealed class PreviewSession(ConnectionTarget target) : RemoteSession(ta
     internal override void Tick() => Phase = Target.Protocol switch
     {
         "RDP" => SessionPhase.LoggedOn,
+        "SSH" when Target.Host == "terminal-inactive.example.test" => SessionPhase.TerminalInactive,
         "SSH" => SessionPhase.Connected,
         _ => SessionPhase.Terminal,
     };
@@ -438,8 +439,14 @@ internal sealed class PuttySession(nint owner, ConnectionTarget target, string? 
     {
         if (_process!.HasExited)
         {
+            var exitCode = _process.ExitCode;
+            if (exitCode != 0)
+            {
+                Fail($"{Target.Protocol} 终端异常退出（{exitCode}）。");
+                return;
+            }
             Phase = SessionPhase.Closed;
-            Message = $"{Target.Protocol} 终端已退出（{_process.ExitCode}）。";
+            Message = $"{Target.Protocol} 终端已退出。";
             Dispose();
             return;
         }
@@ -452,7 +459,10 @@ internal sealed class PuttySession(nint owner, ConnectionTarget target, string? 
             (_width, _height) = (rect.Right, rect.Bottom);
             Native.MoveWindow(_terminal, 0, 0, _width, _height, true);
         }
-        Phase = SessionPhase.Terminal;
+        // PuTTYNG can leave the terminal open after a failure so the user can read its output.
+        // Its caption is an advisory signal. Keep the terminal available and continue observing it.
+        Phase = Native.FindWindowEx(Handle, 0, "PuTTY", "PuTTY (inactive)") == _terminal
+            ? SessionPhase.TerminalInactive : SessionPhase.Terminal;
     }
 
     protected override void Release()

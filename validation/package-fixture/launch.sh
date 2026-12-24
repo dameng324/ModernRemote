@@ -10,7 +10,11 @@ mkdir -p /run/sshd
 touch /home/probe/shell.log
 chown probe:probe /home/probe/shell.log
 ssh-keygen -A
-/usr/sbin/sshd -D -e &
+if [ "${MODERNREMOTE_FIXTURE_SSH_SINGLE_ATTEMPT:-0}" = '1' ]; then
+    /usr/sbin/sshd -D -e -o MaxAuthTries=1 &
+else
+    /usr/sbin/sshd -D -e &
+fi
 openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=127.0.0.1' \
     -addext 'subjectAltName=IP:127.0.0.1' -addext 'extendedKeyUsage=serverAuth' \
     -addext 'basicConstraints=critical,CA:FALSE' \
