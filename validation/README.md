@@ -156,6 +156,10 @@ pwsh -NoProfile -File validation/Test-RdpRoutingToken.ps1 -Executable artifacts/
 
 - 连接文件回归覆盖三种网关模式、网关地址及各自的继承行为、旧版 ModernRemote 非空或显式空网关、XML 与 CSV 的设备重定向，以及 JSON 保存回读。Headless MCP 验证了网关缺地址提示、高级选项修改和保存后重新打开。
 - `dotnet run --project validation/RdpOptionsProbe` 实例化 Windows 内置的 ActiveX 并使用正式应用的配置代码。普通 .NET 和 NativeAOT 均回读了三种网关模式及显式网关配置、60 秒控件连接超时，并核对了剪贴板、驱动器、打印机、串口和并口、智能卡重定向的开启及关闭值。该探针仅检查控件设置。
+- 指定盘符回归覆盖 JSON 读写、目录继承、显式关闭及非法格式。Headless MCP 在 `1180 × 940` 验证盘符输入与保存，在 `820 × 590` 查看继承来源并覆盖为关闭。截图为 `artifacts/workspace-rdp-drive-selection-wide.png` 和 `artifacts/workspace-rdp-drive-selection-compact.png`。
+- 普通 .NET 与 NativeAOT 的 `RdpOptionsProbe` 枚举到五个驱动器，只对指定的临时盘符读回启用状态，并核对动态驱动器关闭。ActiveX 的 `RedirectDrives` 读值在启用任意一个盘符后为真，生效范围由逐盘符状态确认。 [ActiveX 驱动器集合](https://learn.microsoft.com/en-us/windows/win32/termserv/imsrdpdrivecollection) · [盘符重定向状态](https://learn.microsoft.com/en-us/windows/win32/termserv/imsrdpdrive-redirectionstate)
+- 可用 `Test-WindowsPackage.ps1 -ConfirmLoopbackCertificate -VerifyRdpDrives` 复跑文件传输。脚本将本轮验收目录的合成文件映射到临时盘符，让回环 xrdp 通过 FUSE 访问，并核对其只看到这一个盘符。远端读取文件并写回到同一临时目录，结束后解除映射。该用例需要 Docker Desktop 的 Linux 容器可用 `/dev/fuse`。 [xrdp 驱动器挂载配置](https://github.com/neutrinolabs/xrdp/blob/devel/sesman/sesman.ini.in)
+- Windows 11 x64 上，源码 `c6ba62b` 的 NativeAOT 验收包首次连接和断线重连后均只向回环 xrdp 发布临时盘符 `Z:`，两轮合成文件的读取和写回都通过。测试期间原 OpenSSH 会话保持在线。Windows RDP 服务端的驱动器访问及其他重定向设备仍按发布规格单独验收。
 - 同一探针还核对了复用主机凭据时的合并提示、显式主机账户、独立网关账户和智能卡认证的设置。NativeAOT UI Automation 通过独立配置保存主机与网关合成密码，确认使用两个不同的 Windows 凭据条目。移除网关密码后主机条目仍在。导入含两个合成密码的 CSV 后，配置文件也只写入各自的凭据引用。
 - 连接文件回归覆盖网关账号、域与认证来源的 XML 和 CSV 迁移、独立凭据继承、受保护网关密码标记，以及 JSON 导入后的重新绑定。Headless MCP 复验了独立网关账户编辑、密码遮蔽、模拟 Windows Hello 验证后查看和移除密码。截图覆盖宽、窄窗口。
 - NativeAOT 回环联调中，「不使用网关」成功连接 xrdp，切换到 OpenSSH 时保持 RDP 在线。网关试验中，旧构建在 Windows 凭据对话框打开时销毁了会话和主窗口，诊断栈确认主线程仍阻塞在系统凭据调用。网关的路由选择需在完成系统验证后复验。

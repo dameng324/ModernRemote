@@ -78,6 +78,18 @@ internal static class Program
             Native.Check(drive.GetRedirectionState(out var enabled));
             Require(enabled == 0, "turning off drive redirection clears each drive");
         });
+
+        var missing = Enumerable.Range('A', 26).Select(value => (char)value)
+            .FirstOrDefault(letter => !names.Any(name => name.StartsWith(letter + ":", StringComparison.OrdinalIgnoreCase)));
+        if (missing == '\0')
+            return;
+        try { RdpOptions.ApplyDriveSelection(access, wrappers, missing.ToString()); }
+        catch (InvalidOperationException error) when (error.Message.Contains($"{missing}:", StringComparison.Ordinal))
+        {
+            Console.WriteLine("PASS missing drive is reported before connecting");
+            return;
+        }
+        throw new InvalidOperationException("A missing selected drive should prevent the connection.");
     }
 
     private static unsafe void CheckRdpEvents(ComWrappers wrappers)

@@ -318,24 +318,26 @@ function Get-RdpCount { [int](Use-Docker exec $fixture sh -c 'grep -c "xrdp_wm_l
 function Read-RdpKeyLog { (Use-Docker exec $fixture sh -c 'cat /home/probe/rdp-key-events.log 2>/dev/null || :') -join "`n" }
 
 function Get-RedirectedDriveNames {
-    Use-Docker exec --user probe $fixture sh -c 'find /home/probe/thinclient_drives -mindepth 1 -maxdepth 1 -type d -printf "%f\n" 2>/dev/null || :'
+    # xrdp creates its own .clipboard directory beside the mounted drives.
+    Use-Docker exec --user probe $fixture sh -c 'timeout 5 find /home/probe/thinclient_drives -mindepth 1 -maxdepth 1 -type d ! -name .clipboard -printf "%f\n" 2>/dev/null || :'
 }
 
-function Test-RdpDriveRedirection {
+function Test-RdpDriveRedirection([string]$stage) {
     Wait-For { @(Get-RedirectedDriveNames).Count -gt 0 } 'the redirected drive in the loopback xrdp session' 45
     $drives = @(Get-RedirectedDriveNames)
     if ($drives.Count -ne 1 -or $drives[0] -notmatch "^${driveLetter}(?:$|:| )") {
-        throw "Expected only disposable drive ${driveLetter}: at the xrdp endpoint."
+        throw "Expected only disposable drive ${driveLetter}: at the xrdp endpoint. Found $($drives -join ', ')."
     }
     $path = "/home/probe/thinclient_drives/$($drives[0])"
-    if ((Use-Docker exec --user probe $fixture cat -- "$path/readback.txt") -cne $driveMarker) {
+    if ((Use-Docker exec --user probe $fixture timeout 15 cat -- "$path/readback.txt") -cne $driveMarker) {
         throw 'The xrdp endpoint did not receive the disposable drive file contents.'
     }
-    Use-Docker exec --user probe $fixture sh -c 'printf "%s" "$1" > "$2"' sh $driveMarker "$path/roundtrip.txt"
-    if ([IO.File]::ReadAllText((Join-Path $driveSource 'roundtrip.txt')) -cne $driveMarker) {
+    $reply = "roundtrip-$stage.txt"
+    Use-Docker exec --user probe $fixture timeout 15 sh -c 'printf "%s" "$1" > "$2"' sh $driveMarker "$path/$reply"
+    if ([IO.File]::ReadAllText((Join-Path $driveSource $reply)) -cne $driveMarker) {
         throw 'The write through the redirected drive did not reach the disposable host folder.'
     }
-    Write-Output "PASS only disposable drive ${driveLetter}: reached xrdp, and read/write contents round-tripped"
+    Write-Output "PASS only disposable drive ${driveLetter}: reached xrdp, and read/write contents round-tripped ($stage)"
 }
 
 function Get-RdpKeyEvents {
@@ -633,7 +635,7 @@ try {
     } else {
         Wait-ForFixtureRdpLogin 'the xrdp session' 1
         Write-MemorySample 'rdp'
-        if ($VerifyRdpDrives) { Test-RdpDriveRedirection }
+        if ($VerifyRdpDrives) { Test-RdpDriveRedirection 'initial' }
     }
     Open-TreeConnection 'Fixture SSH'
     Wait-For {
@@ -777,6 +779,7 @@ try {
     Invoke-Button '重连'
     Wait-ForFixtureRdpLogin 'the RDP reconnect' 2
     if ($ssh.HasExited -or (Get-SshCount) -ne 1) { throw 'RDP reconnection disrupted SSH.' }
+    if ($VerifyRdpDrives) { Test-RdpDriveRedirection 'reconnect' }
     if ($VerifyRdpKeyboard) {
         Test-RdpShortcut 'after reconnect'
         Read-RdpKeyLog | Set-Content -LiteralPath (Join-Path $work 'rdp-key-events.log') -Encoding utf8
