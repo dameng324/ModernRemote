@@ -105,6 +105,11 @@ NativeAOT 可执行文件的 `dumpbin /dependents` 匹配 Windows 系统 DLL，�
 - 同组选项还会在一条 RDP 和一条 SSH 均已连接时，再次打开失败的 SSH 标签。在连接属性勾选「记住新密码」并保存合成密码，核对连接文件只保存新凭据引用、凭据管理器里旧条目已删除。点击原标签的「重连」后，该标签登录成功且标签数保持原样。新旧 SSH 分别用独立的 PTY 收到预期的 Unicode 字节。原 RDP 返回已连接桌面，服务端登录次数未增加。 [Windows 凭据查询](https://learn.microsoft.com/en-us/windows/win32/api/wincred/nf-wincred-credreadw)
 - Headless MCP 核对了状态文字和无障碍名称，截图为 `artifacts/workspace-terminal-inactive-compact.png` 与 `artifacts/workspace-terminal-inactive-wide.png`。
 
+## 主进程异常退出
+
+- Windows 11 x64 上用 `Test-WindowsPackage.ps1 -ConfirmLoopbackCertificate -VerifySshFailure -VerifyLegacyTerminals -VerifyTerminalCrashCleanup` 验收。正常退出仍会清理原生会话，随后脚本启动独立的 ModernRemote 进程，打开两条回环 OpenSSH 会话，并强制结束测试主进程。旧包 `c43e479` 的两个 PuTTYNG 进程均超过等待时间，新包 `48cc5fd` 的两个进程均随主进程退出。脚本按进程 ID 和包内可执行文件路径限制清理范围。 [Windows Job Object](https://learn.microsoft.com/en-us/windows/win32/procthread/job-objects)
+- 普通 .NET 11 发布产物也通过强制退出复验。一条 RAW 回环终端保持活动，另一条因 SSH 端口拒绝连接而保留在未活动状态。强制结束主进程后，两条终端进程均退出。另用 Windows 参数解析器核对了 Unicode、空参数、空格、引号及反斜杠的传递。
+
 ## RDP 键盘
 
 - Headless MCP 核对了 `Ctrl+Alt+Del` 按钮的无障碍名称、点击反馈和切换到 SSH 时的状态，并在 `700 × 520` 浅色窗口检查工具栏。连接文件回归覆盖了 `RedirectKeys` 的 XML 和 CSV 继承、显式关闭及 JSON 回读。普通 .NET 和 NativeAOT 的 RDP 控件探针均读到默认 `KeyboardHookMode=2`，开启重定向后读到 `1`。 [Windows KeyboardHookMode](https://learn.microsoft.com/en-us/windows/win32/termserv/imsrdpclientsecuredsettings-keyboardhookmode)
