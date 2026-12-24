@@ -65,7 +65,7 @@ public sealed partial class WorkspacePage
                 return;
             var protocol = entry.Protocol ?? inheritedProtocol;
             var closed = entry.Collapsed && _search.Length == 0;
-            var tag = entry.Folder ? (closed ? "›" : "⌄") : (protocol == "SSH" ? ">_" : "▣");
+            var tag = entry.Folder ? (closed ? "›" : "⌄") : (ConnectionTarget.UsesPutty(protocol) ? ">_" : "▣");
             rows.Add(new(entry, $"padding-left: {Math.Min(depth, 8) * 13}px", $"{tag}  {entry.Name}", _selected == entry.Id,
                 entry.Folder && _search.Length == 0 ? (closed ? "false" : "true") : null));
             if (entry.Folder && !closed)
@@ -235,6 +235,7 @@ public sealed partial class WorkspacePage
     private void OpenQuickDialog()
     {
         _quickDialog = true;
+        _choosingQuickProtocol = false;
         _notice = "";
     }
 
@@ -454,10 +455,17 @@ public sealed partial class WorkspacePage
         ? new($"{source} · {(effective.Length != 0 ? effective : "空")}", "自定义", effective)
         : new("留空以覆盖继承值", "使用继承", effective);
 
-    private void CycleProtocol(ConnectionDraft draft)
+    private void ChooseProtocol(ConnectionDraft draft, string? protocol)
     {
-        draft.Protocol = draft.Protocol switch { "RDP" => "SSH", "SSH" => null, _ => "RDP" };
+        draft.Protocol = protocol;
+        draft.ChoosingProtocol = false;
         ResetPasswordAccess();
+    }
+
+    private void ChooseQuickProtocol(string? protocol)
+    {
+        _quickProtocol = protocol ?? "RDP";
+        _choosingQuickProtocol = false;
     }
 
     private void UpdateText(Func<string?> read, Action<string?> write, string value)

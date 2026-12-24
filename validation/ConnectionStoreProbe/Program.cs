@@ -108,6 +108,21 @@ try
         "CSV inheritance export accepts a terminal delimiter and child-first order");
     Console.WriteLine("PASS saved IDs, directory moves, inheritance, XML and CSV, and backup recovery");
 
+    var terminalCsv = Path.Combine(directory.FullName, "terminals.csv");
+    File.WriteAllText(terminalCsv, "Name;Id;Parent;NodeType;Hostname;Protocol;Port;PuttySession;InheritPuttySession\n"
+        + "Devices;1;;Container;;RDP;;Lab terminal;False\n"
+        + "Telnet;2;1;Connection;localhost;Telnet;;;True\n"
+        + "Rlogin;3;1;Connection;localhost;Rlogin;;;True\n"
+        + "Raw;4;1;Connection;localhost;RAW;2233;;True\n"
+        + "VNC;5;1;Connection;localhost;VNC;;;False\n");
+    recoveryStore.Save(new(ConnectionCsv.Read(terminalCsv, []).Select(row => row.Entry).ToList()));
+    var terminals = recoveryStore.Load(out _).Entries;
+    Require(ConnectionStore.Resolve(terminals[1], terminals) is { Protocol: "TELNET", Port: 23, PuttySession: "Lab terminal" }
+        && ConnectionStore.Resolve(terminals[2], terminals) is { Protocol: "RLOGIN", Port: 513, PuttySession: "Lab terminal" }
+        && ConnectionStore.Resolve(terminals[3], terminals) is { Protocol: "RAW", Port: 2233, PuttySession: "Lab terminal" }
+        && ConnectionTarget.DefaultPort("RAW") == 23 && !ConnectionTarget.Supports("VNC"),
+        "imported PuTTY endpoints retain inheritance, custom ports, and mRemoteNG protocol defaults");
+
     var duplicateDirectory = Path.Combine(directory.FullName, "duplicates");
     var duplicateStore = new ConnectionStore(duplicateDirectory);
     var nested = new ConnectionEntry(Guid.NewGuid(), folder.Id, true, "Nested") { Collapsed = true };

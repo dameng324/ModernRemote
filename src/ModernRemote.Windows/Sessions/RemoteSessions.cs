@@ -29,7 +29,12 @@ internal sealed class PreviewSession(ConnectionTarget target) : RemoteSession(ta
 {
     internal override nint Handle => 0;
     internal override bool SupportsCtrlAltDelete => Target.Protocol == "RDP";
-    internal override void Tick() => Phase = Target.Protocol == "RDP" ? SessionPhase.LoggedOn : SessionPhase.Connected;
+    internal override void Tick() => Phase = Target.Protocol switch
+    {
+        "RDP" => SessionPhase.LoggedOn,
+        "SSH" => SessionPhase.Connected,
+        _ => SessionPhase.Terminal,
+    };
     internal override void SendCtrlAltDelete() { }
     public override void Dispose() { }
 }
@@ -358,7 +363,7 @@ internal sealed class RdpSession(nint owner, ConnectionTarget target, string? pa
     }
 }
 
-internal sealed class SshSession(nint owner, ConnectionTarget target, string? password, string executable) : WindowsSession(owner, target, password)
+internal sealed class PuttySession(nint owner, ConnectionTarget target, string? password, string executable) : WindowsSession(owner, target, password)
 {
     private Process? _process;
     private nint _terminal;
@@ -369,19 +374,20 @@ internal sealed class SshSession(nint owner, ConnectionTarget target, string? pa
     {
         var hostType = Uri.CheckHostName(Target.Host);
         if (hostType == UriHostNameType.Unknown)
-            throw new ArgumentException("SSH 需要有效的主机名或 IP 地址，端口请单独填写。");
+            throw new ArgumentException("终端连接需要有效的主机名或 IP 地址，端口请单独填写。");
         var host = hostType == UriHostNameType.Dns ? new IdnMapping().GetAscii(Target.Host) : Target.Host;
-        var hostKey = Target.SshHostKey;
+        var ssh = Target.Protocol == "SSH";
+        var hostKey = ssh ? Target.SshHostKey : null;
         PuttyProfiles.Validate(Target.PuttySession, !string.IsNullOrEmpty(hostKey));
 
         var start = new ProcessStartInfo(executable) { UseShellExecute = false };
-        // Apply the saved options first so the positional host and explicit SSH options take precedence.
+        // Apply the saved options first so the positional host and explicit protocol take precedence.
         if (Target.PuttySession.Length != 0)
             foreach (var arg in new[] { "-load", Target.PuttySession, "-loghost", "" })
                 start.ArgumentList.Add(arg);
-        foreach (var arg in new[] { "-hwndparent", Handle.ToString(), "-ssh", "-P", Target.Port.ToString() })
+        foreach (var arg in new[] { "-hwndparent", Handle.ToString(), $"-{Target.Protocol.ToLowerInvariant()}", "-P", Target.Port.ToString() })
             start.ArgumentList.Add(arg);
-        if (Target.User.Length != 0)
+        if (Target.Protocol != "RAW" && Target.User.Length != 0)
         {
             start.ArgumentList.Add("-l");
             start.ArgumentList.Add(Target.User);
@@ -392,7 +398,7 @@ internal sealed class SshSession(nint owner, ConnectionTarget target, string? pa
             start.ArgumentList.Add("-hostkey");
             start.ArgumentList.Add(hostKey);
         }
-        if (password is not null)
+        if (ssh && password is not null)
         {
             var name = $"ModernRemote-{Guid.NewGuid():N}";
             var pipe = new NamedPipeServerStream(name, PipeDirection.Out, 1, PipeTransmissionMode.Byte,
@@ -426,7 +432,7 @@ internal sealed class SshSession(nint owner, ConnectionTarget target, string? pa
         if (_process!.HasExited)
         {
             Phase = SessionPhase.Closed;
-            Message = $"SSH 终端已退出（{_process.ExitCode}）。";
+            Message = $"{Target.Protocol} 终端已退出（{_process.ExitCode}）。";
             Dispose();
             return;
         }

@@ -4,7 +4,8 @@
 param(
     [string]$Package = (Join-Path $PSScriptRoot '../artifacts/ModernRemote-win-x64-validation.zip'),
     [switch]$RejectUntrustedRdp,
-    [switch]$VerifyRdpIdle
+    [switch]$VerifyRdpIdle,
+    [switch]$VerifyLegacyTerminals
 )
 
 $ErrorActionPreference = 'Stop'
@@ -211,6 +212,69 @@ function Write-MemorySample([string]$stage) {
     Write-Output "METRIC $stage startup_ms=$($clock.ElapsedMilliseconds) app_working_MiB=$([Math]::Round($app.WorkingSet64 / 1MB,1))"
 }
 
+function Test-LegacyTerminal([string]$protocol, [Net.Sockets.TcpListener]$listener) {
+    $name = "Fixture $protocol"
+    $port = $listener.LocalEndpoint.Port
+    $accept = $listener.AcceptTcpClientAsync()
+    Open-TreeConnection $name
+    Wait-For { $accept.IsCompleted } "$protocol to connect to its loopback endpoint"
+    $client = $accept.GetAwaiter().GetResult()
+    try {
+        $stream = $client.GetStream()
+        $stream.ReadTimeout = 5000
+        if ($protocol -eq 'RLOGIN') {
+            $hello = [Collections.Generic.List[byte]]::new()
+            $separators = 0
+            while ($separators -lt 4 -and $hello.Count -lt 1024) {
+                $next = $stream.ReadByte()
+                if ($next -lt 0) { throw 'Rlogin disconnected before sending its startup fields.' }
+                $hello.Add([byte]$next)
+                if ($next -eq 0) { $separators++ }
+            }
+            $fields = [Text.Encoding]::ASCII.GetString($hello.ToArray()).Split([char]0)
+            if ($separators -ne 4 -or $fields[0] -ne '' -or $fields[2] -cne 'probe-terminal' -or $fields[3] -notlike 'modernremote-package-test/*') {
+                throw 'Unexpected Rlogin startup fields.'
+            }
+            $stream.WriteByte(0)
+        }
+        if ($protocol -eq 'TELNET') {
+            $echo = [byte[]]@(255, 251, 1) # IAC WILL ECHO
+            $stream.Write($echo, 0, $echo.Length)
+        }
+        Wait-For { Has-Label "127.0.0.1:$port · 终端已打开" } "the embedded $protocol terminal"
+        $terminalChild = Get-CimInstance Win32_Process -Filter "ParentProcessId=$($app.Id) AND Name='PuTTYNG.exe'" |
+            Where-Object ProcessId -NE $ssh.Id
+        if (@($terminalChild).Count -ne 1 -or $terminalChild.CommandLine -match '-pwfile|-hostkey') {
+            throw "Unexpected PuTTYNG options for $protocol."
+        }
+        Wait-For { [PackageTestWindows]::HasVisibleChild($window, $terminalChild.ProcessId) } "the visible $protocol native window"
+        $packet = 'terminal-probe'
+        if (-not [PackageTestWindows]::SendTerminalText($window, $terminalChild.ProcessId, "$packet`r")) {
+            throw "Could not send test input to $protocol."
+        }
+        $bytes = [Collections.Generic.List[byte]]::new()
+        $buffer = [byte[]]::new(2048)
+        Wait-For {
+            if ($stream.DataAvailable) {
+                $count = $stream.Read($buffer, 0, $buffer.Length)
+                for ($index = 0; $index -lt $count; $index++) { $bytes.Add($buffer[$index]) }
+            }
+            ([Text.Encoding]::ASCII.GetString($bytes.ToArray())).Contains($packet)
+        } "$protocol terminal bytes" 10
+        if ($protocol -eq 'TELNET' -and -not ([Convert]::ToHexString($bytes.ToArray())).Contains('FFFD01')) {
+            throw 'PuTTYNG did not negotiate Telnet echo.'
+        }
+        if ($protocol -eq 'RAW' -and -not ([Text.Encoding]::ASCII.GetString($bytes.ToArray())).StartsWith($packet)) {
+            throw 'The raw connection sent framing before the typed text.'
+        }
+        $nativeTerminal = Get-Process -Id $terminalChild.ProcessId
+        Invoke-Button '关闭会话' (@(Find-Buttons '关闭会话').Count - 1)
+        Wait-For { $nativeTerminal.HasExited } "$protocol window and process cleanup"
+        Wait-For { [PackageTestWindows]::HasVisibleChild($window, $ssh.Id) } 'the same SSH terminal after closing the legacy tab'
+        Write-Output "PASS $protocol wire protocol, embedded terminal input, and independent cleanup"
+    } finally { $client.Dispose() }
+}
+
 $image = 'modernremote-validation:bookworm'
 $fixture = "modernremote-test-$runId"
 $credential = [Guid]::NewGuid()
@@ -225,6 +289,7 @@ $rdpAuthentication = if ($RejectUntrustedRdp) { 'Require' } else { 'Warn' }
 $closedPort = [Net.Sockets.Socket]::new('InterNetwork', 'Stream', 'Tcp')
 $app = $ssh = $secondSsh = $root = $null
 $started = $saved = $sessionSaved = $false
+$terminalListeners = [ordered]@{}
 try {
     Use-Docker build --tag $image (Join-Path $PSScriptRoot 'package-fixture') | Out-Host
     $closedPort.ExclusiveAddressUse = $true
@@ -248,6 +313,12 @@ try {
         $key.SetValue('LineCodePage', 'UTF-8')
     }
     finally { $key.Dispose() }
+    if ($VerifyLegacyTerminals) {
+        foreach ($terminalType in @('TELNET', 'RLOGIN', 'RAW')) {
+            $terminalListeners[$terminalType] = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
+            $terminalListeners[$terminalType].Start()
+        }
+    }
     @{
         Entries = @(
             @{
@@ -267,6 +338,13 @@ try {
             if ($RejectUntrustedRdp) {
                 @{ Id = [Guid]::NewGuid(); Name = 'Default RDP'; Host = '127.0.0.1'; Port = $rdpPort; Protocol = 'RDP'; User = 'probe'; Credential = $credential; RedirectClipboard = $false }
                 @{ Id = [Guid]::NewGuid(); Name = $longSshName; Host = '127.0.0.1'; Port = $sshPort; Protocol = 'SSH'; User = 'probe'; Credential = $credential; SshHostKey = $fingerprint; PuttySession = $puttySession }
+            }
+            foreach ($entry in $terminalListeners.GetEnumerator()) {
+                @{
+                    Id = [Guid]::NewGuid(); Name = "Fixture $($entry.Key)"; Protocol = $entry.Key; Host = '127.0.0.1'
+                    Port = $entry.Value.LocalEndpoint.Port; PuttySession = $puttySession; User = 'probe-terminal'; RequiresPassword = $true
+                    Credential = [Guid]::NewGuid(); SshHostKey = $fingerprint
+                }
             }
         )
     } | ConvertTo-Json -Depth 4 | Set-Content -Encoding utf8 (Join-Path $config 'connections.json')
@@ -388,6 +466,11 @@ try {
     if (-not [PackageTestWindows]::Resize($window, $windowSize[0], $windowSize[1])) { throw 'Could not restore the test workspace dimensions.' }
     Write-Output 'PASS compact connection editor actions remain visible above an embedded terminal'
 
+    foreach ($entry in $terminalListeners.GetEnumerator()) {
+        Test-LegacyTerminal $entry.Key $entry.Value
+    }
+    if ($terminalListeners.Count -gt 0 -and (Get-SshCount) -ne 1) { throw 'Legacy terminal tabs reconnected the existing SSH session.' }
+
     if ($RejectUntrustedRdp) {
         Write-MemorySample 'ssh'
         Write-Output 'PASS SSH after RDP authentication failure, saved terminal settings and app-local Visual C++ runtime'
@@ -504,6 +587,7 @@ try {
     if ($secondSsh -and -not $secondSsh.HasExited) { Stop-Process -Id $secondSsh.Id -ErrorAction SilentlyContinue }
     if ($saved) { & cmdkey.exe "/delete:$credentialName" | Out-Null }
     if ($started) { & docker stop $fixture | Out-Null }
+    foreach ($listener in $terminalListeners.Values) { $listener.Stop() }
     $closedPort.Dispose()
     $env:MODERNREMOTE_DATA_DIR = $oldDataDirectory
     $env:MODERNREMOTE_PUTTYNG = $oldPutty

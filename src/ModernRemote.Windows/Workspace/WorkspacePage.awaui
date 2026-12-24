@@ -162,8 +162,13 @@
                             {
                                 <div class="dialog-actions">
                                     <text class="field-label">协议</text>
-                                    <AwAUI.UI.Button class="command editor-protocol" @onclick="_ => Perform(() => CycleProtocol(draft))">@editor.Protocol</AwAUI.UI.Button>
+                                    <AwAUI.UI.Button class="command editor-protocol" aria-expanded="@(draft.ChoosingProtocol ? "true" : "false")"
+                                        @onclick="_ => Perform(() => draft.ChoosingProtocol = !draft.ChoosingProtocol)">@editor.Protocol</AwAUI.UI.Button>
                                 </div>
+                                @if (draft.ChoosingProtocol)
+                                {
+                                    <WorkspaceProtocolChoices Selected="@draft.Protocol" AllowInheritance="true" Choose="@(protocol => Perform(() => ChooseProtocol(draft, protocol)))" />
+                                }
                                 <WorkspaceField Selector="editor-host" Label="主机" Value="@draft.Host" Hint="@editor.Host.Hint" OverrideLabel="@editor.Host.Label"
                                     Change="@(value => UpdateText(() => draft.Host, next => draft.Host = next, value))"
                                     ChangeOverride="@(() => OverrideText(() => draft.Host, next => draft.Host = next, editor.Host.Effective))" />
@@ -173,6 +178,10 @@
                                         Change="@(value => UpdateText(() => draft.User, next => draft.User = next, value))"
                                         ChangeOverride="@(() => OverrideText(() => draft.User, next => draft.User = next, editor.User.Effective))" />
                                 </div>
+                                @if (ConnectionTarget.IsPlaintextTerminal(editor.Effective.Protocol))
+                                {
+                                    <text class="field-label plaintext-terminal">明文连接 · 如需登录，请在终端输入密码。</text>
+                                }
                                 <text class="field-label">@editor.PasswordLabel</text>
                                 <AwAUI.UI.Button class="command remember-password self-start" role="checkbox" aria-label="记住新密码" aria-checked="@(draft.RememberPassword ? "true" : "false")"
                                     @onclick="_ => Perform(() => ToggleRememberPassword(draft))">
@@ -348,11 +357,14 @@
                                         </div>
                                     }
                                 }
-                                @if (editor.Effective.Protocol == "SSH" || draft.Entry.Folder)
+                                @if (ConnectionTarget.UsesPutty(editor.Effective.Protocol) || draft.Entry.Folder)
                                 {
                                     <WorkspaceField Selector="editor-putty-session" Label="PuTTY 会话名称" AccessibleName="PuTTY 会话名称" Value="@draft.PuttySession" Hint="@editor.PuttySession.Hint" OverrideLabel="@editor.PuttySession.Label"
                                         Change="@(value => UpdateText(() => draft.PuttySession, next => draft.PuttySession = next, value))"
                                         ChangeOverride="@(() => OverrideText(() => draft.PuttySession, next => draft.PuttySession = next, editor.PuttySession.Effective))" />
+                                }
+                                @if (editor.Effective.Protocol == "SSH" || draft.Entry.Folder)
+                                {
                                     <WorkspaceField Selector="editor-ssh-host-key" Label="SSH 主机密钥指纹" Value="@draft.SshHostKey" Hint="@editor.SshHostKey.Hint" OverrideLabel="@editor.SshHostKey.Label"
                                         Change="@(value => UpdateText(() => draft.SshHostKey, next => draft.SshHostKey = next, value))"
                                         ChangeOverride="@(() => OverrideText(() => draft.SshHostKey, next => draft.SshHostKey = next, editor.SshHostKey.Effective))" />
@@ -408,9 +420,18 @@
                             {
                                 <text id="workspace-dialog-title" class="dialog-title">临时连接</text>
                                 <div class="dialog-actions">
-                                    <AwAUI.UI.Button class="command quick-protocol" @onclick="_ => Perform(() => _quickSsh = !_quickSsh)">@(_quickSsh ? "SSH ▾" : "RDP ▾")</AwAUI.UI.Button>
+                                    <AwAUI.UI.Button class="command quick-protocol" aria-expanded="@(_choosingQuickProtocol ? "true" : "false")"
+                                        @onclick="_ => Perform(() => _choosingQuickProtocol = !_choosingQuickProtocol)">@($"{_quickProtocol} ▾")</AwAUI.UI.Button>
                                     <WorkspaceField Selector="quick-host" Value="@_quick" Hint="主机地址，可附加端口" Change="@(value => _quick = value)" Submit="@(() => Perform(QuickConnect))" />
                                 </div>
+                                @if (_choosingQuickProtocol)
+                                {
+                                    <WorkspaceProtocolChoices Selected="@_quickProtocol" Choose="@(protocol => Perform(() => ChooseQuickProtocol(protocol)))" />
+                                }
+                                @if (ConnectionTarget.IsPlaintextTerminal(_quickProtocol))
+                                {
+                                    <text class="field-label plaintext-terminal">明文连接 · 如需登录，请在终端输入密码。</text>
+                                }
                                 <div class="dialog-actions">
                                     <AwAUI.UI.Button class="command cancel-dialog" @onclick="_ => Perform(CloseDialog)">取消</AwAUI.UI.Button>
                                     <AwAUI.UI.Button class="command command-primary quick-connect" @onclick="_ => Perform(QuickConnect)">连接</AwAUI.UI.Button>

@@ -1,6 +1,6 @@
 # ModernRemote
 
-ModernRemote 是面向 Windows 11 x64 的远程连接管理器。正式应用使用 .NET 11 和 AwAUI，提供自绘标题栏、连接树、快速连接、会话标签和属性编辑。RDP 在主进程内通过 ATL 与源生成 COM 托管 Windows 自带的 ActiveX，SSH 使用嵌入式 PuTTYNG。
+ModernRemote 是面向 Windows 11 x64 的远程连接管理器。正式应用使用 .NET 11 和 AwAUI，提供自绘标题栏、连接树、快速连接、会话标签和属性编辑。RDP 在主进程内通过 ATL 与源生成 COM 托管 Windows 自带的 ActiveX。SSH、Telnet、Rlogin 与 RAW 使用嵌入式 PuTTYNG。
 
 界面用 `.awaui` 声明原生控件，布局用 Tailwind CSS 工具类。按钮、输入框和表单行通过 `@apply` 复用样式，深浅主题和悬停状态在工作区样式表维护。Tailwind 由 AwAUI 随 .NET 项目一起编译，界面在桌面原生渲染。 [.awaui 工作区](src/ModernRemote.Windows/Workspace/WorkspacePage.awaui) · [样式表](src/ModernRemote.Windows/Workspace/workspace.css)
 
@@ -20,7 +20,7 @@ dotnet run --project src/ModernRemote.Windows/ModernRemote.Windows.csproj
 
 使用 SSH 时，在设置里选择 PuTTYNG 的路径，也可以把 `PuTTYNG.exe` 放在应用同目录。连接配置保存在 `%LOCALAPPDATA%\ModernRemote`。在属性中勾选「记住新密码」可将密码存进当前用户的 Windows 凭据管理器。之后点击查看或复制，需经 Windows Hello 验证。
 
-SSH 高级选项可以引用当前 Windows 用户已保存的 PuTTY 会话。导入 mRemoteNG XML 或 CSV 时会保留会话名称和继承关系。换电脑后，先在 PuTTY 中保存同名会话。连接使用 ModernRemote 中的主机、端口和已填写的用户名。
+终端连接的高级选项可以引用当前 Windows 用户已保存的 PuTTY 会话。导入 mRemoteNG XML 或 CSV 时会保留会话名称和继承关系。换电脑后，先在 PuTTY 中保存同名会话。连接使用 ModernRemote 中的协议、主机、端口和协议支持的用户名。Telnet、Rlogin 和 RAW 仅适合受信任的网络，如需认证，请在终端内完成。
 
 RDP 高级选项可以指定网关认证来源。选择独立网关凭据时，网关账户和密码可与远程主机分别设置。保存的网关密码也通过 Windows Hello 验证后查看或复制。
 

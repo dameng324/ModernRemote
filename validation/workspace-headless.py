@@ -77,6 +77,7 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         assert 'send-ctrl-alt-del' not in read()
         tool('click', target='.open-quick-connect')
         tool('click', target='.quick-protocol')
+        tool('click', target='.protocol-option[data-protocol="SSH"]')
         tool('click', target='.quick-host')
         tool('type_text', target='.quick-host', text='temp.example.test:2200')
         tool('click', target='.quick-connect')
@@ -113,13 +114,13 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         csv.write_text('Name;Id;Parent;NodeType;Hostname;Protocol;Password;PuttySession;InheritSoundQuality;InheritProtocol\n'
                        'Migrated folder;folder;root;Container;;SSH2;;;False;False;\n'
                        '"Migrated; server";server;folder;Connection;ssh.example.test;SSH2;fixture-only;Ops;False;True;\n'
-                       'Legacy terminal;legacy;folder;Connection;legacy.example.test;Telnet;;;False;False;\n', encoding='utf-8')
+                       'Legacy desktop;legacy;folder;Connection;legacy.example.test;VNC;;;False;False;\n', encoding='utf-8')
         tool('click', target='.import-connections')
         tool('click', target='.connection-file-path')
         tool('type_text', target='.connection-file-path', text=str(csv))
         tool('click', target='.confirm-file-action')
         state = read()
-        assert all(label in state for label in ('导入结果', '导入 3 项', '已迁移 1 个密码', '1 个 SSH 连接引用本机 PuTTY 会话', 'TELNET',
+        assert all(label in state for label in ('导入结果', '导入 3 项', '已迁移 1 个密码', '1 个终端连接引用本机 PuTTY 会话', 'VNC',
                                                 'CSV 未导出 RDP 播放音质'))
         assert 'fixture-only' not in state and 'fixture-only' not in tool('get_accessibility_tree')['content'][0]['text']
         shot('workspace-import-result-compact.png')
@@ -703,9 +704,51 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         tool('click', target='.editor-user-field-inherit')
         tool('click', target='.save-connection')
         assert 'UserField' not in exported_entry('Build desktop') and 'Build desktop' in search_rows('OPS-101')
+
+        tool('resize', width=1180, height=940)
+        tool('click', target='.open-quick-connect')
+        tool('click', target='.quick-protocol')
+        choices = json.loads(tool('get_accessibility_tree')['content'][0]['text'])['a11yNodes']
+        assert {'RDP', 'SSH', 'TELNET', 'RLOGIN', 'RAW'}.issubset({node.get('name') for node in choices})
+        shot('workspace-protocol-picker-wide.png')
+        tool('click', target='.protocol-option[data-protocol="TELNET"]')
+        assert '明文连接 · 如需登录，请在终端输入密码。' in read()
+        enter('.quick-host', 'terminal.example.test')
+        tool('click', target='.quick-connect')
+        assert '终端已打开 · terminal.example.test:23' in read()
+        assert_tab_visible('TELNET · terminal.example.test')
+
+        tool('resize', width=820, height=590)
+        tool('click', target='.open-quick-connect')
+        tool('click', target='.quick-protocol')
+        tool('click', target='.protocol-option[data-protocol="RLOGIN"]')
+        enter('.quick-host', 'legacy.example.test')
+        tool('click', target='.quick-connect')
+        assert '终端已打开 · legacy.example.test:513' in read()
+        assert_tab_visible('RLOGIN · legacy.example.test')
+
+        search_rows('Legacy desktop')
+        connection_action('Legacy desktop')
+        tool('click', target='.editor-name')
+        tool('press_key', key='Ctrl+A')
+        tool('type_text', target='.editor-name', text='Raw console')
+        tool('click', target='.editor-protocol')
+        tool('click', target='.protocol-option[data-protocol="RAW"]')
+        tool('click', target='.advanced-options')
+        scroll_dialog_end()
+        state = read()
+        assert 'PuTTY 会话名称' in state and 'SSH 主机密钥指纹' not in state
+        editor_chrome(590)
+        shot('workspace-raw-editor-compact.png')
+        tool('click', target='.save-connection')
+        assert exported_entry('Raw console')['Protocol'] == 'RAW'
+        search_rows('Raw console')
+        connection_action('Raw console', 'tree-open')
+        assert '终端已打开 · legacy.example.test:23' in read()
+        assert_tab_visible('RAW · Raw console')
         logs = tool('get_console_logs')['content']
         (root / 'artifacts' / 'workspace-console-logs.json').write_text(json.dumps(logs, ensure_ascii=False), encoding='utf-8')
-        print('PASS workspace, reconnect, metadata and settings inheritance, and credential consent lifecycle')
+        print('PASS workspace, quick and saved terminal protocols, settings inheritance, and credential consent lifecycle')
     finally:
         proc.stdin.close()
         try:

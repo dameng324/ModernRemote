@@ -152,8 +152,17 @@ internal sealed record ConnectionTarget(string Name, string Protocol, string Hos
     public bool RedirectSmartCards { get; init; }
     public bool RedirectKeys { get; init; }
 
-    internal static int DefaultPort(string protocol) => protocol == "SSH" ? 22 : 3389;
-    internal static bool Supports(string protocol) => protocol is "RDP" or "SSH";
+    internal static IReadOnlyList<string> SupportedProtocols { get; } = ["RDP", "SSH", "TELNET", "RLOGIN", "RAW"];
+    internal static bool IsPlaintextTerminal(string protocol) => protocol is "TELNET" or "RLOGIN" or "RAW";
+    internal static bool UsesPutty(string protocol) => protocol == "SSH" || IsPlaintextTerminal(protocol);
+    internal static bool Supports(string protocol) => protocol == "RDP" || UsesPutty(protocol);
+    internal static int DefaultPort(string protocol) => protocol switch
+    {
+        "SSH" => 22,
+        "TELNET" or "RAW" => 23,
+        "RLOGIN" => 513,
+        _ => 3389,
+    };
 }
 
 internal sealed record WorkspaceData(List<ConnectionEntry> Entries, bool Dark = true, int SidebarWidth = 270, string? PuttyPath = null);

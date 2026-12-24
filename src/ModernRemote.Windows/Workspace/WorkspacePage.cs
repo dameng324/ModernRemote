@@ -20,7 +20,8 @@ public sealed partial class WorkspacePage
     private ConnectionDraft? _draft;
     private string _search = "";
     private string _quick = "";
-    private bool _quickSsh;
+    private string _quickProtocol = "RDP";
+    private bool _choosingQuickProtocol;
     private bool _quickDialog;
     private bool _full;
     private WindowState _beforeFullScreen;
@@ -361,7 +362,7 @@ public sealed partial class WorkspacePage
             summary += $"已迁移 {migratedPasswords} 个密码。";
         var connections = entries.Where(entry => !entry.Folder).Select(entry => ConnectionStore.Resolve(entry, entries)).ToList();
         var details = new List<string>();
-        var needsPassword = connections.Where(target => target.RequiresPassword).ToList();
+        var needsPassword = connections.Where(target => target.RequiresPassword && !ConnectionTarget.IsPlaintextTerminal(target.Protocol)).ToList();
         if (needsPassword.Count != 0)
         {
             var names = string.Join("、", needsPassword.Take(4).Select(target => target.Name));
@@ -373,9 +374,9 @@ public sealed partial class WorkspacePage
             && target.GatewayAuthentication == RdpGatewayAuthentication.Separate && target.GatewayRequiresPassword);
         if (needsGatewayPassword != 0)
             details.Add($"{needsGatewayPassword} 个连接需要重新输入 RD Gateway 密码。");
-        var namedPuttySessions = connections.Count(target => target.Protocol == "SSH" && target.PuttySession.Length != 0);
+        var namedPuttySessions = connections.Count(target => ConnectionTarget.UsesPutty(target.Protocol) && target.PuttySession.Length != 0);
         if (namedPuttySessions != 0)
-            details.Add($"{namedPuttySessions} 个 SSH 连接引用本机 PuTTY 会话，请在当前 Windows 用户下准备对应的已保存会话。");
+            details.Add($"{namedPuttySessions} 个终端连接引用本机 PuTTY 会话，请在当前 Windows 用户下准备对应的已保存会话。");
         var unsupported = connections.Where(target => !ConnectionTarget.Supports(target.Protocol)).ToList();
         if (unsupported.Count != 0)
         {
@@ -390,13 +391,12 @@ public sealed partial class WorkspacePage
 
     private void QuickConnect()
     {
-        var protocol = _quickSsh ? "SSH" : "RDP";
-        if (!Uri.TryCreate($"{protocol.ToLowerInvariant()}://{_quick.Trim()}", UriKind.Absolute, out var endpoint)
+        if (!Uri.TryCreate($"remote://{_quick.Trim()}", UriKind.Absolute, out var endpoint)
             || endpoint.Host.Length == 0 || endpoint.AbsolutePath != "/" || endpoint.Query.Length != 0 || endpoint.Fragment.Length != 0
             || endpoint.UserInfo.Contains(':'))
             throw new ArgumentException("请输入主机名或地址，可以附加端口。IPv6 地址请使用方括号。");
-        Connect(new(endpoint.Host, protocol, endpoint.DnsSafeHost,
-            endpoint.Port > 0 ? endpoint.Port : ConnectionTarget.DefaultPort(protocol), Uri.UnescapeDataString(endpoint.UserInfo)));
+        Connect(new(endpoint.Host, _quickProtocol, endpoint.DnsSafeHost,
+            endpoint.Port > 0 ? endpoint.Port : ConnectionTarget.DefaultPort(_quickProtocol), Uri.UnescapeDataString(endpoint.UserInfo)));
         _quick = "";
         CloseDialog();
     }
@@ -425,13 +425,15 @@ public sealed partial class WorkspacePage
             preview.Tick();
             return preview;
         }
+        if (ConnectionTarget.IsPlaintextTerminal(target.Protocol))
+            return new PuttySession(Owner, target, null, ResolvePutty());
         string? password = null;
         if (target.Credential is { } id)
             password = _credentials.Read(id) ?? throw new InvalidOperationException("保存的凭据已不存在，请在连接属性中重新输入密码。");
         if (password is null && target.RequiresPassword)
             throw new InvalidOperationException("请在连接属性中重新输入密码。");
         if (target.Protocol == "SSH")
-            return new SshSession(Owner, target, password, ResolvePutty());
+            return new PuttySession(Owner, target, password, ResolvePutty());
         string? gatewayPassword = null;
         if (target.GatewayMode != RdpGatewayMode.Never && target.GatewayAuthentication == RdpGatewayAuthentication.Separate)
         {
@@ -531,6 +533,7 @@ public sealed partial class WorkspacePage
             Ports = entry.RedirectPorts, SmartCards = entry.RedirectSmartCards, Keys = entry.RedirectKeys;
         internal bool Advanced, ChoosingParent, EditingRdpLoadBalanceInfo, EditingRdpPerformance;
         internal bool EditingMetadata;
+        internal bool ChoosingProtocol;
         internal bool RememberPassword;
         internal PasswordChoice PasswordSource;
         internal string GatewayPassword = "";

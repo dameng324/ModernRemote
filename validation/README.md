@@ -79,6 +79,11 @@ NativeAOT 可执行文件的 `dumpbin /dependents` 匹配 Windows 系统 DLL，�
 - Windows x64 NativeAOT 使用 PuTTYNG `v0.85.0.1x64` 连接回环 OpenSSH。单独创建的合成会话名称包含空格、问号、百分号和星号。该会话保存了另一个地址、端口、用户名和 Telnet 协议，实际仍以 ModernRemote 的 SSH 目标和测试账号登录。服务端记录的 `TERM` 与保存的 PuTTY 会话一致。添加相冲突的手动主机密钥，以及随后删除本机会话的两次试验，应用均给出对应错误，且未启动新的 PuTTYNG 子进程。
 - 复跑时在 PuTTY 为当前用户新建合成会话，设置不同的回环地址、端口和账号，并设置可识别的终端类型。在 ModernRemote 的 SSH 高级选项填入该会话名称，连接本机临时 OpenSSH 端点，运行 `printf '%s\n' "$TERM"` 核对终端类型。保存额外的手动主机密钥后重连，核对应用提示。删除测试会话后再次重连，核对缺失会话提示和服务端登录次数。
 
+## Telnet、Rlogin 和 RAW 终端
+
+- 连接文件回归检查了 mRemoteNG CSV 中的协议、PuTTY 会话继承、自定义端口与默认端口。Headless MCP 检查了 `1180 × 940` 的临时连接协议列表、Telnet 与 Rlogin 的默认端口，以及 `820 × 590` 属性页保存并打开 RAW 会话。截图为 `artifacts/workspace-protocol-picker-wide.png` 和 `artifacts/workspace-raw-editor-compact.png`。 [PuTTY 命令行](https://the.earth.li/~sgtatham/putty/0.85/htmldoc/Chapter3.html)
+- 验收脚本使用 `-VerifyLegacyTerminals` 为三个协议各启动一个仅监听 `127.0.0.1` 的端点。脚本核对 Telnet 回显协商、Rlogin 握手、RAW 直接发送文本和关闭标签的进程清理，并检查原 OpenSSH 会话保持在线。可追加 `-RejectUntrustedRdp` 单独覆盖 RDP 的证书失败路径。
+
 ## SSH Unicode 输入
 
 - 在 Windows 11 x64 上，用 NativeAOT 验收包连接回环 Debian OpenSSH，PuTTYNG 测试会话使用 UTF-8。脚本先等待远端的 `read -r` 接收器就绪，再向当前可见的 PuTTYNG 子窗口逐个发送 `WM_CHAR`，最后从远端按字节核对文本及 PTY。接收器读取终端输入行，避免测试结果依赖 shell 的命令行编辑。测试字符串包含汉字、韩文、带重音的拉丁字母、组合重音和一个辅助平面汉字。 [Microsoft WM_CHAR](https://learn.microsoft.com/en-us/windows/win32/inputdev/wm-char)

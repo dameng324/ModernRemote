@@ -35,9 +35,10 @@
 | RDP 声音播放 | 从 XML 和 CSV 导入本机播放、远程计算机播放或不播放。从 XML 和包含音质字段的 CSV 导入动态、中等或高音质。播放位置和音质各自支持目录继承和显式覆盖。mRemoteNG v1.76.20 的 CSV 不导出音质值，导入时提示从原 XML 导入或在属性中补齐。 |
 | RDP 服务器身份验证 | 从 XML、CSV 导入「必须验证成功」和「验证失败时询问」，并保留继承。旧版跳过验证的设置改用继承策略，默认验证失败时询问，迁移结果说明变化。显式设置无法识别时要求验证成功，迁移结果提示核对。 |
 | RDP 负载均衡 | 从 XML 和 CSV 导入 `LoadBalanceInfo` 和继承规则。属性页输入连接代理提供的令牌值，例如 `tsv://` 开头的集合标识。支持单行、最多 203 个 UTF-8 字节。连接时通过 ActiveX 发送，并补上协议要求的 CRLF。显式留空使用控件的默认路由字段。 |
-| 已保存的 PuTTY 会话 | 从 XML 和 CSV 读取 `PuttySession`，保留目录继承及恢复默认设置的显式覆盖。导入与 JSON 导出仅记录会话名称，Windows 会话适配器读取当前用户下的本机 PuTTY 配置。 |
+| 已保存的 PuTTY 会话 | 从 XML 和 CSV 读取 `PuttySession`，保留目录继承及恢复默认设置的显式覆盖。导入与 JSON 导出仅记录会话名称，Windows 会话适配器读取当前用户下的本机 PuTTY 配置。适用于 SSH、Telnet、Rlogin 和 RAW。 |
 | RD Gateway、RDP 重定向 | 从 XML 和 CSV 导入「不使用」「始终使用」「直连失败时使用」三种网关模式，以及 Windows 组合键、驱动器、打印机、串口和并口、智能卡的重定向设置，保留相应继承规则。网关认证可由 Windows 提示、使用远程主机凭据、使用独立网关凭据或使用智能卡。从 mRemoteNG 导入对应的认证来源、独立用户名和域，保留继承规则。 |
-| SSH1、VNC、Telnet、Rlogin、RAW、HTTP、HTTPS、ICA、IntApp | 导入保留协议名称和受支持的连接字段，并显示提示。运行这些连接继续使用 mRemoteNG。 |
+| Telnet、Rlogin、RAW | 使用同一 PuTTYNG 宿主和会话标签。连接属性和临时连接均可选择这些协议，迁移保留上游协议、主机、端口和 PuTTY 会话。默认端口分别为 23、513 和 23，按 mRemoteNG v1.76.20 处理。应用将保存的密码用于 RDP 和 SSH 的自动登录，明文协议需要认证时在终端内完成。 |
+| SSH1、VNC、HTTP、HTTPS、ICA、IntApp | 导入保留协议名称和受支持的连接字段，并显示提示。运行这些连接继续使用 mRemoteNG。 |
 | XML、CSV、导出和密码 | 导入支持 mRemoteNG XML、CSV，兼容 v1.76.20 中保留继承时行尾多出的分号和子节点先于目录的顺序。导出使用 ModernRemote JSON。XML 中受保护的密码标记为需重新输入，可迁移的密码由 mRemoteNG 正常解锁并导出。 |
 | 外部工具、插件、停靠和浮动窗口及其他协议专属字段 | 继续使用 mRemoteNG。验收时以用户样例核对具体工作流。 |
 
@@ -51,7 +52,7 @@ RDP 自定义负载均衡令牌作为 UTF-8 字节通过 ActiveX 的 `LoadBalanc
 
 RDP 会话建立后显示「已连接」。ActiveX 发出 `OnLoginComplete` 后，状态更新为「已连接 · 已登录」。使用「重连」时创建新的控件，重新等待登录事件。 [ActiveX 登录完成事件](https://learn.microsoft.com/en-us/windows/win32/termserv/imstscaxevents-onlogincomplete)
 
-PuTTYNG 先读取保存的会话，再应用 ModernRemote 的 SSH 协议、主机和端口。填写了用户名时使用连接条目的用户名。终端、密钥文件、代理等其余选项沿用本机 PuTTY 会话。主机身份按连接条目的目标核对。连接指纹和 PuTTY 会话的手动信任清单同时存在时，提示用户选择一处配置，避免 PuTTYNG 将两份清单合并。会话不存在或名称超出当前 Windows 代码页时，连接会显示具体原因。 [mRemoteNG 的 PuTTY 参数](https://github.com/mRemoteNG/mRemoteNG/blob/068f5942e73a0b4e3c461d861216788ac5a4958a/mRemoteV1/Connection/Protocol/PuttyBase.cs)
+PuTTYNG 先读取保存的会话，再应用 ModernRemote 的协议、主机和端口。SSH、Telnet 和 Rlogin 可使用连接条目填写的用户名。终端、密钥文件、代理等其余选项沿用本机 PuTTY 会话。SSH 主机身份按连接条目的目标核对。连接指纹和 PuTTY 会话的手动信任清单同时存在时，提示用户选择一处配置，避免 PuTTYNG 将两份清单合并。会话不存在或名称超出当前 Windows 代码页时，连接会显示具体原因。 [mRemoteNG 的 PuTTY 参数](https://github.com/mRemoteNG/mRemoteNG/blob/068f5942e73a0b4e3c461d861216788ac5a4958a/mRemoteV1/Connection/Protocol/PuttyBase.cs) · [PuTTY 协议和命令行](https://the.earth.li/~sgtatham/putty/0.85/htmldoc/Chapter3.html)
 
 升级旧版 ModernRemote 配置时，只有非空网关地址的条目仍会始终使用网关，显式留空仍可覆盖继承。显式选择使用网关但缺少地址时，连接界面会提示补全。 [Windows ActiveX 网关模式](https://learn.microsoft.com/en-us/windows/win32/termserv/imsrdpclienttransportsettings-gatewayusagemethod)
 

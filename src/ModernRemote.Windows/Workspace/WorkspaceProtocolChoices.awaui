@@ -1,0 +1,23 @@
+@namespace ModernRemote.Workspace
+@using ModernRemote.Storage
+
+<div class="dialog-actions protocol-choices" role="group" aria-label="选择连接协议">
+    @foreach (var protocol in ConnectionTarget.SupportedProtocols)
+    {
+        <AwAUI.UI.Button @key="@protocol" class="@ChoiceClass(protocol)" data-protocol="@protocol" aria-pressed="@(Selected == protocol ? "true" : "false")"
+            @onclick="_ => Choose?.Invoke(protocol)">@protocol</AwAUI.UI.Button>
+    }
+    @if (AllowInheritance)
+    {
+        <AwAUI.UI.Button class="@ChoiceClass(null)" data-protocol="inherit" aria-pressed="@(Selected is null ? "true" : "false")"
+            @onclick="_ => Choose?.Invoke(null)">使用继承</AwAUI.UI.Button>
+    }
+</div>
+
+@code {
+    public string? Selected { get; set; }
+    public bool AllowInheritance { get; set; }
+    public Action<string?>? Choose { get; set; }
+
+    private string ChoiceClass(string? protocol) => Selected == protocol ? "command command-primary protocol-option" : "command protocol-option";
+}
