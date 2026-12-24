@@ -61,6 +61,7 @@ public static class PackageTestWindows
     [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr window);
     [DllImport("user32.dll")] private static extern bool IsWindowUnicode(IntPtr window);
     [DllImport("user32.dll", ExactSpelling = true)] private static extern bool PostMessageW(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
+    [DllImport("user32.dll", ExactSpelling = true)] private static extern IntPtr SendMessageTimeoutW(IntPtr window, uint message, IntPtr wParam, IntPtr lParam, uint flags, uint timeout, out IntPtr result);
     [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr window, out Rect rect);
     [DllImport("user32.dll")] private static extern bool ScreenToClient(IntPtr window, ref Point point);
     [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr window, IntPtr order, int x, int y, int width, int height, uint flags);
@@ -88,9 +89,9 @@ public static class PackageTestWindows
         var window = FindVisibleChild(parent, pid);
         if (window == IntPtr.Zero || !IsWindowUnicode(window))
             return false;
-        const uint character = 0x0102;
+        const uint character = 0x0102, abortIfHung = 0x0002;
         foreach (var codeUnit in text)
-            if (!PostMessageW(window, character, (IntPtr)(int)codeUnit, (IntPtr)1))
+            if (SendMessageTimeoutW(window, character, (IntPtr)(int)codeUnit, (IntPtr)1, abortIfHung, 2000, out _) == IntPtr.Zero)
                 return false;
         return true;
     }
@@ -178,16 +179,22 @@ function Get-SshPtys { Use-Docker exec $fixture cut -d ' ' -f 2 /home/probe/shel
 function Test-TerminalText([Diagnostics.Process]$process, [string]$pty, [string]$stage) {
     $sample = '中日한 café e' + [char]0x0301 + ' ' + [char]::ConvertFromUtf32(0x20000)
     $remotePath = "/home/probe/terminal-text-$stage.txt"
-    $line = 'printf ''%s\n%s'' "$(tty)" ''{0}'' > {1}' -f $sample, $remotePath
+    $readLine = 'printf ''%s\n'' "$(tty)" > {0}; touch {0}.ready; IFS= read -r test_input; printf ''%s'' "$test_input" >> {0}; touch {0}.done' -f $remotePath
     Wait-For {
         Use-Docker exec $fixture sh -c 'if test -f /home/probe/terminal-ready.log; then grep -m 1 -Fx -- "$1" /home/probe/terminal-ready.log || :; fi' sh $pty
     } "the shell prompt on $pty ($stage)"
-    if (-not [PackageTestWindows]::SendTerminalText($window, $process.Id, "$line`r")) {
+    if (-not [PackageTestWindows]::SendTerminalText($window, $process.Id, "$readLine`r")) {
+        throw "Could not start the line reader on the embedded test terminal ($stage)."
+    }
+    Wait-For {
+        Use-Docker exec $fixture sh -c 'if test -f "$1.ready"; then printf ready; fi' sh $remotePath
+    } "the line reader on $pty ($stage)"
+    if (-not [PackageTestWindows]::SendTerminalText($window, $process.Id, "$sample`r")) {
         throw "Could not send Unicode text to the embedded test terminal ($stage)."
     }
     $expected = [Convert]::ToHexString([Text.Encoding]::UTF8.GetBytes("$pty`n$sample"))
     Wait-For {
-        Use-Docker exec $fixture sh -c 'if test -s "$1"; then printf ready; fi' sh $remotePath
+        Use-Docker exec $fixture sh -c 'if test -f "$1.done"; then printf ready; fi' sh $remotePath
     } "the response from the $stage SSH terminal"
     $bytes = Use-Docker exec $fixture od -An -v -tx1 $remotePath
     $actual = ($bytes -join '') -replace '\s', ''

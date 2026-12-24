@@ -78,7 +78,7 @@ NativeAOT 可执行文件的 `dumpbin /dependents` 匹配 Windows 系统 DLL，�
 
 ## SSH Unicode 输入
 
-- 在 Windows 11 x64 上，用 NativeAOT 验收包连接回环 Debian OpenSSH，PuTTYNG 测试会话使用 UTF-8。脚本等远端 shell 报告提示符就绪后，向当前可见的 PuTTYNG 子窗口发送 `WM_CHAR`，从远端按字节核对文本及 PTY。测试字符串包含汉字、韩文、带重音的拉丁字母、组合重音和一个辅助平面汉字。 [Microsoft WM_CHAR](https://learn.microsoft.com/en-us/windows/win32/inputdev/wm-char)
+- 在 Windows 11 x64 上，用 NativeAOT 验收包连接回环 Debian OpenSSH，PuTTYNG 测试会话使用 UTF-8。脚本先等待远端的 `read -r` 接收器就绪，再向当前可见的 PuTTYNG 子窗口逐个发送 `WM_CHAR`，最后从远端按字节核对文本及 PTY。接收器读取终端输入行，避免测试结果依赖 shell 的命令行编辑。测试字符串包含汉字、韩文、带重音的拉丁字母、组合重音和一个辅助平面汉字。 [Microsoft WM_CHAR](https://learn.microsoft.com/en-us/windows/win32/inputdev/wm-char)
 - `Test-WindowsPackage.ps1 -RejectUntrustedRdp` 在第一条 SSH、切到第二条 SSH、关闭第二条后返回原终端三个时点验证。三轮分别由 `/dev/pts/0`、`/dev/pts/1`、`/dev/pts/0` 收到预期 UTF-8 字节，OpenSSH 共记录两次登录。桌面解锁后还需验证输入法组合与候选、窗口间焦点、粘贴及终端字体实际显示。
 
 ## RDP 键盘
