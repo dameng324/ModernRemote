@@ -217,3 +217,12 @@
     max-height: 130px;
     border: 1px solid var(--border);
 }
+
+.import-details {
+    background: var(--surface);
+}
+
+.import-detail {
+    white-space: normal;
+    overflow-wrap: anywhere;
+}

@@ -28,6 +28,7 @@ public sealed partial class WorkspacePage
     private string _notice = "";
     private string? _fileAction;
     private string _filePath = "";
+    private ImportResult? _importResult;
     private string _putty;
     private bool _settings;
 
@@ -66,7 +67,7 @@ public sealed partial class WorkspacePage
 
     private nint Owner => _window.TryGetPlatformHandle()?.Handle ?? 0;
     private OpenSession? Active => _sessions.FirstOrDefault(session => session.Id == _active);
-    private bool DialogOpen => _draft is not null || _fileAction is not null || _settings || _quickDialog;
+    private bool DialogOpen => _draft is not null || _fileAction is not null || _importResult is not null || _settings || _quickDialog;
     internal bool SessionAuthenticationPending => _sessions.Any(tab => tab.Session.AuthenticationPending);
     private void Refresh() => _revision.Value++;
     internal void WindowChanged()
@@ -130,6 +131,7 @@ public sealed partial class WorkspacePage
     {
         _draft = null;
         _fileAction = null;
+        _importResult = null;
         _settings = false;
         _quickDialog = false;
         ResetPasswordAccess();
@@ -229,35 +231,45 @@ public sealed partial class WorkspacePage
     {
         if (_fileAction == "导入")
         {
-            var path = _filePath.Trim();
-            var ids = _data.Entries.Select(item => item.Id);
-            if (string.Equals(Path.GetExtension(path), ".csv", StringComparison.OrdinalIgnoreCase))
-            {
-                ImportCsv(path, ids);
-                CloseDialog();
-                return;
-            }
-            var imported = string.Equals(Path.GetExtension(path), ".json", StringComparison.OrdinalIgnoreCase)
-                ? ConnectionImport.ReadModern(path, ids) : ConnectionImport.Read(path, ids);
-            Commit(_data with { Entries = [.. _data.Entries, .. imported] });
-            _notice = ImportStatus(imported, 0);
+            ImportConnections(_filePath.Trim());
+            return;
         }
-        else
-        {
-            ConnectionStore.Write(_filePath.Trim(), _data);
-            _notice = "已导出连接配置。";
-        }
+        ConnectionStore.Write(_filePath.Trim(), _data);
+        _notice = "已导出连接配置。";
         CloseDialog();
     }
 
-    private void ImportCsv(string path, IEnumerable<Guid> ids)
+    private void ImportConnections(string path)
     {
-        List<CsvConnection> imported;
-        try { imported = ConnectionCsv.Read(path, ids); }
-        catch (Microsoft.VisualBasic.FileIO.MalformedLineException)
+        var ids = _data.Entries.Select(item => item.Id);
+        var diagnostics = new ImportDiagnostics();
+        var extension = Path.GetExtension(path).ToLowerInvariant();
+        int migratedPasswords = 0;
+        List<ConnectionEntry> entries;
+        if (extension == ".csv")
         {
-            throw new InvalidDataException("CSV 中有无法读取的行。请从 mRemoteNG 重新导出。");
+            (entries, migratedPasswords) = ImportCsv(ConnectionCsv.Read(path, ids, diagnostics));
         }
+        else
+        {
+            entries = extension switch
+            {
+                ".xml" => ConnectionImport.Read(path, ids, diagnostics),
+                ".json" => ConnectionImport.ReadModern(path, ids),
+                _ => throw new InvalidDataException("请选择 XML、CSV 或 JSON 连接文件。"),
+            };
+            Commit(_data with { Entries = [.. _data.Entries, .. entries] });
+        }
+
+        CloseDialog();
+        var result = DescribeImport(entries, diagnostics, migratedPasswords);
+        _notice = result.Summary;
+        if (result.Details.Count != 0)
+            _importResult = result;
+    }
+
+    private (List<ConnectionEntry> Entries, int MigratedPasswords) ImportCsv(List<CsvConnection> imported)
+    {
         var stored = new List<Guid>();
         var items = new List<ConnectionEntry>();
         try
@@ -287,22 +299,35 @@ public sealed partial class WorkspacePage
                 TryDeleteUnusedCredential(id);
             throw;
         }
-        _notice = ImportStatus(items, stored.Count);
+        return (items, stored.Count);
     }
 
-    private string ImportStatus(IReadOnlyList<ConnectionEntry> entries, int migratedPasswords)
+    private static ImportResult DescribeImport(IReadOnlyList<ConnectionEntry> entries, ImportDiagnostics diagnostics, int migratedPasswords)
     {
-        var status = $"导入 {entries.Count} 项。";
+        var summary = $"导入 {entries.Count} 项。";
         if (migratedPasswords != 0)
-            status += $"已迁移 {migratedPasswords} 个密码。";
-        var missingPasswords = entries.Count(item => item.RequiresPassword);
-        if (missingPasswords != 0)
-            status += $"{missingPasswords} 项需要重新输入密码。";
-        var unsupported = entries.Count(item => !item.Folder && !ConnectionTarget.Supports(ConnectionStore.Resolve(item, _data.Entries).Protocol));
-        if (unsupported != 0)
-            status += $"已保留 {unsupported} 项其他协议的配置。";
-        return status;
+            summary += $"已迁移 {migratedPasswords} 个密码。";
+        var connections = entries.Where(entry => !entry.Folder).Select(entry => ConnectionStore.Resolve(entry, entries)).ToList();
+        var details = new List<string>();
+        var needsPassword = connections.Where(target => target.RequiresPassword).ToList();
+        if (needsPassword.Count != 0)
+        {
+            var names = string.Join("、", needsPassword.Take(4).Select(target => target.Name));
+            if (needsPassword.Count > 4)
+                names += "等";
+            details.Add($"{needsPassword.Count} 个连接需要重新输入密码 · {names}");
+        }
+        var unsupported = connections.Where(target => !ConnectionTarget.Supports(target.Protocol)).ToList();
+        if (unsupported.Count != 0)
+        {
+            var protocols = string.Join("、", unsupported.Select(target => target.Protocol).Distinct(StringComparer.Ordinal).Take(6));
+            details.Add($"{unsupported.Count} 个连接需继续用 mRemoteNG 打开 · {protocols}");
+        }
+        details.AddRange(diagnostics.Messages);
+        return new(summary, details);
     }
+
+    private sealed record ImportResult(string Summary, List<string> Details);
 
     private void QuickConnect()
     {

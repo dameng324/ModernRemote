@@ -68,6 +68,15 @@ try
     var csvRows = ConnectionCsv.Read(csv, []);
     Require(csvRows[0].Password == "synthetic-password" && csvRows[1].Entry.Parent == csvRows[0].Entry.Id, "CSV hierarchy and password columns");
     Require(!csvRows[1].Entry.IgnoreInheritedPassword && csvRows[2].Entry.IgnoreInheritedPassword, "CSV empty and inherited passwords remain distinct");
+    var upstreamCsv = Path.Combine(directory.FullName, "mremoteng-inheritance.csv");
+    File.WriteAllText(upstreamCsv, "Name;Id;Parent;NodeType;Hostname;Protocol;Port;InheritProtocol;InheritSoundQuality\n"
+        + "Server;2;1;Connection;one.example.test;RDP;22;True;False;\n"
+        + "Folder;1;root;Container;;SSH2;;False;False;\n");
+    var upstreamCsvRows = ConnectionCsv.Read(upstreamCsv, []);
+    var upstreamCsvEntries = upstreamCsvRows.Select(row => row.Entry).ToList();
+    Require(upstreamCsvEntries[0].Parent == upstreamCsvEntries[1].Id && upstreamCsvEntries[1].Parent is null
+        && ConnectionStore.Resolve(upstreamCsvEntries[0], upstreamCsvEntries).Protocol == "SSH",
+        "CSV inheritance export accepts a terminal delimiter and child-first order");
     Console.WriteLine("PASS saved IDs, directory moves, inheritance, XML and CSV, and backup recovery");
 
     var gatewayXml = Path.Combine(directory.FullName, "gateway.xml");

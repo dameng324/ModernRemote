@@ -36,6 +36,11 @@ NativeAOT 可执行文件的 `dumpbin /dependents` 匹配 Windows 系统 DLL，�
 
 将上游测试文件下载为 `artifacts/mremoteng-reference/confCons_v2_6.xml` 后追加文件参数，可以复跑实际样例。已验证 18 项连接与目录、SSH2 映射、用户名继承和 JSON 保存回读。 [mRemoteNG v1.76.20](https://github.com/mRemoteNG/mRemoteNG/releases/tag/v1.76.20) · [上游 XML v2.6 样例](https://github.com/mRemoteNG/mRemoteNG/blob/068f5942e73a0b4e3c461d861216788ac5a4958a/mRemoteNGTests/Resources/confCons_v2_6.xml)
 
+- 回归覆盖了 mRemoteNG v1.76.20 带继承字段的 CSV 末尾分隔符、目录后置和未导出的根节点。Headless 在宽、窄窗口验证了导入结果，覆盖两条子连接从同一目录继承待补密码、其他协议保留、指定 PuTTY 会话无法迁移、损坏的 JSON 与 CSV 失败行号。 [mRemoteNG CSV 导出格式](https://github.com/mRemoteNG/mRemoteNG/blob/068f5942e73a0b4e3c461d861216788ac5a4958a/mRemoteV1/Config/Serializers/ConnectionSerializers/Csv/CsvConnectionsSerializerMremotengFormat.cs)
+- 使用本机 mRemoteNG `1.76.20.24615` 的原始 CSV 序列化器生成两份合成导出，并用 Windows 11 x64 NativeAOT 应用导入独立配置目录。保留继承的版本保住了目录、SSH2、端口和账号继承，只为目录的合成密码写入一条 Windows 凭据。省略密码和继承列的导出保留了目录及导出栏位的有效值，重复的连接和目录 ID 均重分配。配置文件及备份没有保存合成密码。导入超长密码时保留连接并标记需重输，读取损坏 JSON 时原有条目数保持一致。
+
+复跑原始 CSV 导出时，在 mRemoteNG 的合成连接树中为目录设置测试账号和密码，让一个 SSH 子连接继承两者。分别导出带继承和密码的 CSV，以及省略继承和密码的 CSV。用独立的 `MODERNREMOTE_DATA_DIR` 将两份文件导入 ModernRemote，检查结果对话框、目录关系和凭据引用。测试结束后可在属性页清除合成凭据。
+
 ## RDP 键盘
 
 - Headless MCP 核对了 `Ctrl+Alt+Del` 按钮的无障碍名称、点击反馈和切换到 SSH 时的状态，并在 `700 × 520` 浅色窗口检查工具栏。连接文件回归覆盖了 `RedirectKeys` 的 XML 和 CSV 继承、显式关闭及 JSON 回读。普通 .NET 和 NativeAOT 的 RDP 控件探针均读到默认 `KeyboardHookMode=2`，开启重定向后读到 `1`。 [Windows KeyboardHookMode](https://learn.microsoft.com/en-us/windows/win32/termserv/imsrdpclientsecuredsettings-keyboardhookmode)

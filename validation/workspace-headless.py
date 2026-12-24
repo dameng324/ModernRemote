@@ -110,20 +110,61 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         tool('click', target='.add-connection')
         tool('click', target='.cancel-dialog')
         csv = root / 'artifacts' / 'workspace-mremoteng-test.csv'
-        csv.write_text('Name;Id;Parent;NodeType;Hostname;Protocol;Password\n'
-                       'Migrated folder;folder;;Container;;;\n'
-                       '"Migrated; server";server;folder;Connection;ssh.example.test;SSH2;fixture-only\n', encoding='utf-8')
+        csv.write_text('Name;Id;Parent;NodeType;Hostname;Protocol;Password;PuttySession;InheritSoundQuality\n'
+                       'Migrated folder;folder;root;Container;;;;;False;\n'
+                       '"Migrated; server";server;folder;Connection;ssh.example.test;SSH2;fixture-only;Ops;False;\n'
+                       'Legacy terminal;legacy;folder;Connection;legacy.example.test;Telnet;;;False;\n', encoding='utf-8')
         tool('click', target='.import-connections')
         tool('click', target='.connection-file-path')
         tool('type_text', target='.connection-file-path', text=str(csv))
         tool('click', target='.confirm-file-action')
-        assert '导入 2 项' in read()
+        state = read()
+        assert all(label in state for label in ('导入结果', '导入 3 项', '已迁移 1 个密码', 'PuTTY 会话配置未迁移', 'TELNET'))
+        assert 'fixture-only' not in state and 'fixture-only' not in tool('get_accessibility_tree')['content'][0]['text']
+        shot('workspace-import-result-compact.png')
+        tool('click', target='.close-import-result')
         tool('click', target='.connection-search')
         tool('press_key', key='Ctrl+A')
         tool('press_key', key='Backspace')
         tree = read()
         assert 'Migrated folder' in tree and 'Migrated; server' in tree and 'fixture-only' not in tree
         tool('resize', width=1100, height=860)
+
+        xml = root / 'artifacts' / 'workspace-mremoteng-test.xml'
+        xml.write_text('''<Connections ConfVersion="2.6">
+          <Node Name="Protected folder" Type="Container" Protocol="RDP" Password="protected-fixture">
+            <Node Name="Build desktop" Type="Connection" Hostname="build.example.test" InheritPassword="True" />
+            <Node Name="QA desktop" Type="Connection" Hostname="qa.example.test" InheritPassword="True" />
+            <Node Name="Open desktop" Type="Connection" Hostname="open.example.test" Password="" />
+          </Node>
+        </Connections>''', encoding='utf-8')
+        tool('click', target='.import-connections')
+        tool('type_text', target='.connection-file-path', text=str(xml))
+        tool('click', target='.confirm-file-action')
+        state = read()
+        assert '2 个连接需要重新输入密码 · Build desktop、QA desktop' in state
+        assert 'protected-fixture' not in state
+        shot('workspace-import-result-wide.png')
+        tool('click', target='.close-import-result')
+
+        invalid_json = root / 'artifacts' / 'workspace-import-invalid.json'
+        invalid_json.write_text('{"Entries": [', encoding='utf-8')
+        tool('click', target='.import-connections')
+        tool('type_text', target='.connection-file-path', text=str(invalid_json))
+        tool('click', target='.confirm-file-action')
+        assert 'JSON 无法作为 ModernRemote 连接文件读取' in read()
+        tool('click', target='.cancel-dialog')
+
+        broken_csv = root / 'artifacts' / 'workspace-import-invalid.csv'
+        broken_csv.write_text('Name;Id;Parent;NodeType;Hostname;Protocol\n'
+                              'Never added;bad;;Connection;test.example.test;RDP\n'
+                              'Malformed;broken;;Connection;test.example.test;RDP;extra\n', encoding='utf-8')
+        tool('click', target='.import-connections')
+        tool('type_text', target='.connection-file-path', text=str(broken_csv))
+        tool('click', target='.confirm-file-action')
+        state = read()
+        assert 'CSV 第 3 行的列数与表头不一致' in state and 'Never added' not in state
+        tool('click', target='.cancel-dialog')
 
         def enter(selector, text):
             tool('click', target=selector)

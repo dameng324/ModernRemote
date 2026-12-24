@@ -143,7 +143,12 @@ internal static class ConnectionImport
 {
     internal static List<ConnectionEntry> ReadModern(string path, IEnumerable<Guid> existing)
     {
-        var entries = ConnectionStore.Read(path).Entries;
+        List<ConnectionEntry> entries;
+        try { entries = ConnectionStore.Read(path).Entries; }
+        catch (JsonException)
+        {
+            throw new InvalidDataException("JSON 无法作为 ModernRemote 连接文件读取。请检查或重新导出该文件。");
+        }
         var used = existing.ToHashSet();
         var ids = new Dictionary<Guid, Guid>();
         foreach (var entry in entries)
@@ -162,43 +167,56 @@ internal static class ConnectionImport
         }).ToList();
     }
 
-    internal static List<ConnectionEntry> Read(string path, IEnumerable<Guid> existing)
+    internal static List<ConnectionEntry> Read(string path, IEnumerable<Guid> existing, ImportDiagnostics? diagnostics = null)
     {
         using var reader = XmlReader.Create(path, new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, MaxCharactersInDocument = 16_000_000 });
-        var root = XDocument.Load(reader).Root;
+        XElement? root;
+        try { root = XDocument.Load(reader).Root; }
+        catch (XmlException error)
+        {
+            throw new InvalidDataException($"XML 第 {error.LineNumber} 行无法解析。请检查或重新导出该文件。");
+        }
         if (root?.Name.LocalName != "Connections")
             throw new InvalidDataException("请选择可读取的 mRemoteNG 连接 XML。");
         var result = new List<ConnectionEntry>();
         var ids = existing.ToHashSet();
-        ReadNodes(root, null, result, ids, 0);
+        ReadNodes(root, null, result, ids, 0, diagnostics);
         if (result.Count == 0)
             throw new InvalidDataException("文件没有可读的连接。请确认源文件已在 mRemoteNG 中正常解锁或导出。");
         return result;
     }
 
-    private static void ReadNodes(XElement container, Guid? parent, List<ConnectionEntry> result, HashSet<Guid> ids, int depth)
+    private static void ReadNodes(XElement container, Guid? parent, List<ConnectionEntry> result, HashSet<Guid> ids, int depth,
+        ImportDiagnostics? diagnostics)
     {
         if (depth >= 128)
             throw new InvalidDataException("连接目录层级超过上限。");
         foreach (var node in container.Elements().Where(node => node.Name.LocalName == "Node"))
         {
+            var type = (string?)node.Attribute("Type");
+            var folder = string.Equals(type, "Container", StringComparison.OrdinalIgnoreCase);
+            if (!folder && !string.Equals(type, "Connection", StringComparison.OrdinalIgnoreCase))
+            {
+                diagnostics?.Add("已跳过无法识别的节点类型");
+                continue;
+            }
             var id = Guid.TryParse((string?)node.Attribute("Id") ?? (string?)node.Attribute("ConstantID"), out var parsed) ? parsed : Guid.NewGuid();
             while (!ids.Add(id))
                 id = Guid.NewGuid();
-            var folder = string.Equals((string?)node.Attribute("Type"), "Container", StringComparison.OrdinalIgnoreCase);
             var protocol = ReadValue(node, "Protocol")?.ToUpperInvariant();
             if (protocol == "SSH2")
                 protocol = "SSH";
             var password = ReadValue(node, "Password");
+            diagnostics?.CheckFields(name => ReadValue(node, name));
             result.Add(new(id, parent, folder, (string?)node.Attribute("Name") ?? "未命名")
             {
                 Protocol = protocol,
                 Host = ReadValue(node, "Hostname"),
-                Port = int.TryParse(ReadValue(node, "Port"), out var port) && port is > 0 and <= 65535 ? port : null,
+                Port = ReadPort(ReadValue(node, "Port"), diagnostics),
                 User = ReadValue(node, "Username"),
                 Domain = ReadValue(node, "Domain"),
                 Gateway = ReadValue(node, "RDGatewayHostname")?.Trim(),
-                GatewayMode = ReadGatewayMode(ReadValue(node, "RDGatewayUsageMethod")),
+                GatewayMode = ReadGatewayMode(ReadValue(node, "RDGatewayUsageMethod"), diagnostics),
                 RedirectClipboard = ReadFlag(node, "RedirectClipboard"),
                 RedirectDrives = ReadFlag(node, "RedirectDiskDrives"),
                 RedirectPrinters = ReadFlag(node, "RedirectPrinters"),
@@ -209,7 +227,7 @@ internal static class ConnectionImport
                 IgnoreInheritedPassword = password == "",
             });
             if (folder)
-                ReadNodes(node, id, result, ids, depth + 1);
+                ReadNodes(node, id, result, ids, depth + 1, diagnostics);
         }
     }
 
@@ -219,8 +237,52 @@ internal static class ConnectionImport
     private static bool? ReadFlag(XElement node, string name)
         => bool.TryParse(ReadValue(node, name), out var enabled) ? enabled : null;
 
-    internal static RdpGatewayMode? ReadGatewayMode(string? value)
-        => Enum.TryParse<RdpGatewayMode>(value, ignoreCase: true, out var mode) && Enum.IsDefined(mode) ? mode : null;
+    internal static int? ReadPort(string? value, ImportDiagnostics? diagnostics)
+    {
+        if (int.TryParse(value, out var port) && port is > 0 and <= 65535)
+            return port;
+        if (!string.IsNullOrWhiteSpace(value))
+            diagnostics?.Add("端口无效，使用继承值或协议默认值");
+        return null;
+    }
+
+    internal static RdpGatewayMode? ReadGatewayMode(string? value, ImportDiagnostics? diagnostics)
+    {
+        if (Enum.TryParse<RdpGatewayMode>(value, ignoreCase: true, out var mode) && Enum.IsDefined(mode))
+            return mode;
+        if (!string.IsNullOrWhiteSpace(value))
+            diagnostics?.Add("RD Gateway 模式无法识别，请核对导入后的网关设置");
+        return null;
+    }
+}
+
+internal sealed class ImportDiagnostics
+{
+    private readonly Dictionary<string, int> _counts = new(StringComparer.Ordinal);
+    internal IEnumerable<string> Messages => _counts.Select(issue => $"{issue.Value} 项 · {issue.Key}");
+
+    internal void Add(string message) => _counts[message] = _counts.GetValueOrDefault(message) + 1;
+
+    internal void CheckFields(Func<string, string?> value)
+    {
+        if (value("PuttySession") is { Length: > 0 } putty && !putty.Equals("Default Settings", StringComparison.OrdinalIgnoreCase)
+            && !putty.Equals("DefaultSettings", StringComparison.OrdinalIgnoreCase))
+            Add("PuTTY 会话配置未迁移");
+        if (!string.IsNullOrEmpty(value("PreExtApp")) || !string.IsNullOrEmpty(value("PostExtApp")) || !string.IsNullOrEmpty(value("ExtApp")))
+            Add("外部工具关联未迁移");
+        if (!string.IsNullOrEmpty(value("RDGatewayUsername")) || !string.IsNullOrEmpty(value("RDGatewayDomain"))
+            || !string.IsNullOrEmpty(value("RDGatewayPassword")))
+            Add("独立 RD Gateway 凭据未迁移");
+        if (!string.IsNullOrEmpty(value("LoadBalanceInfo")))
+            Add("RDP 负载均衡信息未迁移");
+        if (bool.TryParse(value("UseConsoleSession") ?? value("ConnectToConsole"), out var connectToConsole) && connectToConsole)
+            Add("RDP 控制台会话设置未迁移");
+        if (value("Resolution") is { Length: > 0 } resolution
+            && !resolution.Equals("FitToWindow", StringComparison.OrdinalIgnoreCase))
+            Add("RDP 固定分辨率、智能缩放或启动全屏设置未迁移");
+        else if (bool.TryParse(value("AutomaticResize"), out var resize) && !resize)
+            Add("RDP 禁用自动调整分辨率的设置未迁移");
+    }
 }
 
 internal static class EntryLookup

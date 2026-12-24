@@ -231,6 +231,20 @@
                             </div>
                         }
                     }
+                    else if (_importResult is { } importResult)
+                    {
+                        <text id="workspace-dialog-title" class="dialog-title">导入结果</text>
+                        <text class="text-sm">@importResult.Summary</text>
+                        <div class="import-details flex min-w-0 flex-col gap-2 rounded p-2">
+                            @foreach (var detail in importResult.Details)
+                            {
+                                <text @key="@(detail)" class="import-detail text-sm">@detail</text>
+                            }
+                        </div>
+                        <div class="flex justify-end">
+                            <AwAUI.UI.Button class="command command-primary close-import-result" @onclick="_ => Perform(CloseDialog)">完成</AwAUI.UI.Button>
+                        </div>
+                    }
                     else if (_fileAction is { } fileAction)
                     {
                         <text id="workspace-dialog-title" class="dialog-title">@(fileAction == "导入" ? "导入连接" : "导出连接")</text>
@@ -267,7 +281,7 @@
                             <AwAUI.UI.Button class="command command-primary close-settings" @onclick="_ => Perform(SaveSettings)">完成</AwAUI.UI.Button>
                         </div>
                     }
-                    @if (_notice.Length != 0)
+                    @if (_notice.Length != 0 && _importResult is null)
                     {
                         <text class="workspace-muted text-xs">@_notice</text>
                     }

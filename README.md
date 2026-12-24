@@ -24,6 +24,8 @@ dotnet run --project src/ModernRemote.Windows/ModernRemote.Windows.csproj
 
 导入支持 mRemoteNG XML、mRemoteNG CSV 和 ModernRemote JSON。XML 导入连接、目录与已支持的配置字段，受保护的密码标记为需要重新输入。经 mRemoteNG 正常导出并包含密码的 CSV 可将这些密码存入 Windows 凭据管理器。导出的 ModernRemote JSON 记录凭据引用，导入外部 JSON 时需要重新绑定凭据。本地保存保留上一份可读取的连接文件备份。
 
+需要补填密码、继续用 mRemoteNG 打开其他协议，或有已识别的设置无法迁移时，应用会显示导入结果。导入失败会在文件选择页显示原因。
+
 安装 Visual Studio C++ 生成工具后，可生成 Windows x64 NativeAOT 验证产物。
 
 ```powershell

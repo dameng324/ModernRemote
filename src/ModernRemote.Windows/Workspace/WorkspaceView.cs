@@ -141,6 +141,7 @@ public sealed partial class WorkspacePage
     {
         _fileAction = import ? "导入" : "导出";
         _filePath = "";
+        _notice = "";
     });
 
     private void ToggleTheme() => Commit(_data with { Dark = !_data.Dark });

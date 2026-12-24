@@ -6,17 +6,22 @@ internal sealed record CsvConnection(ConnectionEntry Entry, string? Password);
 
 internal static class ConnectionCsv
 {
-    internal static List<CsvConnection> Read(string path, IEnumerable<Guid> existing)
+    internal static List<CsvConnection> Read(string path, IEnumerable<Guid> existing, ImportDiagnostics? diagnostics = null)
     {
         using var source = File.OpenRead(path);
         if (source.Length > 16_000_000)
             throw new InvalidDataException("CSV 文件超过 16 MB。");
         using var csv = new TextFieldParser(source) { HasFieldsEnclosedInQuotes = true, TrimWhiteSpace = false };
         csv.SetDelimiters(";");
-        var headers = csv.ReadFields() ?? throw new InvalidDataException("CSV 文件为空。");
+        var headers = ReadFields(csv) ?? throw new InvalidDataException("CSV 文件为空。");
+        var columnCount = headers.Length > 0 && headers[^1].Length == 0 ? headers.Length - 1 : headers.Length;
         var columns = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-        for (int index = 0; index < headers.Length; index++)
-            columns.TryAdd(headers[index].Trim(), index);
+        for (int index = 0; index < columnCount; index++)
+        {
+            var name = headers[index].Trim();
+            if (name.Length > 0 && !columns.TryAdd(name, index))
+                throw new InvalidDataException($"CSV 表头第 {index + 1} 列与前面的列重名。");
+        }
         if (!new[] { "Name", "Id", "Parent", "NodeType", "Hostname", "Protocol" }.All(columns.ContainsKey))
             throw new InvalidDataException("请选择 mRemoteNG 格式的 CSV 导出文件。");
 
@@ -25,11 +30,13 @@ internal static class ConnectionCsv
         var rows = new List<(CsvConnection Item, string? Parent)>();
         while (!csv.EndOfData)
         {
-            var fields = csv.ReadFields() ?? [];
+            var line = csv.LineNumber;
+            var fields = ReadFields(csv) ?? [];
             if (fields.Length == 0 || fields.All(string.IsNullOrWhiteSpace))
                 continue;
-            if (fields.Length != headers.Length)
-                throw new InvalidDataException("CSV 数据与列名数量不一致。请从受支持版本重新导出。");
+            // mRemoteNG 1.76.20 adds a trailing delimiter to every row, even when the inheritance header has none.
+            if (fields.Length != columnCount && (fields.Length != columnCount + 1 || fields[^1].Length != 0))
+                throw new InvalidDataException($"CSV 第 {line} 行的列数与表头不一致。请检查或重新导出该文件。");
             string? Get(string name) => columns.TryGetValue(name, out var index) ? fields[index] : null;
             string? Value(string name) => IsTrue(Get("Inherit" + name)) ? null : Get(name);
             var originalId = Get("Id")!;
@@ -41,18 +48,22 @@ internal static class ConnectionCsv
             var type = Get("NodeType");
             var folder = string.Equals(type, "Container", StringComparison.OrdinalIgnoreCase);
             if (!folder && !string.Equals(type, "Connection", StringComparison.OrdinalIgnoreCase))
+            {
+                diagnostics?.Add("已跳过无法识别的节点类型");
                 continue;
+            }
             var protocol = Value("Protocol")?.ToUpperInvariant();
             var password = Value("Password");
+            diagnostics?.CheckFields(Value);
             var entry = new ConnectionEntry(id, null, folder, Value("Name") ?? "未命名")
             {
                 Protocol = protocol == "SSH2" ? "SSH" : protocol,
                 Host = Value("Hostname"),
-                Port = int.TryParse(Value("Port"), out var port) && port is > 0 and <= 65535 ? port : null,
+                Port = ConnectionImport.ReadPort(Value("Port"), diagnostics),
                 User = Value("Username"),
                 Domain = Value("Domain"),
                 Gateway = Value("RDGatewayHostname")?.Trim(),
-                GatewayMode = ConnectionImport.ReadGatewayMode(Value("RDGatewayUsageMethod")),
+                GatewayMode = ConnectionImport.ReadGatewayMode(Value("RDGatewayUsageMethod"), diagnostics),
                 RedirectClipboard = ParseBoolean(Value("RedirectClipboard")),
                 RedirectDrives = ParseBoolean(Value("RedirectDiskDrives")),
                 RedirectPrinters = ParseBoolean(Value("RedirectPrinters")),
@@ -66,8 +77,31 @@ internal static class ConnectionCsv
         if (rows.Count == 0)
             throw new InvalidDataException("CSV 没有可导入的连接或目录。");
         var folderIds = rows.Where(row => row.Item.Entry.Folder).Select(row => row.Item.Entry.Id).ToHashSet();
-        return rows.Select(row => row.Parent is { } parent && map.TryGetValue(parent, out var id) && folderIds.Contains(id)
-            ? row.Item with { Entry = row.Item.Entry with { Parent = id } } : row.Item).ToList();
+        var result = new List<CsvConnection>(rows.Count);
+        foreach (var row in rows)
+        {
+            if (row.Parent is { Length: > 0 } parent && map.TryGetValue(parent, out var id))
+            {
+                if (folderIds.Contains(id))
+                {
+                    result.Add(row.Item with { Entry = row.Item.Entry with { Parent = id } });
+                    continue;
+                }
+                diagnostics?.Add("父节点无法作为目录，已放到根目录");
+            }
+            // mRemoteNG omits the root node, and an export can start at any folder or individual connection.
+            result.Add(row.Item);
+        }
+        return result;
+    }
+
+    private static string[]? ReadFields(TextFieldParser csv)
+    {
+        try { return csv.ReadFields(); }
+        catch (MalformedLineException error)
+        {
+            throw new InvalidDataException($"CSV 第 {error.LineNumber} 行无法解析。请检查引号或重新导出该文件。");
+        }
     }
 
     private static bool IsTrue(string? value) => ParseBoolean(value) == true;
