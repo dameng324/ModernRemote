@@ -292,6 +292,10 @@
                                         <WorkspaceField Selector="editor-display-size" Label="分辨率" AccessibleName="RDP 固定分辨率" Value="@draft.DisplaySize"
                                             Hint="例如 1280×800" Change="@(value => draft.DisplaySize = value)" />
                                     }
+                                    <div class="dialog-actions">
+                                        <AwAUI.UI.Button class="command editor-audio-playback" @onclick="_ => Perform(() => draft.AudioPlayback = NextAudioPlayback(draft.AudioPlayback))">@editor.AudioPlayback</AwAUI.UI.Button>
+                                        <AwAUI.UI.Button class="command editor-audio-quality" @onclick="_ => Perform(() => draft.AudioQuality = NextAudioQuality(draft.AudioQuality))">@editor.AudioQuality</AwAUI.UI.Button>
+                                    </div>
                                 }
                                 @if (editor.Effective.Protocol == "SSH" || draft.Entry.Folder)
                                 {

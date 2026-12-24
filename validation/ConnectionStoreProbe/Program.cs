@@ -169,6 +169,55 @@ try
     Reject(() => recoveryStore.Save(new([child with { Parent = null, RdpDisplay = new(RdpDisplayMode.Fixed, -1, 0) }])));
     Console.WriteLine("PASS XML and CSV RDP resolution, automatic resizing, administration and JSON round trip");
 
+    var audioXml = Path.Combine(directory.FullName, "audio.xml");
+    File.WriteAllText(audioXml, """
+        <Connections>
+          <Node Type="Container" Name="Audio" Protocol="RDP" RedirectSound="DoNotPlay" SoundQuality="High">
+            <Node Type="Connection" Name="Inherited" RedirectSound="BringToThisComputer" InheritRedirectSound="True"
+                  SoundQuality="Dynamic" InheritSoundQuality="True"/>
+            <Node Type="Connection" Name="Remote" RedirectSound="LeaveAtRemoteComputer" SoundQuality="Medium"/>
+            <Node Type="Connection" Name="Unrecognized quality" SoundQuality="Medium, High"/>
+          </Node>
+        </Connections>
+        """);
+    var audioDiagnostics = new ImportDiagnostics();
+    var audioEntries = ConnectionImport.Read(audioXml, [], audioDiagnostics);
+    var inheritedAudio = ConnectionStore.Resolve(audioEntries[1], audioEntries);
+    var remoteAudio = ConnectionStore.Resolve(audioEntries[2], audioEntries);
+    Require(inheritedAudio.RdpAudioPlayback == RdpAudioPlayback.Disabled && inheritedAudio.RdpAudioQuality == RdpAudioQuality.High,
+        "XML playback and quality inherit independently from the folder");
+    Require(remoteAudio.RdpAudioPlayback == RdpAudioPlayback.Remote && remoteAudio.RdpAudioQuality == RdpAudioQuality.Medium,
+        "XML playback and quality can explicitly override the folder");
+    Require(audioEntries[3].RdpAudioQuality is null && audioDiagnostics.Messages.Single().Contains("播放音质无法识别"),
+        "XML reports invalid audio quality");
+
+    var audioCsv = Path.Combine(directory.FullName, "audio.csv");
+    File.WriteAllText(audioCsv, "Name;Id;Parent;NodeType;Hostname;Protocol;RedirectSound;InheritRedirectSound;SoundQuality;InheritSoundQuality\n"
+        + "Folder;1;;Container;;RDP;DoNotPlay;False;1;False\n"
+        + "Local;2;1;Connection;localhost;RDP;0;False;2;True\n");
+    var importedAudio = ConnectionCsv.Read(audioCsv, []).Select(row => row.Entry).ToList();
+    recoveryStore.Save(new(importedAudio));
+    var savedAudio = recoveryStore.Load(out _).Entries;
+    var localAudio = ConnectionStore.Resolve(savedAudio[1], savedAudio);
+    Require(savedAudio.SequenceEqual(importedAudio) && localAudio.RdpAudioPlayback == RdpAudioPlayback.Local
+        && localAudio.RdpAudioQuality == RdpAudioQuality.Medium, "CSV preserves explicit local playback and inherited quality through JSON");
+    File.WriteAllText(audioCsv, "Name;Id;Parent;NodeType;Hostname;Protocol;RedirectSound;InheritSoundQuality\n"
+        + "Legacy;1;;Connection;localhost;RDP;DoNotPlay;False;\n");
+    audioDiagnostics = new();
+    var legacyAudio = ConnectionCsv.Read(audioCsv, [], audioDiagnostics).Single().Entry;
+    Require(legacyAudio.RdpAudioPlayback == RdpAudioPlayback.Disabled && legacyAudio.RdpAudioQuality is null
+        && audioDiagnostics.Messages.Single().Contains("CSV 未导出 RDP 播放音质"), "legacy CSV preserves silent playback and reports the missing quality column");
+    File.WriteAllText(audioCsv, "Name;Id;Parent;NodeType;Hostname;Protocol;RedirectSound;\n"
+        + "Legacy;1;;Connection;localhost;RDP;LeaveAtRemoteComputer;\n");
+    audioDiagnostics = new();
+    var flatAudio = ConnectionCsv.Read(audioCsv, [], audioDiagnostics).Single().Entry;
+    Require(flatAudio.RdpAudioPlayback == RdpAudioPlayback.Remote && audioDiagnostics.Messages.Single().Contains("CSV 未导出 RDP 播放音质"),
+        "legacy CSV without inheritance columns still reports the missing quality column");
+    Require(ConnectionStore.Resolve(child, [child]) is
+        { RdpAudioPlayback: RdpAudioPlayback.Local, RdpAudioQuality: RdpAudioQuality.Dynamic }, "legacy ModernRemote profiles retain audio defaults");
+    Reject(() => recoveryStore.Save(new([child with { Parent = null, RdpAudioPlayback = (RdpAudioPlayback)9 }])));
+    Console.WriteLine("PASS RDP audio playback, quality, inheritance and legacy CSV diagnostics");
+
     var routingXml = Path.Combine(directory.FullName, "route.xml");
     File.WriteAllText(routingXml, """
         <Connections>
@@ -261,6 +310,8 @@ try
         Require(upstreamSsh.Protocol == "SSH" && upstream.FolderPath(upstreamSsh.Parent) == "Folder1", "upstream SSH2 mapping");
         var upstreamChild = upstream.Single(entry => entry.Name == "InheritUsernameConnection");
         Require(upstreamChild.User is null && ConnectionStore.Resolve(upstreamChild, upstream).User == "userFolder2", "upstream username inheritance");
+        Require(upstreamChild.RdpAudioPlayback == RdpAudioPlayback.Disabled && upstreamChild.RdpAudioQuality == RdpAudioQuality.Dynamic,
+            "upstream v2.6 silent playback and dynamic quality are preserved");
         var upstreamExport = Path.Combine(directory.FullName, "upstream.json");
         ConnectionStore.Write(upstreamExport, new(upstream));
         Require(upstream.SequenceEqual(ConnectionStore.Read(upstreamExport).Entries), "upstream import round trip");

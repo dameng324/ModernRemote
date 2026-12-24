@@ -77,6 +77,12 @@ NativeAOT 可执行文件的 `dumpbin /dependents` 匹配 Windows 系统 DLL，�
 - Windows 11 x64 的 NativeAOT 应用登录回环 xrdp `0.9.21.1` 后，通过 UI Automation 点击工具栏按钮。xorgxrdp `0.9.19` 的 `xinput test-xi2 --root` 记录到 Ctrl、Alt、扩展 Delete 按下及逆序释放。此驱动使用键码 `37`、`64` 和 `107`，并在 Delete 按下前插入一次释放。复跑时在下文的临时 Debian 端点安装 `xinput`，将测试用户的 `.xsession` 设为 `exec stdbuf -oL xinput test-xi2 --root > "$HOME/rdp-key-events.log" 2>&1`。登录后点击按钮，在该文件核对按键。 [ActiveX SendKeys](https://github.com/MicrosoftDocs/win32/blob/docs/desktop-src/TermServ/imsrdpclientnonscriptable-sendkeys.md) · [xorgxrdp 键码映射](https://github.com/neutrinolabs/xorgxrdp/blob/v0.9.19/xrdpkeyb/rdpKeyboard.c#L412-L415)
 - 远端 Windows 安全界面的显示，以及重定向开启时物理键盘的 Windows 组合键是否实际进入远端，仍需用解锁的桌面和 Windows RDP 服务端验证。
 
+## RDP 声音播放
+
+- 连接文件回归覆盖 XML 与 CSV 的播放位置、音质、目录继承和显式覆盖，检查旧版 CSV 缺少音质的提示和 JSON 保存回读。上游 XML v2.6 样例中的 `DoNotPlay` 和 `Dynamic` 也通过实际导入验证。 [mRemoteNG v1.76.20 RDP 设置](https://github.com/mRemoteNG/mRemoteNG/blob/068f5942e73a0b4e3c461d861216788ac5a4958a/mRemoteV1/Connection/Protocol/RDP/RdpProtocol.cs)
+- Headless MCP 使用导入的测试连接，在 `1180 × 940` 检查无障碍树中的目录继承和有效值，在 `820 × 590` 滚动到播放选项并保存覆盖。导出 JSON 核对保存后的设置。截图为 `artifacts/workspace-rdp-audio-wide.png` 和 `artifacts/workspace-rdp-audio-compact.png`。
+- `RdpOptionsProbe` 在 Windows 11 x64 的普通 .NET 和 NativeAOT 进程中分别设置并回读 ActiveX 的三种播放位置和三档音质。实际声音输出及服务端策略仍需在 Windows RDP 会话中验收。
+
 ## 会话缩放与全屏
 
 - Windows 11 x64 的普通 .NET 和 NativeAOT 发布产物均通过回环同时连接 xrdp Xorg 和 OpenSSH。调整窗口及进出全屏时，核对了原生子窗口的可见性，并从端点读取尺寸。RDP 远端分辨率依次为 `640 × 480`、`792 × 585`、`3818 × 1916`、`792 × 585`。SSH 在宽、窄窗口的 PTY 行列数从 `40 × 109` 更新为 `19 × 44`，全屏和恢复时分别读到 `86 × 315` 和 `26 × 63`。两端服务各记录一次登录。

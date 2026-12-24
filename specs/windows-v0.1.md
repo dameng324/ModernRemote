@@ -29,6 +29,7 @@
 | 连接树、属性继承、快速连接、多会话 | 工作区支持目录移动、字段继承与显式留空、临时连接和标签。 |
 | RDP、SSH2 | SSH2 映射为 SSH。RDP 与 SSH 已完成回环联调，正式发布以 Windows 桌面验收为准。 |
 | RDP 显示与管理会话 | 从 XML 和 CSV 导入随窗口、固定分辨率、智能缩放、连接时全屏、自动调整分辨率及管理会话，并保留继承及显式覆盖。导入无法识别的分辨率时报告并按继承值或默认值处理。旧版 XML 的 `ConnectToConsole` 与 `InheritUseConsoleSession` 映射为 ActiveX 的管理会话选项。 |
+| RDP 声音播放 | 从 XML 和 CSV 导入本机播放、远程计算机播放或不播放。从 XML 和包含音质字段的 CSV 导入动态、中等或高音质。播放位置和音质各自支持目录继承和显式覆盖。mRemoteNG v1.76.20 的 CSV 不导出音质值，导入时提示从原 XML 导入或在属性中补齐。 |
 | RDP 服务器身份验证 | 从 XML、CSV 导入「必须验证成功」和「验证失败时询问」，并保留继承。旧版跳过验证的设置改用继承策略，默认验证失败时询问，迁移结果说明变化。显式设置无法识别时要求验证成功，迁移结果提示核对。 |
 | RDP 负载均衡 | 从 XML 和 CSV 导入 `LoadBalanceInfo` 和继承规则。属性页输入连接代理提供的令牌值，例如 `tsv://` 开头的集合标识。支持单行、最多 203 个 UTF-8 字节。连接时通过 ActiveX 发送，并补上协议要求的 CRLF。显式留空使用控件的默认路由字段。 |
 | 已保存的 PuTTY 会话 | 从 XML 和 CSV 读取 `PuttySession`，保留目录继承及恢复默认设置的显式覆盖。导入与 JSON 导出仅记录会话名称，Windows 会话适配器读取当前用户下的本机 PuTTY 配置。 |
@@ -54,6 +55,8 @@ PuTTYNG 先读取保存的会话，再应用 ModernRemote 的 SSH 协议、主�
 RDP 系统验证对话框由 ModernRemote 主窗口拥有。当对话框打开时，应用的连接超时计时暂停。此时请求关闭应用，主窗口会保留，等用户完成或取消验证后再关闭会话和退出。 [ActiveX 验证对话框的窗口归属](https://learn.microsoft.com/en-us/windows/win32/termserv/imsrdpclientnonscriptable2-uiparentwindowhandle)
 
 进出全屏时保留 RDP 和 SSH 的原生宿主。「连接时全屏」在打开或重连时进入应用全屏。随窗口和连接时全屏在启用自动调整时，通过 `UpdateSessionDisplaySettings` 更新远端桌面。尺寸取自可见会话的客户区，宽度向下取偶数并限制在 `640–4096` 像素，高度限制在 `480–4096` 像素。拖动调整时等待尺寸稳定，隐藏标签和最小化窗口暂停发送请求。固定分辨率以配置的尺寸连接。智能缩放和禁用自动调整时保持初始远端分辨率，由 ActiveX 适配本地视口。 [ActiveX 显示设置](https://learn.microsoft.com/en-us/previous-versions/windows/desktop/legacy/mt703457%28v%3Dvs.85%29) · [ActiveX 初始桌面尺寸](https://learn.microsoft.com/en-us/windows/win32/termserv/imstscax-desktopwidth) · [ActiveX 管理会话设置](https://learn.microsoft.com/en-us/windows/win32/termserv/imsrdpclientadvancedsettings6-connecttoadministerserver)
+
+RDP 高级选项在连接前将播放位置和音质分别写入 ActiveX 的 `AudioRedirectionMode` 和 `AudioQualityMode`。未配置这两个选项的 ModernRemote 连接仍采用本机播放和动态音质。音质设置用于重定向到本机的播放流。 [mRemoteNG v1.76.20 RDP 选项](https://github.com/mRemoteNG/mRemoteNG/blob/068f5942e73a0b4e3c461d861216788ac5a4958a/mRemoteV1/Connection/Protocol/RDP/RdpProtocol.cs) · [ActiveX 播放位置](https://learn.microsoft.com/en-us/windows/win32/termserv/imsrdpclientsecuredsettings-autoredirectionmode) · [ActiveX 播放音质](https://learn.microsoft.com/en-us/windows/win32/termserv/imsrdpclientadvancedsettings7-audioqualitymode)
 
 ## 发布方式
 

@@ -488,6 +488,8 @@ public sealed partial class WorkspacePage
         internal string? RdpLoadBalanceInfo = entry.RdpLoadBalanceInfo;
         internal RdpServerAuthentication? ServerAuthentication = entry.RdpServerAuthentication;
         internal RdpDisplayMode? DisplayMode = entry.RdpDisplay?.Mode;
+        internal RdpAudioPlayback? AudioPlayback = entry.RdpAudioPlayback;
+        internal RdpAudioQuality? AudioQuality = entry.RdpAudioQuality;
         internal string DisplaySize = entry.RdpDisplay is { Mode: RdpDisplayMode.Fixed } size ? $"{size.Width}×{size.Height}" : "1280×800";
         internal bool? AutomaticResize = entry.RdpAutomaticResize, AdminSession = entry.RdpAdminSession;
         internal RdpGatewayMode? GatewayMode = entry.GatewayMode;
@@ -528,6 +530,8 @@ public sealed partial class WorkspacePage
                 RdpAutomaticResize = AutomaticResize, RdpAdminSession = AdminSession,
                 RdpLoadBalanceInfo = RdpLoadBalanceInfo is { } token ? RdpRoutingToken.WithoutTerminator(token) : null,
                 RdpServerAuthentication = ServerAuthentication,
+                RdpAudioPlayback = AudioPlayback,
+                RdpAudioQuality = AudioQuality,
                 GatewayAuthentication = GatewayAuthentication, GatewayUser = GatewayUser?.Trim(), GatewayDomain = GatewayDomain?.Trim(),
                 GatewayCredential = GatewayPasswordSource == PasswordChoice.Original ? Entry.GatewayCredential : null,
                 GatewayRequiresPassword = GatewayPasswordSource == PasswordChoice.Original && Entry.GatewayRequiresPassword,

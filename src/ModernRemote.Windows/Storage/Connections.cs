@@ -18,6 +18,12 @@ internal enum RdpServerAuthentication { Require = 1, Warn = 2 }
 [JsonConverter(typeof(JsonStringEnumConverter<RdpDisplayMode>))]
 internal enum RdpDisplayMode { FitToWindow, SmartSize, Fullscreen, Fixed }
 
+[JsonConverter(typeof(JsonStringEnumConverter<RdpAudioPlayback>))]
+internal enum RdpAudioPlayback { Local = 0, Remote = 1, Disabled = 2 }
+
+[JsonConverter(typeof(JsonStringEnumConverter<RdpAudioQuality>))]
+internal enum RdpAudioQuality { Dynamic = 0, Medium = 1, High = 2 }
+
 internal static class RdpRoutingToken
 {
     // Leave room in the one-byte X.224 length for the header, negotiation, correlation info and CRLF.
@@ -65,6 +71,8 @@ internal sealed record ConnectionEntry(Guid Id, Guid? Parent, bool Folder, strin
     public bool? RdpAdminSession { get; init; }
     public string? RdpLoadBalanceInfo { get; init; }
     public RdpServerAuthentication? RdpServerAuthentication { get; init; }
+    public RdpAudioPlayback? RdpAudioPlayback { get; init; }
+    public RdpAudioQuality? RdpAudioQuality { get; init; }
     public string? Gateway { get; init; }
     public RdpGatewayMode? GatewayMode { get; init; }
     public RdpGatewayAuthentication? GatewayAuthentication { get; init; }
@@ -94,6 +102,8 @@ internal sealed record ConnectionTarget(string Name, string Protocol, string Hos
     Guid? Credential = null, bool RequiresPassword = false, string? SshHostKey = null)
 {
     public RdpDisplay RdpDisplay { get; init; }
+    public RdpAudioPlayback RdpAudioPlayback { get; init; }
+    public RdpAudioQuality RdpAudioQuality { get; init; }
     public bool RdpAutomaticResize { get; init; } = true;
     public bool RdpAdminSession { get; init; }
     public string RdpLoadBalanceInfo { get; init; } = "";
@@ -198,6 +208,8 @@ internal sealed class ConnectionStore(string directory)
             chain.Select(item => item.SshHostKey).FirstOrDefault(value => value is not null))
         {
             RdpDisplay = chain.Select(item => item.RdpDisplay).FirstOrDefault(value => value.HasValue) ?? default,
+            RdpAudioPlayback = chain.Select(item => item.RdpAudioPlayback).FirstOrDefault(value => value.HasValue) ?? RdpAudioPlayback.Local,
+            RdpAudioQuality = chain.Select(item => item.RdpAudioQuality).FirstOrDefault(value => value.HasValue) ?? RdpAudioQuality.Dynamic,
             RdpAutomaticResize = chain.Select(item => item.RdpAutomaticResize).FirstOrDefault(value => value.HasValue) ?? true,
             RdpAdminSession = chain.Select(item => item.RdpAdminSession).FirstOrDefault(value => value.HasValue) ?? false,
             RdpLoadBalanceInfo = chain.Select(item => item.RdpLoadBalanceInfo).FirstOrDefault(value => value is not null) ?? "",
@@ -308,6 +320,8 @@ internal static class ConnectionImport
                 RdpAdminSession = ReadRdpAdminSession(name => (string?)node.Attribute(name)),
                 RdpLoadBalanceInfo = ReadRdpLoadBalanceInfo(ReadValue(node, "LoadBalanceInfo"), diagnostics),
                 RdpServerAuthentication = ReadRdpServerAuthentication(ReadValue(node, "RDPAuthenticationLevel"), diagnostics),
+                RdpAudioPlayback = ReadRdpAudioPlayback(ReadValue(node, "RedirectSound"), diagnostics),
+                RdpAudioQuality = ReadRdpAudioQuality(ReadValue(node, "SoundQuality"), diagnostics),
                 Gateway = ReadValue(node, "RDGatewayHostname")?.Trim(),
                 GatewayMode = ReadGatewayMode(ReadValue(node, "RDGatewayUsageMethod"), diagnostics),
                 GatewayAuthentication = gatewayAuth,
@@ -422,6 +436,34 @@ internal static class ConnectionImport
 
     internal static string? ReadPuttySession(string? value)
         => string.Equals(value, "Default Settings", StringComparison.OrdinalIgnoreCase) ? "" : value;
+
+    internal static RdpAudioPlayback? ReadRdpAudioPlayback(string? value, ImportDiagnostics? diagnostics)
+    {
+        switch (value?.Trim().ToUpperInvariant())
+        {
+            case "BRINGTOTHISCOMPUTER" or "0": return RdpAudioPlayback.Local;
+            case "LEAVEATREMOTECOMPUTER" or "1": return RdpAudioPlayback.Remote;
+            case "DONOTPLAY" or "2": return RdpAudioPlayback.Disabled;
+            case null or "": return null;
+            default:
+                diagnostics?.Add("RDP 声音播放位置无法识别，请核对导入后的设置");
+                return null;
+        }
+    }
+
+    internal static RdpAudioQuality? ReadRdpAudioQuality(string? value, ImportDiagnostics? diagnostics)
+    {
+        switch (value?.Trim().ToUpperInvariant())
+        {
+            case "DYNAMIC" or "0": return RdpAudioQuality.Dynamic;
+            case "MEDIUM" or "1": return RdpAudioQuality.Medium;
+            case "HIGH" or "2": return RdpAudioQuality.High;
+            case null or "": return null;
+            default:
+                diagnostics?.Add("RDP 播放音质无法识别，请核对导入后的设置");
+                return null;
+        }
+    }
 }
 
 internal sealed class ImportDiagnostics
@@ -480,6 +522,10 @@ internal static class EntryLookup
                 throw new InvalidDataException("连接文件含有无效的 RDP 负载均衡令牌。");
             if (entry.RdpServerAuthentication is { } serverAuthentication && !Enum.IsDefined(serverAuthentication))
                 throw new InvalidDataException("连接文件含有无法识别的 RDP 服务器身份验证策略。");
+            if (entry.RdpAudioPlayback is { } playback && !Enum.IsDefined(playback))
+                throw new InvalidDataException("连接文件含有无法识别的 RDP 声音播放位置。");
+            if (entry.RdpAudioQuality is { } quality && !Enum.IsDefined(quality))
+                throw new InvalidDataException("连接文件含有无法识别的 RDP 播放音质。");
             if (!nodes.TryAdd(entry.Id, entry))
                 throw new InvalidDataException("连接文件含有重复 ID。");
         }

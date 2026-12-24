@@ -32,12 +32,14 @@ internal static class RdpOptions
             settings.PutBoolean("RedirectPrinters", target.RedirectPrinters);
             settings.PutBoolean("RedirectPorts", target.RedirectPorts);
             settings.PutBoolean("RedirectSmartCards", target.RedirectSmartCards);
+            settings.PutUInt32("AudioQualityMode", (uint)target.RdpAudioQuality);
         }
 
-        if (target.RedirectKeys)
+        using (var secured = client.GetObject("SecuredSettings2", wrappers))
         {
-            using var secured = client.GetObject("SecuredSettings2", wrappers);
-            secured.PutInt32("KeyboardHookMode", 1); // Apply Windows shortcut keys to the remote session.
+            secured.PutInt32("AudioRedirectionMode", (int)target.RdpAudioPlayback);
+            if (target.RedirectKeys)
+                secured.PutInt32("KeyboardHookMode", 1); // Apply Windows shortcut keys to the remote session.
         }
 
         using var gateway = client.GetObject("TransportSettings", wrappers);

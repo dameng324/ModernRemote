@@ -119,7 +119,8 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         tool('type_text', target='.connection-file-path', text=str(csv))
         tool('click', target='.confirm-file-action')
         state = read()
-        assert all(label in state for label in ('导入结果', '导入 3 项', '已迁移 1 个密码', '1 个 SSH 连接引用本机 PuTTY 会话', 'TELNET'))
+        assert all(label in state for label in ('导入结果', '导入 3 项', '已迁移 1 个密码', '1 个 SSH 连接引用本机 PuTTY 会话', 'TELNET',
+                                                'CSV 未导出 RDP 播放音质'))
         assert 'fixture-only' not in state and 'fixture-only' not in tool('get_accessibility_tree')['content'][0]['text']
         shot('workspace-import-result-compact.png')
         tool('click', target='.close-import-result')
@@ -132,8 +133,8 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
 
         xml = root / 'artifacts' / 'workspace-mremoteng-test.xml'
         xml.write_text('''<Connections ConfVersion="2.6">
-          <Node Name="Protected folder" Type="Container" Protocol="RDP" Password="protected-fixture">
-            <Node Name="Build desktop" Type="Connection" Hostname="build.example.test" InheritPassword="True" />
+          <Node Name="Protected folder" Type="Container" Protocol="RDP" Password="protected-fixture" RedirectSound="DoNotPlay" SoundQuality="High">
+            <Node Name="Build desktop" Type="Connection" Hostname="build.example.test" InheritPassword="True" InheritRedirectSound="True" InheritSoundQuality="True" />
             <Node Name="QA desktop" Type="Connection" Hostname="qa.example.test" InheritPassword="True" />
             <Node Name="Open desktop" Type="Connection" Hostname="open.example.test" Password="" />
           </Node>
@@ -486,6 +487,29 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         tool('click', target='.save-connection')
         updated = exported_entry('Windows 工作站')
         assert updated['RdpLoadBalanceInfo'] == 'tsv://Fixture.1.测试' and updated['RdpServerAuthentication'] == 'Require'
+
+        tool('click', target='.connection-search')
+        tool('press_key', key='Ctrl+A')
+        tool('type_text', target='.connection-search', text='Build desktop')
+        connection_action('Build desktop')
+        tool('click', target='.advanced-options')
+        scroll_dialog_end()
+        controls = json.loads(tool('get_accessibility_tree')['content'][0]['text'])['a11yNodes']
+        assert any(node.get('name') == '声音播放 · Protected folder · 不播放' and node['role'] == 'button' for node in controls)
+        assert any(node.get('name') == '本地播放音质 · Protected folder · 高' and node['role'] == 'button' for node in controls)
+        shot('workspace-rdp-audio-wide.png')
+        tool('resize', width=820, height=590)
+        scroll_dialog_end()
+        for selector in ('.editor-audio-playback', '.editor-audio-quality'):
+            box = element_box(selector)
+            body = element_box('.editor-body')
+            assert body['y'] <= box['y'] < box['y'] + box['height'] <= body['y'] + body['height']
+            tool('click', target=selector)
+        assert '声音播放 · 在本机播放' in read() and '本地播放音质 · 动态' in read()
+        shot('workspace-rdp-audio-compact.png')
+        tool('click', target='.save-connection')
+        updated = exported_entry('Build desktop')
+        assert updated['RdpAudioPlayback'] == 'Local' and updated['RdpAudioQuality'] == 'Dynamic'
         logs = tool('get_console_logs')['content']
         (root / 'artifacts' / 'workspace-console-logs.json').write_text(json.dumps(logs, ensure_ascii=False), encoding='utf-8')
         print('PASS workspace, reconnect, inheritance, RDP controls, display settings and credential consent lifecycle')

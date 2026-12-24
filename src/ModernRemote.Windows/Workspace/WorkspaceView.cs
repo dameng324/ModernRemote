@@ -199,6 +199,14 @@ public sealed partial class WorkspacePage
         var gatewayPasswordStatus = effective.GatewayRequiresPassword ? "需重新输入" : effective.GatewayCredential.HasValue ? "已保存" : "无";
         var gatewayPasswordLabel = gatewayPasswordOwner is null || gatewayPasswordOwner.Id == entry.Id
             ? $"网关密码 · {gatewayPasswordStatus}" : $"网关密码 · {Source(gatewayPasswordOwner)} · {gatewayPasswordStatus}";
+
+        var audioPlayback = AudioPlaybackLabel(effective.RdpAudioPlayback);
+        if (draft.AudioPlayback is null)
+            audioPlayback = $"{SourceOf(item => item.RdpAudioPlayback.HasValue)} · {audioPlayback}";
+        var audioQuality = AudioQualityLabel(effective.RdpAudioQuality);
+        if (draft.AudioQuality is null)
+            audioQuality = $"{SourceOf(item => item.RdpAudioQuality.HasValue)} · {audioQuality}";
+
         return new(entry, effective, known, title, $"目录 · {_data.Entries.FolderPath(draft.Parent)}",
             draft.Protocol ?? $"{SourceOf(item => item.Protocol is not null)} · {effective.Protocol}",
             $"{SourceOf(item => item.Port.HasValue)} · {effective.Port}", passwordLabel,
@@ -220,6 +228,7 @@ public sealed partial class WorkspacePage
                     + (effective.RdpDisplay.Mode == RdpDisplayMode.Fixed ? $" {effective.RdpDisplay.Width}×{effective.RdpDisplay.Height}" : ""),
             $"自动调整分辨率 · {Flag(draft.AutomaticResize, effective.RdpAutomaticResize, SourceOf(item => item.RdpAutomaticResize.HasValue))}",
             $"管理会话 · {Flag(draft.AdminSession, effective.RdpAdminSession, SourceOf(item => item.RdpAdminSession.HasValue))}",
+            $"声音播放 · {audioPlayback}", $"本地播放音质 · {audioQuality}",
             $"剪贴板 · {Flag(draft.Clipboard, effective.RedirectClipboard, SourceOf(item => item.RedirectClipboard.HasValue))}",
             $"驱动器 · {Flag(draft.Drives, effective.RedirectDrives, SourceOf(item => item.RedirectDrives.HasValue))}",
             $"打印机 · {Flag(draft.Printers, effective.RedirectPrinters, SourceOf(item => item.RedirectPrinters.HasValue))}",
@@ -245,6 +254,36 @@ public sealed partial class WorkspacePage
 
     private static string ServerAuthenticationLabel(RdpServerAuthentication mode)
         => mode == RdpServerAuthentication.Require ? "必须验证成功" : "验证失败时询问";
+
+    private static string AudioPlaybackLabel(RdpAudioPlayback playback) => playback switch
+    {
+        RdpAudioPlayback.Remote => "在远程计算机播放",
+        RdpAudioPlayback.Disabled => "不播放",
+        _ => "在本机播放",
+    };
+
+    private static string AudioQualityLabel(RdpAudioQuality quality) => quality switch
+    {
+        RdpAudioQuality.Medium => "中等",
+        RdpAudioQuality.High => "高",
+        _ => "动态",
+    };
+
+    private static RdpAudioPlayback? NextAudioPlayback(RdpAudioPlayback? playback) => playback switch
+    {
+        RdpAudioPlayback.Local => RdpAudioPlayback.Remote,
+        RdpAudioPlayback.Remote => RdpAudioPlayback.Disabled,
+        RdpAudioPlayback.Disabled => null,
+        _ => RdpAudioPlayback.Local,
+    };
+
+    private static RdpAudioQuality? NextAudioQuality(RdpAudioQuality? quality) => quality switch
+    {
+        RdpAudioQuality.Dynamic => RdpAudioQuality.Medium,
+        RdpAudioQuality.Medium => RdpAudioQuality.High,
+        RdpAudioQuality.High => null,
+        _ => RdpAudioQuality.Dynamic,
+    };
 
     private static RdpServerAuthentication? NextServerAuthentication(RdpServerAuthentication? value) => value switch
     {
@@ -343,6 +382,6 @@ public sealed partial class WorkspacePage
         FieldDescription Domain, FieldDescription Gateway, FieldDescription RdpLoadBalanceInfo, string ServerAuthentication, string GatewayMode, string GatewayAuthentication,
         string GatewayPasswordLabel, FieldDescription GatewayUser, FieldDescription GatewayDomain, FieldDescription SshHostKey,
         FieldDescription PuttySession,
-        string DisplayMode, string AutomaticResize, string AdminSession,
+        string DisplayMode, string AutomaticResize, string AdminSession, string AudioPlayback, string AudioQuality,
         string Clipboard, string Drives, string Printers, string Ports, string SmartCards, string Keys);
 }

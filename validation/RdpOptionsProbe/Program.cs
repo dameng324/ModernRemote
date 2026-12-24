@@ -125,6 +125,18 @@ internal static class Program
         Require(settings.GetInt32("AuthenticationLevel") == 2, "normal mode restores the warning policy");
         using var secured = client.GetObject("SecuredSettings2", wrappers);
         Require(secured.GetInt32("KeyboardHookMode") == 2, "default keyboard mode remains full-screen only");
+        foreach (var (playback, quality, expectedPlayback, expectedQuality) in new[]
+        {
+            (RdpAudioPlayback.Remote, RdpAudioQuality.Medium, 1, 1),
+            (RdpAudioPlayback.Disabled, RdpAudioQuality.High, 2, 2),
+            (RdpAudioPlayback.Local, RdpAudioQuality.Dynamic, 0, 0),
+        })
+        {
+            RdpOptions.Apply(client, wrappers, target with { RdpAudioPlayback = playback, RdpAudioQuality = quality });
+            Require(secured.GetInt32("AudioRedirectionMode") == expectedPlayback
+                && settings.GetInt32("AudioQualityMode") == expectedQuality, "RDP audio options round-trip through ActiveX");
+        }
+        Console.WriteLine("PASS ActiveX audio playback locations and quality modes");
         RdpOptions.Apply(client, wrappers, target with { RedirectKeys = true });
         Require(secured.GetInt32("KeyboardHookMode") == 1, "opted-in shortcuts use the remote keyboard mode");
         using var transport = client.GetObject("TransportSettings2", wrappers);
