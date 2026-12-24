@@ -120,8 +120,15 @@ pwsh -NoProfile -File validation/Test-RdpGatewayShutdown.ps1 -Executable artifac
 - `dotnet run --project validation/WindowsCredentialProbe` 直接执行应用使用的 Windows 凭据管理器适配器。实测合成 Unicode 密码回读、保留前后空格、超长写入拒绝、删除和删除后重新输入。当前会话的 `UserConsentVerifier.CheckAvailabilityAsync()` 返回 `Available`。
 - 在 Windows x64 NativeAOT 应用中用独立连接文件通过 UI Automation 勾选「记住新密码」、输入一次性合成密码并保存。核对系统凭据条目存在，改名后引用保持，使用「不使用保存的密码」后系统条目删除，重新输入会创建新条目。主连接文件及备份均未保存密码，测试结束清理了合成凭据。
 - Headless 用内存凭据和模拟的验证结果，覆盖取消、不可用、成功查看、成功复制、超时遮蔽及关闭后重开属性页。普通无障碍树中不显示正在输入的密码。原生 Windows Hello 弹窗的成功及取消，以及 Windows 剪贴板历史和云同步行为，仍需使用解锁的桌面和合成密码端到端验证。
+- 在锁屏的 Windows 11 x64 桌面用 NativeAOT 验收包调用真实 Windows Hello 路径。查看和复制均返回「当前无法使用 Windows Hello 验证」，属性页保持遮蔽。关闭并重新打开属性页后，两项操作恢复可用。当前 Windows 会话拒绝打开剪贴板，因此锁屏测试只验证门禁和界面恢复。
 
-手动复验时，用独立 `MODERNREMOTE_DATA_DIR` 创建测试连接，使用合成密码保存。分别点击查看和复制，每次操作独立接受或取消 Windows Hello。对查看检查 15 秒后及关闭属性页后重新遮蔽。对复制检查当前剪贴板可粘贴，并在启用历史的测试环境核对该条目。结束后从属性中删除合成凭据。
+用下面的命令复验真实 Windows Hello。将验收包解压到 `artifacts/hello-package`，然后在解锁的桌面运行。脚本使用应用创建测试连接及合成密码，依次提示操作者在系统窗口取消查看、以 PIN 批准查看，并核对自动遮蔽。它只输出结果，结束后删除合成凭据。
+
+```powershell
+pwsh -NoProfile -File validation/Test-WindowsHello.ps1 -Executable artifacts/hello-package/ModernRemote.exe
+```
+
+追加 `-IncludeClipboard` 可在系统验证后核对复制的原文和历史／云同步排除标记。批准复制会替换当前剪贴板，核对后脚本会清除仍由测试应用持有的合成内容。需要确认 Windows 的历史记录时，在启用了该功能的测试环境检查剪贴板历史。锁屏环境可追加 `-WhileLocked` 单独复验查看和复制遇到不可用时的表现。
 
 ## NativeAOT 与自包含发布验证
 
