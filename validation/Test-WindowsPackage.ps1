@@ -248,7 +248,11 @@ try {
     finally { $key.Dispose() }
     @{
         Entries = @(
-            @{ Id = [Guid]::NewGuid(); Name = 'Fixture RDP'; Host = '127.0.0.1'; Port = $rdpPort; Protocol = 'RDP'; User = 'probe'; Credential = $credential; RedirectClipboard = $false; RdpLoadBalanceInfo = 'tsv://fixture'; RdpServerAuthentication = $rdpAuthentication }
+            @{
+                Id = [Guid]::NewGuid(); Name = 'Fixture RDP'; Host = '127.0.0.1'; Port = $rdpPort; Protocol = 'RDP'
+                User = 'probe'; Credential = $credential; RedirectClipboard = $false; RdpLoadBalanceInfo = 'tsv://fixture'
+                RdpServerAuthentication = $rdpAuthentication; RdpPerformance = @{ ColorDepth = 24; CacheBitmaps = $false; Wallpaper = $false }
+            }
             @{ Id = [Guid]::NewGuid(); Name = 'Fixture SSH'; Host = '127.0.0.1'; Port = $sshPort; Protocol = 'SSH'; User = 'probe'; Credential = $credential; SshHostKey = $fingerprint; PuttySession = $puttySession }
             @{ Id = [Guid]::NewGuid(); Name = 'Refused RDP'; Host = '127.0.0.1'; Port = $refusedPort; Protocol = 'RDP'; RedirectClipboard = $false }
             if ($RejectUntrustedRdp) {

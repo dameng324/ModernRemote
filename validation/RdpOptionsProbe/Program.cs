@@ -29,8 +29,12 @@ internal static class Program
                 Native.Check(owner.GetUiParentWindowHandle(out var dialogOwner));
                 Require(dialogOwner == host, "the control owns modal dialogs through the supplied window");
                 using (var advanced = client.GetObject("AdvancedSettings9", wrappers))
+                {
                     Console.WriteLine($"Windows ActiveX defaults: AuthenticationLevel={advanced.GetInt32("AuthenticationLevel")}, EnableCredSspSupport={advanced.GetBoolean("EnableCredSspSupport")}");
+                    Console.WriteLine($"Windows ActiveX graphics defaults: ColorDepth={client.GetInt32("ColorDepth")}, PerformanceFlags={advanced.GetInt32("PerformanceFlags")}, BitmapPeristence={advanced.GetInt32("BitmapPeristence")}");
+                }
                 CheckOptions(client, wrappers);
+                CheckPerformance(client, wrappers);
             }
             finally
             {
@@ -158,6 +162,33 @@ internal static class Program
         Require(transport.GetInt32("GatewayCredSharing") == 0 && transport.GetInt32("GatewayCredsSource") == 1
             && transport.GetInt32("GatewayUserSelectedCredsSource") == 1, "smart card remains separate from the desktop password");
         Console.WriteLine("PASS ActiveX gateway modes, credentials, redirection, dimensions, administration and server authentication");
+    }
+
+    private static void CheckPerformance(Automation client, ComWrappers wrappers)
+    {
+        using var settings = client.GetObject("AdvancedSettings9", wrappers);
+        var target = new ConnectionTarget("Display probe", "RDP", "desktop.example.test", 3389);
+        const int unrelatedFlags = 0x06;
+        settings.PutInt32("PerformanceFlags", unrelatedFlags);
+        var initialDepth = client.GetInt32("ColorDepth");
+        var initialCache = settings.GetInt32("BitmapPeristence");
+        RdpOptions.Apply(client, wrappers, target);
+        Require(client.GetInt32("ColorDepth") == initialDepth && settings.GetInt32("BitmapPeristence") == initialCache
+            && settings.GetInt32("PerformanceFlags") == unrelatedFlags, "missing graphics options preserve existing ActiveX defaults");
+
+        RdpOptions.Apply(client, wrappers, target with { RdpPerformance = new(24, false, false, false, true, true) });
+        Require(client.GetInt32("ColorDepth") == 24 && settings.GetInt32("BitmapPeristence") == 0
+            && settings.GetInt32("PerformanceFlags") == 0x18f, "explicit display options update the targeted ActiveX settings");
+        RdpOptions.Apply(client, wrappers, target with { RdpPerformance = new(32, true, true, true, false, false) });
+        Require(client.GetInt32("ColorDepth") == 32 && settings.GetInt32("BitmapPeristence") != 0
+            && settings.GetInt32("PerformanceFlags") == unrelatedFlags, "reversing appearance options preserves unrelated bits");
+        foreach (var depth in new[] { 8, 15, 16, 24, 32 })
+        {
+            RdpOptions.Apply(client, wrappers, target with { RdpPerformance = new(ColorDepth: depth) });
+            Require(client.GetInt32("ColorDepth") == depth && settings.GetInt32("PerformanceFlags") == unrelatedFlags,
+                $"{depth}-bit color is set independently of the performance flags");
+        }
+        Console.WriteLine("PASS ActiveX color depths, persistent bitmap caching and desktop appearance flags");
     }
 
     private static void Require(bool condition, string description)

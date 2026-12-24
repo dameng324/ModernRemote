@@ -6,6 +6,7 @@ namespace ModernRemote.Sessions;
 internal static class RdpOptions
 {
     internal const int ConnectionTimeoutSeconds = 60;
+    private const int DisableWallpaper = 0x01, DisableThemes = 0x08, EnableFontSmoothing = 0x80, EnableDesktopComposition = 0x100;
 
     internal static void Apply(Automation client, ComWrappers wrappers, ConnectionTarget target,
         string? hostPassword = null, string? gatewayPassword = null, (int Width, int Height)? viewport = null)
@@ -33,6 +34,7 @@ internal static class RdpOptions
             settings.PutBoolean("RedirectPorts", target.RedirectPorts);
             settings.PutBoolean("RedirectSmartCards", target.RedirectSmartCards);
             settings.PutUInt32("AudioQualityMode", (uint)target.RdpAudioQuality);
+            ApplyPerformance(client, settings, target.RdpPerformance);
         }
 
         using (var secured = client.GetObject("SecuredSettings2", wrappers))
@@ -57,6 +59,32 @@ internal static class RdpOptions
             ApplyGatewayAuthentication(client, wrappers, target, hostPassword, gatewayPassword);
         }
     }
+
+    private static void ApplyPerformance(Automation client, Automation settings, RdpPerformance performance)
+    {
+        if (performance.ColorDepth is { } depth)
+            client.PutInt32("ColorDepth", depth);
+        if (performance.CacheBitmaps is { } cache)
+            // The automation type library uses this spelling of BitmapPersistence.
+            settings.PutInt32("BitmapPeristence", cache ? 1 : 0);
+
+        if (performance is { Wallpaper: null, Themes: null, FontSmoothing: null, DesktopComposition: null })
+            return;
+
+        var flags = settings.GetInt32("PerformanceFlags");
+        flags = SetFlag(flags, DisableWallpaper, !performance.Wallpaper);
+        flags = SetFlag(flags, DisableThemes, !performance.Themes);
+        flags = SetFlag(flags, EnableFontSmoothing, performance.FontSmoothing);
+        flags = SetFlag(flags, EnableDesktopComposition, performance.DesktopComposition);
+        settings.PutInt32("PerformanceFlags", flags);
+    }
+
+    private static int SetFlag(int flags, int mask, bool? enabled) => enabled switch
+    {
+        true => flags | mask,
+        false => flags & ~mask,
+        null => flags,
+    };
 
     private static void ApplyGatewayAuthentication(Automation client, ComWrappers wrappers, ConnectionTarget target,
         string? hostPassword, string? gatewayPassword)

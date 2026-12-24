@@ -177,10 +177,13 @@ try
     var displayXml = Path.Combine(directory.FullName, "display.xml");
     File.WriteAllText(displayXml, """
         <Connections>
-          <Node Type="Container" Name="Desktop displays" ConnectToConsole="True" Resolution="Res1440x900" AutomaticResize="False">
+          <Node Type="Container" Name="Desktop displays" ConnectToConsole="True" Resolution="Res1440x900" AutomaticResize="False"
+                Colors="Colors24Bit" CacheBitmaps="True" DisplayWallpaper="False" DisplayThemes="False" EnableFontSmoothing="True" EnableDesktopComposition="True">
             <Node Type="Connection" Name="Inherited" InheritUseConsoleSession="True" ConnectToConsole="False"
-                  InheritResolution="True" Resolution="FitToWindow" InheritAutomaticResize="True" AutomaticResize="True"/>
-            <Node Type="Connection" Name="Override" ConnectToConsole="False" Resolution="SmartSize" AutomaticResize="True"/>
+                  InheritResolution="True" Resolution="FitToWindow" InheritAutomaticResize="True" AutomaticResize="True"
+                  Colors="Colors32Bit" InheritColors="True" CacheBitmaps="False" InheritCacheBitmaps="True"/>
+            <Node Type="Connection" Name="Override" ConnectToConsole="False" Resolution="SmartSize" AutomaticResize="True"
+                  Colors="Colors256" CacheBitmaps="False" DisplayWallpaper="True" DisplayThemes="True" EnableFontSmoothing="False" EnableDesktopComposition="False"/>
             <Node Type="Connection" Name="Fullscreen" Resolution="Fullscreen"/>
             <Node Type="Connection" Name="Unrecognized resolution" Resolution="Res12x0"/>
           </Node>
@@ -191,26 +194,36 @@ try
     var fixedTarget = ConnectionStore.Resolve(displayEntries[1], displayEntries);
     Require(fixedTarget.RdpDisplay == new RdpDisplay(RdpDisplayMode.Fixed, 1440, 900) &&
         fixedTarget.RdpAdminSession && !fixedTarget.RdpAutomaticResize, "XML aliases and display inheritance");
+    Require(fixedTarget.RdpPerformance == new RdpPerformance(24, true, false, false, true, true), "XML display performance migration and inheritance");
     var scaledTarget = ConnectionStore.Resolve(displayEntries[2], displayEntries);
     Require(scaledTarget.RdpDisplay.Mode == RdpDisplayMode.SmartSize && !scaledTarget.RdpDisplay.FitsWindow &&
         !scaledTarget.RdpAdminSession && scaledTarget.RdpAutomaticResize, "XML explicit admin and display overrides");
+    Require(scaledTarget.RdpPerformance == new RdpPerformance(8, false, true, true, false, false), "XML display performance overrides");
     Require(ConnectionStore.Resolve(displayEntries[3], displayEntries).RdpDisplay.Mode == RdpDisplayMode.Fullscreen, "XML fullscreen");
     Require(displayDiagnostics.Messages.Single().Contains("桌面尺寸无法识别") &&
         ConnectionStore.Resolve(displayEntries[4], displayEntries).RdpDisplay == fixedTarget.RdpDisplay, "invalid XML size reports inherited fallback");
     var displayCsv = Path.Combine(directory.FullName, "display.csv");
-    File.WriteAllText(displayCsv, "Name;Id;Parent;NodeType;Hostname;Protocol;UseConsoleSession;InheritUseConsoleSession;Resolution;InheritResolution;AutomaticResize;InheritAutomaticResize\n"
-        + "Folder;1;;Container;;RDP;True;False;Res3840x2160;False;False;False\n"
-        + "Desktop;2;1;Connection;localhost;RDP;False;True;FitToWindow;True;True;True\n");
-    var importedDisplays = ConnectionCsv.Read(displayCsv, []).Select(row => row.Entry).ToList();
+    File.WriteAllText(displayCsv, "Name;Id;Parent;NodeType;Hostname;Protocol;UseConsoleSession;InheritUseConsoleSession;Resolution;InheritResolution;AutomaticResize;InheritAutomaticResize;Colors;InheritColors;DisplayWallpaper;InheritDisplayWallpaper;EnableFontSmoothing;CacheBitmaps;DisplayThemes;EnableDesktopComposition\n"
+        + "Folder;1;;Container;;RDP;True;False;Res3840x2160;False;False;False;32;False;False;False;True;True;False;True\n"
+        + "Desktop;2;1;Connection;localhost;RDP;False;True;FitToWindow;True;True;True;Colors16Bit;True;True;True;False;False;True;False\n"
+        + "Invalid;3;1;Connection;localhost;RDP;;;;;;;12;False;Unknown;False;;;;\n");
+    var csvDisplayDiagnostics = new ImportDiagnostics();
+    var importedDisplays = ConnectionCsv.Read(displayCsv, [], csvDisplayDiagnostics).Select(row => row.Entry).ToList();
     recoveryStore.Save(new(importedDisplays));
     var savedDisplays = recoveryStore.Load(out _).Entries;
     var csvDisplay = ConnectionStore.Resolve(savedDisplays[1], savedDisplays);
     Require(csvDisplay.RdpDisplay == new RdpDisplay(RdpDisplayMode.Fixed, 3840, 2160) &&
         csvDisplay.RdpAdminSession && !csvDisplay.RdpAutomaticResize, "CSV named settings survive round trip");
+    Require(csvDisplay.RdpPerformance == new RdpPerformance(32, false, false, true, false, false), "CSV graphics settings survive JSON round trip");
+    Require(csvDisplayDiagnostics.Messages.Any(message => message.Contains("颜色深度无法识别"))
+        && csvDisplayDiagnostics.Messages.Any(message => message.Contains("桌面壁纸设置无法识别"))
+        && savedDisplays[2].RdpPerformance == default, "invalid CSV graphics options report inherited fallback");
     Require(ConnectionStore.Resolve(child, [child]).RdpDisplay.FitsWindow &&
         ConnectionStore.Resolve(child, [child]).RdpAutomaticResize, "legacy JSON without display fields keeps dynamic sizing");
+    Require(ConnectionStore.Resolve(child, [child]).RdpPerformance == default, "legacy ModernRemote profiles keep the control graphics defaults");
     Reject(() => recoveryStore.Save(new([child with { Parent = null, RdpDisplay = new(RdpDisplayMode.Fixed, -1, 0) }])));
-    Console.WriteLine("PASS XML and CSV RDP resolution, automatic resizing, administration and JSON round trip");
+    Reject(() => recoveryStore.Save(new([child with { Parent = null, RdpPerformance = new(ColorDepth: 12) }])));
+    Console.WriteLine("PASS XML and CSV RDP display, graphics, administration and JSON round trip");
 
     var audioXml = Path.Combine(directory.FullName, "audio.xml");
     File.WriteAllText(audioXml, """
@@ -355,6 +368,8 @@ try
         Require(upstreamChild.User is null && ConnectionStore.Resolve(upstreamChild, upstream).User == "userFolder2", "upstream username inheritance");
         Require(upstreamChild.RdpAudioPlayback == RdpAudioPlayback.Disabled && upstreamChild.RdpAudioQuality == RdpAudioQuality.Dynamic,
             "upstream v2.6 silent playback and dynamic quality are preserved");
+        Require(upstreamChild.RdpPerformance == new RdpPerformance(16, false, false, false, false, false),
+            "upstream v2.6 desktop appearance and bitmap cache settings are preserved");
         var upstreamExport = Path.Combine(directory.FullName, "upstream.json");
         ConnectionStore.Write(upstreamExport, new(upstream));
         Require(upstream.SequenceEqual(ConnectionStore.Read(upstreamExport).Entries), "upstream import round trip");

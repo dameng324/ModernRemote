@@ -305,6 +305,19 @@
                                         <AwAUI.UI.Button class="command editor-audio-playback" @onclick="_ => Perform(() => draft.AudioPlayback = NextAudioPlayback(draft.AudioPlayback))">@editor.AudioPlayback</AwAUI.UI.Button>
                                         <AwAUI.UI.Button class="command editor-audio-quality" @onclick="_ => Perform(() => draft.AudioQuality = NextAudioQuality(draft.AudioQuality))">@editor.AudioQuality</AwAUI.UI.Button>
                                     </div>
+                                    <AwAUI.UI.Button class="command editor-performance" aria-expanded="@(draft.EditingRdpPerformance ? "true" : "false")"
+                                        @onclick="_ => Perform(() => draft.EditingRdpPerformance = !draft.EditingRdpPerformance)">@(draft.EditingRdpPerformance ? "收起画质与性能" : "画质与性能")</AwAUI.UI.Button>
+                                    @if (editor.Performance is { } performance)
+                                    {
+                                        <div class="dialog-actions">
+                                            <AwAUI.UI.Button class="command editor-color-depth" @onclick="_ => Perform(() => draft.Performance = draft.Performance with { ColorDepth = NextColorDepth(draft.Performance.ColorDepth) })">@($"颜色深度 · {performance.ColorDepth}")</AwAUI.UI.Button>
+                                            <AwAUI.UI.Button class="command editor-cache-bitmaps" @onclick="_ => Perform(() => draft.Performance = draft.Performance with { CacheBitmaps = Next(draft.Performance.CacheBitmaps) })">@($"位图缓存 · {performance.CacheBitmaps}")</AwAUI.UI.Button>
+                                            <AwAUI.UI.Button class="command editor-wallpaper" @onclick="_ => Perform(() => draft.Performance = draft.Performance with { Wallpaper = Next(draft.Performance.Wallpaper) })">@($"桌面壁纸 · {performance.Wallpaper}")</AwAUI.UI.Button>
+                                            <AwAUI.UI.Button class="command editor-visual-themes" @onclick="_ => Perform(() => draft.Performance = draft.Performance with { Themes = Next(draft.Performance.Themes) })">@($"视觉主题 · {performance.Themes}")</AwAUI.UI.Button>
+                                            <AwAUI.UI.Button class="command editor-font-smoothing" @onclick="_ => Perform(() => draft.Performance = draft.Performance with { FontSmoothing = Next(draft.Performance.FontSmoothing) })">@($"字体平滑 · {performance.FontSmoothing}")</AwAUI.UI.Button>
+                                            <AwAUI.UI.Button class="command editor-desktop-composition" @onclick="_ => Perform(() => draft.Performance = draft.Performance with { DesktopComposition = Next(draft.Performance.DesktopComposition) })">@($"桌面合成 · {performance.DesktopComposition}")</AwAUI.UI.Button>
+                                        </div>
+                                    }
                                 }
                                 @if (editor.Effective.Protocol == "SSH" || draft.Entry.Folder)
                                 {

@@ -74,6 +74,7 @@ internal static class ConnectionCsv
                 RdpServerAuthentication = ConnectionImport.ReadRdpServerAuthentication(Value("RDPAuthenticationLevel"), diagnostics),
                 RdpAudioPlayback = ConnectionImport.ReadRdpAudioPlayback(Value("RedirectSound"), diagnostics),
                 RdpAudioQuality = ConnectionImport.ReadRdpAudioQuality(Value("SoundQuality"), diagnostics),
+                RdpPerformance = ConnectionImport.ReadRdpPerformance(Value, diagnostics),
                 Gateway = Value("RDGatewayHostname")?.Trim(),
                 GatewayMode = ConnectionImport.ReadGatewayMode(Value("RDGatewayUsageMethod"), diagnostics),
                 GatewayAuthentication = gatewayAuth,

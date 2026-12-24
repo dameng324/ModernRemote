@@ -93,6 +93,12 @@ NativeAOT 可执行文件的 `dumpbin /dependents` 匹配 Windows 系统 DLL，�
 - Headless MCP 使用导入的测试连接，在 `1180 × 940` 检查无障碍树中的目录继承和有效值，在 `820 × 590` 滚动到播放选项并保存覆盖。导出 JSON 核对保存后的设置。截图为 `artifacts/workspace-rdp-audio-wide.png` 和 `artifacts/workspace-rdp-audio-compact.png`。
 - `RdpOptionsProbe` 在 Windows 11 x64 的普通 .NET 和 NativeAOT 进程中分别设置并回读 ActiveX 的三种播放位置和三档音质。实际声音输出及服务端策略仍需在 Windows RDP 会话中验收。
 
+## RDP 画质与性能
+
+- 连接文件回归通过上游 v2.6 XML 样例及合成 XML、CSV，核对了常用色深、持久位图缓存、桌面壁纸、视觉主题、字体平滑及桌面合成。覆盖逐项继承、显式覆盖、无法识别的值和 JSON 保存回读。 [mRemoteNG v1.76.20 RDP 设置](https://github.com/mRemoteNG/mRemoteNG/blob/068f5942e73a0b4e3c461d861216788ac5a4958a/mRemoteV1/Connection/Protocol/RDP/RdpProtocol.cs)
+- Headless MCP 在 `1180 × 940` 核对继承来源，在 `820 × 590` 修改色深、缓存和字体平滑并保存，导出 JSON 后核对覆盖值。截图为 `artifacts/workspace-rdp-performance-wide.png` 和 `artifacts/workspace-rdp-performance-compact.png`。
+- Windows 11 x64 上，普通 .NET 和 NativeAOT 的 `RdpOptionsProbe` 均设置及回读五档色深、缓存开关和四个视觉效果位，并核对无配置的连接保留控件默认设置，以及修改选项时保留其他性能位。实际显示效果还要在 Windows RDP 服务端验收。 [Windows ActiveX 性能位](https://learn.microsoft.com/en-us/windows/win32/termserv/imsrdpclientadvancedsettings-performanceflags)
+
 ## 会话缩放与全屏
 
 - Windows 11 x64 的普通 .NET 和 NativeAOT 发布产物均通过回环同时连接 xrdp Xorg 和 OpenSSH。调整窗口及进出全屏时，核对了原生子窗口的可见性，并从端点读取尺寸。RDP 远端分辨率依次为 `640 × 480`、`792 × 585`、`3818 × 1916`、`792 × 585`。SSH 在宽、窄窗口的 PTY 行列数从 `40 × 109` 更新为 `19 × 44`，全屏和恢复时分别读到 `86 × 315` 和 `26 × 63`。两端服务各记录一次登录。

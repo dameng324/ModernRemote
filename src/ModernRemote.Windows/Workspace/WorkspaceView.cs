@@ -273,6 +273,20 @@ public sealed partial class WorkspacePage
         if (draft.AudioQuality is null)
             audioQuality = $"{SourceOf(item => item.RdpAudioQuality.HasValue)} · {audioQuality}";
 
+        RdpPerformanceEditor? performance = null;
+        if (draft.EditingRdpPerformance)
+        {
+            string PerformanceFlag(Func<RdpPerformance, bool?> read) => read(effective.RdpPerformance) is { } applicable
+                ? Flag(read(draft.Performance), applicable, SourceOf(item => read(item.RdpPerformance).HasValue))
+                : "由 Windows 决定";
+            var depth = effective.RdpPerformance.ColorDepth is { } bits ? $"{bits} 位" : "由 Windows 决定";
+            if (draft.Performance.ColorDepth is null && effective.RdpPerformance.ColorDepth.HasValue)
+                depth = $"{SourceOf(item => item.RdpPerformance.ColorDepth.HasValue)} · {depth}";
+            performance = new(depth, PerformanceFlag(settings => settings.CacheBitmaps), PerformanceFlag(settings => settings.Wallpaper),
+                PerformanceFlag(settings => settings.Themes), PerformanceFlag(settings => settings.FontSmoothing),
+                PerformanceFlag(settings => settings.DesktopComposition));
+        }
+
         return new(entry, effective, known, title, $"目录 · {_data.Entries.FolderPath(draft.Parent)}",
             draft.Protocol ?? $"{SourceOf(item => item.Protocol is not null)} · {effective.Protocol}",
             $"{SourceOf(item => item.Port.HasValue)} · {effective.Port}", passwordLabel,
@@ -294,7 +308,7 @@ public sealed partial class WorkspacePage
                     + (effective.RdpDisplay.Mode == RdpDisplayMode.Fixed ? $" {effective.RdpDisplay.Width}×{effective.RdpDisplay.Height}" : ""),
             $"自动调整分辨率 · {Flag(draft.AutomaticResize, effective.RdpAutomaticResize, SourceOf(item => item.RdpAutomaticResize.HasValue))}",
             $"管理会话 · {Flag(draft.AdminSession, effective.RdpAdminSession, SourceOf(item => item.RdpAdminSession.HasValue))}",
-            $"声音播放 · {audioPlayback}", $"本地播放音质 · {audioQuality}",
+            $"声音播放 · {audioPlayback}", $"本地播放音质 · {audioQuality}", performance,
             $"剪贴板 · {Flag(draft.Clipboard, effective.RedirectClipboard, SourceOf(item => item.RedirectClipboard.HasValue))}",
             $"驱动器 · {Flag(draft.Drives, effective.RedirectDrives, SourceOf(item => item.RedirectDrives.HasValue))}",
             $"打印机 · {Flag(draft.Printers, effective.RedirectPrinters, SourceOf(item => item.RedirectPrinters.HasValue))}",
@@ -316,6 +330,16 @@ public sealed partial class WorkspacePage
         RdpDisplayMode.SmartSize => "智能缩放",
         RdpDisplayMode.Fullscreen => "连接时全屏",
         _ => "随窗口",
+    };
+
+    private static int? NextColorDepth(int? depth) => depth switch
+    {
+        32 => 24,
+        24 => 16,
+        16 => 15,
+        15 => 8,
+        8 => null,
+        _ => 32,
     };
 
     private static string ServerAuthenticationLabel(RdpServerAuthentication mode)
@@ -443,11 +467,13 @@ public sealed partial class WorkspacePage
 
     private sealed record TreeRow(ConnectionEntry Entry, string Style, string Caption, bool Selected, string? Expanded);
     private sealed record FieldDescription(string Hint, string Label, string Effective);
+    private sealed record RdpPerformanceEditor(string ColorDepth, string CacheBitmaps, string Wallpaper,
+        string Themes, string FontSmoothing, string DesktopComposition);
     private sealed record EditorDescription(ConnectionEntry Entry, ConnectionTarget Effective, bool Known, string Title,
         string Location, string Protocol, string PortHint, string PasswordLabel, FieldDescription Host, FieldDescription User,
         FieldDescription Domain, FieldDescription Gateway, FieldDescription RdpLoadBalanceInfo, string ServerAuthentication, string GatewayMode, string GatewayAuthentication,
         string GatewayPasswordLabel, FieldDescription GatewayUser, FieldDescription GatewayDomain, FieldDescription SshHostKey,
         FieldDescription PuttySession,
-        string DisplayMode, string AutomaticResize, string AdminSession, string AudioPlayback, string AudioQuality,
+        string DisplayMode, string AutomaticResize, string AdminSession, string AudioPlayback, string AudioQuality, RdpPerformanceEditor? Performance,
         string Clipboard, string Drives, string Printers, string Ports, string SmartCards, string Keys);
 }

@@ -518,13 +518,14 @@ public sealed partial class WorkspacePage
         internal RdpDisplayMode? DisplayMode = entry.RdpDisplay?.Mode;
         internal RdpAudioPlayback? AudioPlayback = entry.RdpAudioPlayback;
         internal RdpAudioQuality? AudioQuality = entry.RdpAudioQuality;
+        internal RdpPerformance Performance = entry.RdpPerformance;
         internal string DisplaySize = entry.RdpDisplay is { Mode: RdpDisplayMode.Fixed } size ? $"{size.Width}×{size.Height}" : "1280×800";
         internal bool? AutomaticResize = entry.RdpAutomaticResize, AdminSession = entry.RdpAdminSession;
         internal RdpGatewayMode? GatewayMode = entry.GatewayMode;
         internal RdpGatewayAuthentication? GatewayAuthentication = entry.GatewayAuthentication;
         internal bool? Clipboard = entry.RedirectClipboard, Drives = entry.RedirectDrives, Printers = entry.RedirectPrinters,
             Ports = entry.RedirectPorts, SmartCards = entry.RedirectSmartCards, Keys = entry.RedirectKeys;
-        internal bool Advanced, ChoosingParent, EditingRdpLoadBalanceInfo;
+        internal bool Advanced, ChoosingParent, EditingRdpLoadBalanceInfo, EditingRdpPerformance;
         internal bool RememberPassword;
         internal PasswordChoice PasswordSource;
         internal string GatewayPassword = "";
@@ -560,6 +561,7 @@ public sealed partial class WorkspacePage
                 RdpServerAuthentication = ServerAuthentication,
                 RdpAudioPlayback = AudioPlayback,
                 RdpAudioQuality = AudioQuality,
+                RdpPerformance = Performance,
                 GatewayAuthentication = GatewayAuthentication, GatewayUser = GatewayUser?.Trim(), GatewayDomain = GatewayDomain?.Trim(),
                 GatewayCredential = GatewayPasswordSource == PasswordChoice.Original ? Entry.GatewayCredential : null,
                 GatewayRequiresPassword = GatewayPasswordSource == PasswordChoice.Original && Entry.GatewayRequiresPassword,

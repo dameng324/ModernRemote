@@ -133,8 +133,9 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
 
         xml = root / 'artifacts' / 'workspace-mremoteng-test.xml'
         xml.write_text('''<Connections ConfVersion="2.6">
-          <Node Name="Protected folder" Type="Container" Protocol="RDP" Hostname="inherited.example.test" Password="protected-fixture" RedirectSound="DoNotPlay" SoundQuality="High" Expanded="False">
-            <Node Name="Build desktop" Type="Connection" Hostname="build.example.test" InheritHostname="True" InheritPassword="True" InheritRedirectSound="True" InheritSoundQuality="True" />
+          <Node Name="Protected folder" Type="Container" Protocol="RDP" Hostname="inherited.example.test" Password="protected-fixture" RedirectSound="DoNotPlay" SoundQuality="High" Expanded="False"
+                Colors="Colors24Bit" CacheBitmaps="False" DisplayWallpaper="False" DisplayThemes="True" EnableFontSmoothing="True" EnableDesktopComposition="False">
+            <Node Name="Build desktop" Type="Connection" Hostname="build.example.test" InheritHostname="True" InheritPassword="True" InheritRedirectSound="True" InheritSoundQuality="True" Colors="Colors16Bit" InheritColors="True" />
             <Node Name="QA desktop" Type="Connection" Hostname="qa.example.test" InheritPassword="True" />
             <Node Name="Open desktop" Type="Connection" Hostname="" Password="" />
           </Node>
@@ -604,6 +605,33 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         single_copy = exported_entry('Migrated; server（副本）')
         assert single_copy['Parent'] == source_folder['Id'] and single_copy['Credential'] == source_entry['Credential']
         shot('workspace-duplicate-wide.png')
+
+        tool('click', target='.connection-search')
+        tool('press_key', key='Ctrl+A')
+        tool('type_text', target='.connection-search', text='Build desktop')
+        connection_action('Build desktop')
+        tool('click', target='.advanced-options')
+        scroll_dialog_end()
+        tool('click', target='.editor-performance')
+        scroll_dialog_end()
+        graphics = json.loads(tool('get_accessibility_tree')['content'][0]['text'])['a11yNodes']
+        names = {node.get('name') for node in graphics if node['role'] == 'button'}
+        assert {'颜色深度 · Protected folder · 24 位', '位图缓存 · Protected folder · 关闭',
+                '桌面壁纸 · Protected folder · 关闭', '字体平滑 · Protected folder · 开启'}.issubset(names)
+        shot('workspace-rdp-performance-wide.png')
+        tool('resize', width=820, height=590)
+        scroll_dialog_end()
+        tool('click', target='.editor-color-depth')
+        tool('click', target='.editor-cache-bitmaps')
+        tool('click', target='.editor-font-smoothing')
+        tool('click', target='.editor-font-smoothing')
+        assert '颜色深度 · 32 位' in read() and '字体平滑 · 关闭' in read()
+        editor_chrome(590)
+        shot('workspace-rdp-performance-compact.png')
+        tool('click', target='.save-connection')
+        graphics = exported_entry('Build desktop')['RdpPerformance']
+        assert graphics['ColorDepth'] == 32 and graphics['CacheBitmaps'] is True and graphics['FontSmoothing'] is False
+        assert graphics['Wallpaper'] is None and graphics['Themes'] is None and graphics['DesktopComposition'] is None
         logs = tool('get_console_logs')['content']
         (root / 'artifacts' / 'workspace-console-logs.json').write_text(json.dumps(logs, ensure_ascii=False), encoding='utf-8')
         print('PASS workspace, reconnect, inheritance, RDP controls, display settings and credential consent lifecycle')
