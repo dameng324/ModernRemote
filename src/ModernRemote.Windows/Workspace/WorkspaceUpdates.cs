@@ -109,8 +109,6 @@ public sealed partial class WorkspacePage
             return;
         if (SessionAuthenticationPending)
             throw new InvalidOperationException("请先完成 Windows 的远程桌面验证，再安装更新。");
-        if (_putty.Trim() != (_data.PuttyPath ?? ""))
-            Commit(_data with { PuttyPath = _putty.Trim() });
         downloaded.StartInstaller(Environment.ProcessId);
         _window.Close();
     }

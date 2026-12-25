@@ -3,7 +3,6 @@
 [CmdletBinding()]
 param(
     [string]$Version = '0.0.0-preview',
-    [string]$PuTTYPath,
     [string]$OutputDirectory = (Join-Path $PSScriptRoot '../artifacts/release'),
     [string]$CompilerPath
 )
@@ -28,7 +27,7 @@ $stage = (New-Item -ItemType Directory -Path (Join-Path $output ('.modernremote-
 $payload = Join-Path $stage 'payload'
 $name = "ModernRemote-$Version-win-x64-setup.exe"
 try {
-    $package = & (Join-Path $PSScriptRoot 'Build-WindowsPackage.ps1') -Version $Version -PuTTYPath $PuTTYPath -OutputDirectory $stage
+    $package = & (Join-Path $PSScriptRoot 'Build-WindowsPackage.ps1') -Version $Version -OutputDirectory $stage
     Expand-Archive -LiteralPath $package.Path -DestinationPath $payload
     & $CompilerPath /Qp "/DAppVersion=$Version" "/DPayloadDir=$payload" "/O$stage" (Join-Path $PSScriptRoot 'ModernRemote.iss') | Out-Host
     if ($LASTEXITCODE -ne 0) { throw "Inno Setup compilation failed with exit code $LASTEXITCODE." }

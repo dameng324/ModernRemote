@@ -1,6 +1,6 @@
 # ModernRemote
 
-ModernRemote 是面向 Windows 11 x64 的远程连接管理器。正式应用使用 .NET 11 和 AwAUI，提供自绘标题栏、连接树、快速连接、会话标签和属性编辑。RDP 在主进程内通过 ATL 与源生成 COM 托管 Windows 自带的 ActiveX。SSH 使用嵌入式 PuTTYNG。
+ModernRemote 是面向 Windows 11 x64 的远程连接管理器。应用使用 .NET 11 和 AwAUI，提供连接树、快速连接、会话标签和属性编辑。RDP 通过 ATL 与源生成 COM 托管 Windows ActiveX，原生终端通过 Windows ConPTY 运行本地 Shell 或 OpenSSH。
 
 界面用 `.awaui` 声明原生控件，布局用 Tailwind CSS 工具类。按钮、输入框和表单行通过 `@apply` 复用样式，深浅主题和悬停状态在工作区样式表维护。Tailwind 由 AwAUI 随 .NET 项目一起编译，界面在桌面原生渲染。 [.awaui 工作区](src/ModernRemote.Windows/Workspace/WorkspacePage.awaui) · [样式表](src/ModernRemote.Windows/Workspace/workspace.css)
 
@@ -19,9 +19,9 @@ ModernRemote 是面向 Windows 11 x64 的远程连接管理器。正式应用使
 dotnet run --project src/ModernRemote.Windows/ModernRemote.Windows.csproj
 ```
 
-使用 SSH 时，在设置里选择 PuTTYNG 的路径，也可以把 `PuTTYNG.exe` 放在应用同目录。连接配置保存在 `%LOCALAPPDATA%\ModernRemote`。在属性中勾选「记住新密码」可将密码存进当前用户的 Windows 凭据管理器。之后点击查看或复制，需经 Windows Hello 验证。
+从「＋ → 新建连接」或「＋ → 临时连接」选择「终端」，填写 `powershell`、`cmd` 或 `ssh workbox` 等启动命令，起始目录可选。SSH 由 Windows OpenSSH 客户端处理，配置密钥和 `~/.ssh/config` 后可通过别名免交互登录。
 
-终端连接的高级选项可以引用当前 Windows 用户已保存的 PuTTY 会话。导入 mRemoteNG XML 或 CSV 时会保留各连接原来使用的会话名称。换电脑后，先在 PuTTY 中保存同名会话。连接使用 ModernRemote 中的主机、端口和用户名。旧 Telnet、Rlogin 和 RAW 条目可以保留及导出，属于未支持的协议。
+连接配置保存在 `%LOCALAPPDATA%\ModernRemote`。旧 SSH 条目会迁移为终端命令，保留名称、目录和原凭据引用。依赖 PuTTY 会话或旧主机指纹的连接需要在属性页核对。RDP 可以在属性中保存密码，已有密码的查看和复制由 Windows Hello 验证。旧 Telnet、Rlogin 和 RAW 条目可以保留及导出，属于未支持的协议。
 
 RDP 高级选项可以指定网关认证来源。选择独立网关凭据时，网关账户和密码可与远程主机分别设置。保存的网关密码也通过 Windows Hello 验证后查看或复制。
 
@@ -57,13 +57,13 @@ RDP 默认在 Windows 无法验证服务器身份时询问。可在高级选项�
 
 需要补填密码、继续用 mRemoteNG 打开其他协议，或有已识别的设置无法迁移时，应用会显示导入结果。导入失败会在文件选择页显示原因。
 
-安装 Visual Studio C++ 生成工具及 14.51 或更新版本的 x64 Visual C++ 可再分发组件后，在 PowerShell 7 中可生成 `artifacts/ModernRemote-win-x64-validation.zip`。解压后运行 `ModernRemote.exe`。包内含校验过的 PuTTYNG、其所需的 `vcruntime140.dll`、构建信息及第三方许可。
+安装 Visual Studio C++ 生成工具后，在 PowerShell 7 中可生成 `artifacts/ModernRemote-win-x64-validation.zip`。解压后运行 `ModernRemote.exe`。包内含 NativeAOT 应用、构建信息和第三方许可。
 
 ```powershell
 pwsh -NoProfile -File build/Build-WindowsPackage.ps1
 ```
 
-可用 `-PuTTYPath` 传入本地的同版本 PuTTYNG 文件，省去下载。脚本仍会核对发布摘要。仅生成 NativeAOT 程序和调试符号时，可直接发布项目。
+仅生成 NativeAOT 程序和调试符号时，可直接发布项目。
 
 ```powershell
 dotnet publish src/ModernRemote.Windows/ModernRemote.Windows.csproj -c Release -r win-x64 -p:PublishAot=true -o artifacts/ModernRemote-aot
@@ -89,4 +89,4 @@ dotnet tool restore
 dotnet tool run awaui debug mcp --project src/ModernRemote.Windows/ModernRemote.Windows.csproj --headless --no-watch
 ```
 
-[mRemoteNG](https://github.com/mRemoteNG/mRemoteNG) 提供已有的连接管理实现，[AwAUI](https://github.com/AwAUI/AwAUI) 提供界面框架，[PuTTYNG](https://github.com/mRemoteNG/PuTTYNG) 提供可嵌入的终端。
+[mRemoteNG](https://github.com/mRemoteNG/mRemoteNG) 提供原始连接格式参考，[AwAUI](https://github.com/AwAUI/AwAUI) 提供界面框架，[XTerm.NET](https://www.nuget.org/packages/XTerm.NET/3.0.6) 提供 VT 解析和终端网格。

@@ -22,6 +22,8 @@ public sealed partial class WorkspacePage
     private ConnectionDraft? _draft;
     private string _search = "";
     private string _quick = "";
+    private string _quickTerminal = "";
+    private string _quickDirectory = "";
     private string _quickProtocol = "RDP";
     private bool _choosingQuickProtocol;
     private bool _quickDialog;
@@ -34,7 +36,6 @@ public sealed partial class WorkspacePage
     private bool _plaintextExport;
     private CancellationTokenSource? _exportVerification;
     private ImportResult? _importResult;
-    private string _putty;
     private bool _settings;
 
     internal WorkspacePage(Window window, bool preview)
@@ -42,15 +43,15 @@ public sealed partial class WorkspacePage
         _window = window;
         _preview = preview;
         _store = new(Environment.GetEnvironmentVariable("MODERNREMOTE_DATA_DIR")
-            ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ModernRemote"), independent: true);
+            ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ModernRemote"),
+            independent: true, upgrade: TerminalMigration.Upgrade);
         _credentials = preview ? new PreviewCredentials() : new WindowsCredentials(() => Owner);
-        _putty = "";
         if (preview)
         {
             var group = new ConnectionEntry(Guid.NewGuid(), null, true, "开发环境");
             _data = new([group,
                 new(Guid.NewGuid(), group.Id, false, "Windows 工作站") { Protocol = "RDP", Host = "desktop.example.test" },
-                new(Guid.NewGuid(), group.Id, false, "部署服务器") { Protocol = "SSH", Host = "ssh.example.test", User = "deploy" }]) { IndependentConnections = true };
+                new(Guid.NewGuid(), group.Id, false, "部署服务器") { Protocol = ConnectionTarget.TerminalProtocol, TerminalCommand = "ssh deploy@ssh.example.test" }]) { IndependentConnections = true };
             return;
         }
 
@@ -67,7 +68,6 @@ public sealed partial class WorkspacePage
             _notice = $"连接文件读取失败。{e.Message} 本次修改会保存到 {recovery}。";
             _store = new(recovery, independent: true);
         }
-        _putty = Environment.GetEnvironmentVariable("MODERNREMOTE_PUTTYNG") ?? _data.PuttyPath ?? "";
     }
 
     private nint Owner => _window.TryGetPlatformHandle()?.Handle ?? 0;
@@ -385,7 +385,7 @@ public sealed partial class WorkspacePage
         {
             entries = extension switch
             {
-                ".xml" => ConnectionStore.Materialize(ConnectionImport.Read(path, ids, diagnostics)),
+                ".xml" => ConnectionStore.Materialize(ConnectionImport.Read(path, ids, diagnostics)).Select(TerminalMigration.ReviewImport).ToList(),
                 _ => throw new InvalidDataException("请选择 XML、CSV 或 JSON 连接文件。"),
             };
             Commit(_data with { Entries = [.. _data.Entries, .. entries] });
@@ -429,6 +429,7 @@ public sealed partial class WorkspacePage
             }
             if (!independent)
                 items = ConnectionStore.Materialize(items);
+            items = items.Select(TerminalMigration.ReviewImport).ToList();
             Commit(_data with { Entries = [.. _data.Entries, .. items] });
         }
         catch
@@ -447,7 +448,7 @@ public sealed partial class WorkspacePage
             summary += $"已迁移 {migratedPasswords} 个密码。";
         var connections = entries.Where(entry => !entry.Folder).Select(ConnectionStore.ResolveDirect).ToList();
         var details = new List<string>();
-        var needsPassword = connections.Where(target => target.RequiresPassword && ConnectionTarget.Supports(target.Protocol)).ToList();
+        var needsPassword = connections.Where(target => target.RequiresPassword && target.Protocol == "RDP").ToList();
         if (needsPassword.Count != 0)
         {
             var names = string.Join("、", needsPassword.Take(4).Select(target => target.Name));
@@ -459,9 +460,14 @@ public sealed partial class WorkspacePage
             && target.GatewayAuthentication == RdpGatewayAuthentication.Separate && target.GatewayRequiresPassword);
         if (needsGatewayPassword != 0)
             details.Add($"{needsGatewayPassword} 个连接需要重新输入 RD Gateway 密码。");
-        var namedPuttySessions = connections.Count(target => ConnectionTarget.UsesPutty(target.Protocol) && target.PuttySession.Length != 0);
-        if (namedPuttySessions != 0)
-            details.Add($"{namedPuttySessions} 个终端连接引用本机 PuTTY 会话，请在当前 Windows 用户下准备对应的已保存会话。");
+        var reviews = connections.Where(target => target.IsTerminal && (target.TerminalReview is not null || string.IsNullOrWhiteSpace(target.TerminalCommand))).ToList();
+        foreach (var target in reviews.Take(8))
+            details.Add($"{target.Name} · {TerminalMigration.ReviewMessage(target) ?? "请输入有效的终端启动命令。"}");
+        if (reviews.Count > 8)
+            details.Add($"另有 {reviews.Count - 8} 个终端配置待核对。");
+        var legacyPasswords = connections.Count(target => target.IsTerminal && (target.Credential.HasValue || target.RequiresPassword));
+        if (legacyPasswords > 0)
+            details.Add($"{legacyPasswords} 个终端原有密码，请使用 SSH 密钥或在终端登录时输入密码。");
         var unsupported = connections.Where(target => !ConnectionTarget.Supports(target.Protocol)).ToList();
         if (unsupported.Count != 0)
         {
@@ -476,6 +482,18 @@ public sealed partial class WorkspacePage
 
     private void QuickConnect()
     {
+        if (_quickProtocol == ConnectionTarget.TerminalProtocol)
+        {
+            var launch = TerminalLaunch.Parse(_quickTerminal, _quickDirectory);
+            Connect(new(Path.GetFileNameWithoutExtension(launch.Program), ConnectionTarget.TerminalProtocol, "", 0)
+            {
+                TerminalCommand = _quickTerminal,
+                TerminalWorkingDirectory = _quickDirectory,
+            });
+            _quickTerminal = _quickDirectory = "";
+            CloseDialog();
+            return;
+        }
         if (!Uri.TryCreate($"remote://{_quick.Trim()}", UriKind.Absolute, out var endpoint)
             || endpoint.Host.Length == 0 || endpoint.AbsolutePath != "/" || endpoint.Query.Length != 0 || endpoint.Fragment.Length != 0
             || endpoint.UserInfo.Contains(':'))
@@ -498,6 +516,8 @@ public sealed partial class WorkspacePage
         var tab = new OpenSession(Guid.NewGuid(), session, entryId);
         _sessions.Add(tab);
         _active = tab.Id;
+        if (session is TerminalSession)
+            _sessionAfterMenu = (tab, session.Focus);
         EnterRequestedFullscreen(target);
         _notice = "";
     }
@@ -506,6 +526,21 @@ public sealed partial class WorkspacePage
     {
         if (!ConnectionTarget.Supports(target.Protocol))
             throw new ArgumentException($"当前版本尚未接入 {target.Protocol}。");
+        if (target.IsTerminal)
+        {
+            if (TerminalMigration.ReviewMessage(target) is { } review)
+                throw new InvalidOperationException(review);
+            var launch = TerminalLaunch.Parse(target.TerminalCommand, target.TerminalWorkingDirectory);
+            if (!string.IsNullOrWhiteSpace(target.SshHostKey))
+            {
+                if (!IsOpenSsh(launch))
+                    throw new ArgumentException("核对旧主机指纹的终端连接需要使用 ssh 命令。");
+                launch = launch with { Arguments = $"-o StrictHostKeyChecking=yes {launch.Arguments}" };
+            }
+            var session = new TerminalSession(target, launch, _preview);
+            session.StateChanged += Refresh;
+            return session;
+        }
         if (target.Host.Length == 0 || target.Host.StartsWith('-') || target.Host.Any(char.IsWhiteSpace))
             throw new ArgumentException("请输入有效的主机地址。");
         if (target.Protocol == "RDP" && target.GatewayMode != RdpGatewayMode.Never && target.Gateway.Length == 0)
@@ -521,8 +556,6 @@ public sealed partial class WorkspacePage
             password = _credentials.Read(id) ?? throw new InvalidOperationException("保存的凭据已不存在，请在连接属性中重新输入密码。");
         if (password is null && target.RequiresPassword)
             throw new InvalidOperationException("请在连接属性中重新输入密码。");
-        if (target.Protocol == "SSH")
-            return new PuttySession(Owner, target, password, ResolvePutty());
         string? gatewayPassword = null;
         if (target.GatewayMode != RdpGatewayMode.Never && target.GatewayAuthentication == RdpGatewayAuthentication.Separate)
         {
@@ -535,12 +568,8 @@ public sealed partial class WorkspacePage
         return new RdpSession(Owner, target, password, gatewayPassword);
     }
 
-    private string ResolvePutty()
-    {
-        var local = Path.Combine(AppContext.BaseDirectory, "PuTTYNG.exe");
-        var path = _putty.Length != 0 ? _putty : local;
-        return File.Exists(path) ? Path.GetFullPath(path) : throw new FileNotFoundException("请在设置中指定 PuTTYNG.exe，或将它放在 ModernRemote.exe 同目录。");
-    }
+    private static bool IsOpenSsh(TerminalLaunch launch)
+        => Path.GetFileNameWithoutExtension(launch.Program).Equals("ssh", StringComparison.OrdinalIgnoreCase);
 
     private void CloseTab(OpenSession tab)
     {
@@ -552,7 +581,12 @@ public sealed partial class WorkspacePage
             _sessionMenu = null;
         _sessions.RemoveAt(index);
         if (_active == tab.Id)
-            _active = _sessions.Count == 0 ? null : _sessions[Math.Min(index, _sessions.Count - 1)].Id;
+        {
+            if (_sessions.Count == 0)
+                _active = null;
+            else
+                ActivateTab(_sessions[Math.Min(index, _sessions.Count - 1)]);
+        }
         tab.Session.Dispose();
         if (_sessions.Count == 0 && _full)
             ToggleFullScreen();
@@ -612,7 +646,8 @@ public sealed partial class WorkspacePage
         internal bool LoadCustomIcon = entry.LoadCustomIcon;
         internal string? Protocol = entry.Protocol, Host = entry.Host, User = entry.User, Domain = entry.Domain,
             Gateway = entry.Gateway, SshHostKey = entry.SshHostKey, GatewayUser = entry.GatewayUser, GatewayDomain = entry.GatewayDomain;
-        internal string? PuttySession = entry.PuttySession;
+        internal string? TerminalCommand = entry.TerminalCommand, TerminalWorkingDirectory = entry.TerminalWorkingDirectory;
+        internal bool TerminalHostConfirmed;
         internal string? RdpLoadBalanceInfo = entry.RdpLoadBalanceInfo;
         internal RdpServerAuthentication? ServerAuthentication = entry.RdpServerAuthentication;
         internal RdpDisplayMode? DisplayMode = entry.RdpDisplay?.Mode;
@@ -649,6 +684,18 @@ public sealed partial class WorkspacePage
             if (IdleMinutes is not null && RdpIdleTimeout.Parse(IdleMinutes) is null)
                 throw new ArgumentException(InvalidRdpIdleMinutes);
             var entry = Preview();
+            if (!entry.Folder && entry.Protocol == ConnectionTarget.TerminalProtocol)
+            {
+                var launch = TerminalLaunch.Parse(entry.TerminalCommand, entry.TerminalWorkingDirectory);
+                if (!string.IsNullOrWhiteSpace(entry.SshHostKey))
+                {
+                    if (!IsOpenSsh(launch))
+                        throw new ArgumentException("核对旧主机指纹的终端连接需要使用 ssh 命令。");
+                    if ((Entry.TerminalReview is not null || entry.TerminalCommand != Entry.TerminalCommand) && !TerminalHostConfirmed)
+                        throw new ArgumentException("请核对并确认旧 SSH 主机指纹。");
+                }
+                entry = entry with { TerminalReview = null };
+            }
             if (entry.RdpLoadBalanceInfo is { } token && !RdpRoutingToken.IsValid(token))
                 throw new ArgumentException($"请输入单行 RDP 负载均衡令牌，最多 {RdpRoutingToken.MaxBytes} 个 UTF-8 字节。");
             if (DriveLetters is not null && entry.RedirectDriveLetters is null)
@@ -683,7 +730,7 @@ public sealed partial class WorkspacePage
                 GatewayCredential = GatewayPasswordSource == PasswordChoice.Original ? Entry.GatewayCredential : null,
                 GatewayRequiresPassword = GatewayPasswordSource == PasswordChoice.Original && Entry.GatewayRequiresPassword,
                 IgnoreInheritedGatewayPassword = false,
-                SshHostKey = SshHostKey?.Trim(), PuttySession = ConnectionImport.ReadPuttySession(PuttySession),
+                SshHostKey = SshHostKey?.Trim(), TerminalCommand = TerminalCommand?.Trim(), TerminalWorkingDirectory = TerminalWorkingDirectory?.Trim(),
                 RedirectClipboard = Clipboard, RedirectDrives = Drives,
                 RedirectDriveLetters = DriveLetters is { } letters ? RdpDriveSelection.Normalize(letters) : null,
                 RedirectPrinters = Printers, RedirectPorts = Ports, RedirectSmartCards = SmartCards,

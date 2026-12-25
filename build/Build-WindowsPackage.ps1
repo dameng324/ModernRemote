@@ -2,29 +2,10 @@
 
 [CmdletBinding()]
 param(
-    [string]$PuTTYPath,
     [string]$OutputDirectory,
     [ValidatePattern('\A(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?\z')]
     [string]$Version
 )
-
-function Find-VisualCppRuntime([version]$minimumVersion) {
-    $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
-    if (-not (Test-Path -LiteralPath $vswhere -PathType Leaf)) {
-        throw 'Could not locate the Visual Studio installer and its redistributable files.'
-    }
-
-    $installations = & $vswhere -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
-    if ($LASTEXITCODE -ne 0) { throw 'Could not locate the Visual C++ build tool installations.' }
-    $runtime = foreach ($installation in $installations) {
-        $redist = Join-Path ([WildcardPattern]::Escape($installation)) 'VC/Redist/MSVC/*/x64/Microsoft.VC*.CRT/vcruntime140.dll'
-        Get-Item -Path $redist -ErrorAction SilentlyContinue
-    }
-    $supported = $runtime | Where-Object { $_.VersionInfo.FileVersionRaw -ge $minimumVersion } |
-        Sort-Object { $_.VersionInfo.FileVersionRaw } -Descending | Select-Object -First 1
-    if (-not $supported) { throw "Could not find x64 VCRUNTIME140.dll version $minimumVersion or newer in a Visual Studio redistributable directory." }
-    return $supported
-}
 
 $ErrorActionPreference = 'Stop'
 if (-not $IsWindows) { throw 'Build this Windows NativeAOT package on Windows with the Visual Studio C++ tools installed.' }
@@ -33,31 +14,12 @@ $repository = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Provide
 if (-not $OutputDirectory) { $OutputDirectory = Join-Path $repository 'artifacts' }
 $output = (New-Item -ItemType Directory -Path $OutputDirectory -Force).FullName
 $output = [IO.Path]::TrimEndingDirectorySeparator((Resolve-Path -LiteralPath $output).ProviderPath)
-if ($PuTTYPath) { $PuTTYPath = (Resolve-Path -LiteralPath $PuTTYPath).ProviderPath }
-
-$puttyVersion = 'v0.85.0.1x64'
-$puttyUrl = "https://github.com/mRemoteNG/PuTTYNG/releases/download/$puttyVersion/PuTTYNG.exe"
-$puttySha256 = 'ac8ec80e2317e458c594be2a96bb944b311a64402a6e088a14b1f1dc10ca8577'
-# The pinned binary imports VCRUNTIME140.dll and was linked with MSVC 14.51.
-$puttyRuntimeMinimum = [version]'14.51'
 $stage = (New-Item -ItemType Directory -Path (Join-Path $output ('.modernremote-package-' + [Guid]::NewGuid().ToString('N')))).FullName
 $zipName = if ($Version) { "ModernRemote-$Version-win-x64.zip" } else { 'ModernRemote-win-x64-validation.zip' }
 
 Push-Location -LiteralPath $repository
 try {
     $payload = (New-Item -ItemType Directory -Path (Join-Path $stage 'payload')).FullName
-    $terminal = Join-Path $payload 'PuTTYNG.exe'
-    if ($PuTTYPath) {
-        Copy-Item -LiteralPath $PuTTYPath -Destination $terminal
-    } else {
-        Invoke-WebRequest -Uri $puttyUrl -OutFile $terminal -TimeoutSec 90
-    }
-    if ((Get-FileHash -LiteralPath $terminal -Algorithm SHA256).Hash -ne $puttySha256) {
-        throw "PuTTYNG does not match the official $puttyVersion release checksum."
-    }
-    $visualCppRuntime = Find-VisualCppRuntime $puttyRuntimeMinimum
-    Copy-Item -LiteralPath $visualCppRuntime.FullName -Destination (Join-Path $payload 'vcruntime140.dll')
-
     $project = Join-Path $repository 'src/ModernRemote.Windows/ModernRemote.Windows.csproj'
     $build = Join-Path $stage 'build'
     $publishArgs = @($project, '-c', 'Release', '-r', 'win-x64', '-p:PublishAot=true', '--artifacts-path', $build)
@@ -78,6 +40,7 @@ try {
     $assetsFile = Join-Path $build 'obj/ModernRemote.Windows/project.assets.json'
     $assets = Get-Content -LiteralPath $assetsFile -Raw | ConvertFrom-Json -AsHashtable
     $awaui = $assets.libraries.Keys | Where-Object { $_ -like 'AwAUI.Desktop.Windows/*' } | Select-Object -First 1
+    $terminalEngine = $assets.libraries.Keys | Where-Object { $_ -like 'XTerm.NET/*' } | Select-Object -First 1
     $framework = $assets.project.frameworks.Values | Select-Object -First 1
     $runtimeName = 'Microsoft.NETCore.App.Runtime.NativeAOT.win-x64'
     $runtime = $framework.downloadDependencies | Where-Object name -eq $runtimeName | Select-Object -First 1
@@ -92,6 +55,11 @@ try {
 
     $notices = Join-Path $payload 'ThirdParty'
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'third-party') -Destination $notices -Recurse
+    $terminalDirectory = $assets.packageFolders.Keys | ForEach-Object { Join-Path $_ $terminalEngine.ToLowerInvariant() } |
+        Where-Object { Test-Path -LiteralPath (Join-Path $_ 'LICENSE') -PathType Leaf } | Select-Object -First 1
+    if (-not $terminalDirectory) { throw 'Could not locate the restored XTerm.NET license.' }
+    Copy-Item -LiteralPath (Join-Path $terminalDirectory 'LICENSE') -Destination (Join-Path $notices 'XTerm.NET-LICENSE.txt')
+    Copy-Item -LiteralPath (Join-Path $terminalDirectory 'THIRD-PARTY-NOTICES.txt') -Destination (Join-Path $notices 'XTerm.NET-THIRD-PARTY-NOTICES.txt')
     Copy-Item -LiteralPath (Join-Path $runtimeDirectory 'LICENSE.TXT') -Destination (Join-Path $notices 'DotNet-LICENSE.txt')
     Copy-Item -LiteralPath (Join-Path $runtimeDirectory 'THIRD-PARTY-NOTICES.TXT') -Destination (Join-Path $notices 'DotNet-THIRD-PARTY-NOTICES.txt')
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'WindowsPackage.md') -Destination (Join-Path $payload 'README.md')
@@ -116,9 +84,7 @@ try {
         DotNetSdk = $sdkVersion
         NativeAotRuntime = $runtimeVersion
         AwAUI = ($awaui -split '/', 2)[-1]
-        PuTTYNG = $puttyVersion
-        PuTTYNGSha256 = $puttySha256
-        VisualCppRuntime = $visualCppRuntime.VersionInfo.FileVersionRaw.ToString()
+        TerminalEngine = ($terminalEngine -split '/', 2)[-1]
     } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $payload 'build-info.json') -Encoding utf8
 
     $temporaryZip = Join-Path $stage $zipName

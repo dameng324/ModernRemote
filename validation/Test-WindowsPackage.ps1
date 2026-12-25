@@ -28,16 +28,15 @@ $config = (New-Item -ItemType Directory -Path (Join-Path $work 'config')).FullNa
 Expand-Archive -LiteralPath $archive -DestinationPath $payload
 
 $executable = Join-Path $payload 'ModernRemote.exe'
-$terminal = Join-Path $payload 'PuTTYNG.exe'
-$runtime = Join-Path $payload 'vcruntime140.dll'
+$terminal = Join-Path $env:WINDIR 'System32/OpenSSH/ssh.exe'
+if (-not (Test-Path -LiteralPath $terminal -PathType Leaf)) { throw 'Install the Windows OpenSSH Client to run this fixture.' }
 $longSshName = 'Second fixture with a long connection name for the session strip'
-foreach ($path in $executable, $terminal, $runtime) {
+foreach ($path in $executable, (Join-Path $payload 'ThirdParty/XTerm.NET-LICENSE.txt')) {
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Package file missing: $path" }
 }
 $build = Get-Content -LiteralPath (Join-Path $payload 'build-info.json') -Raw | ConvertFrom-Json
 if ($build.Target -ne 'win-x64' -or -not $build.NativeAotRuntime) { throw 'Expected Windows x64 NativeAOT build information.' }
-if ((Get-FileHash -LiteralPath $terminal -Algorithm SHA256).Hash -ne $build.PuTTYNGSha256) { throw 'Packaged PuTTYNG hash differs from build information.' }
-$browser = 'webview2|^msedge(?:webview2)?\.exe$|^chrome\.(exe|dll)$|^libcef\.dll$'
+$browser = '^puttyng\.exe$|webview2|^msedge(?:webview2)?\.exe$|^chrome\.(exe|dll)$|^libcef\.dll$'
 $unexpected = Get-ChildItem -LiteralPath $payload -Recurse -File |
     Where-Object { $_.Extension -eq '.pdb' -or $_.Name -match $browser }
 if ($unexpected) { throw "Unexpected package files: $($unexpected.Name -join ', ')" }
@@ -154,19 +153,19 @@ public static class PackageTestWindows
 
     public static bool SendTerminalText(IntPtr parent, uint pid, string text)
     {
-        var window = FindVisibleChild(parent, pid);
+        var window = parent;
         if (window == IntPtr.Zero || !IsWindowUnicode(window))
             return false;
         const uint character = 0x0102, abortIfHung = 0x0002;
         foreach (var codeUnit in text)
-            if (SendMessageTimeoutW(window, character, (IntPtr)(int)codeUnit, (IntPtr)1, abortIfHung, 2000, out _) == IntPtr.Zero)
+            if ((codeUnit == (char)13 ? !SendTerminalEnter(parent, pid) : SendMessageTimeoutW(window, character, (IntPtr)(int)codeUnit, (IntPtr)1, abortIfHung, 2000, out _) == IntPtr.Zero))
                 return false;
         return true;
     }
 
     public static bool SendTerminalEnter(IntPtr parent, uint pid)
     {
-        var window = FindVisibleChild(parent, pid);
+        var window = parent;
         const uint keyDown = 0x0100, keyUp = 0x0101, abortIfHung = 0x0002;
         var enter = (IntPtr)0x0D;
         return window != IntPtr.Zero &&
@@ -618,8 +617,8 @@ function Test-RdpDisplayUpdate {
     } else {
         Write-Output 'INFO display move was skipped because the validation desktop has one monitor'
     }
-    Invoke-Button 'SSH · Fixture SSH'
-    Wait-For { [PackageTestWindows]::HasVisibleChild($window, $ssh.Id) } 'the original SSH terminal after testing monitor changes'
+    Invoke-Button '终端 · Fixture SSH'
+    Wait-For { (Has-Label 'Fixture SSH · 终端已打开') } 'the original SSH terminal after testing monitor changes'
     if ((Get-RdpCount) -ne 1 -or (Get-SshCount) -ne 1) { throw 'Display changes reconnected a session.' }
 }
 
@@ -654,8 +653,8 @@ function Get-RdpKeyEvents {
 function Test-RdpShortcut([string]$stage) {
     $shortcut = '发送 Ctrl+Alt+Del 到远程会话'
     if ($stage -eq 'initial') {
-        Invoke-Button 'SSH · Fixture SSH的会话操作'
-        Wait-For { Find-MenuItem '重连' } 'the SSH session menu'
+        Invoke-Button '终端 · Fixture SSH的会话操作'
+        Wait-For { Find-MenuItem '重新启动' } 'the terminal session menu'
         if (Find-MenuItem $shortcut) { throw 'The SSH tab exposed the RDP-only shortcut.' }
         Invoke-Button 'RDP · Fixture RDP'
     }
@@ -712,8 +711,8 @@ function Test-RdpShortcut([string]$stage) {
         Write-Output 'PASS right-click and ellipsis kept the same RDP viewport, and Escape restored the full native region'
     }
 
-    Invoke-Button 'SSH · Fixture SSH'
-    Wait-For { [PackageTestWindows]::HasVisibleChild($window, $ssh.Id) } 'the original SSH tab'
+    Invoke-Button '终端 · Fixture SSH'
+    Wait-For { (Has-Label 'Fixture SSH · 终端已打开') } 'the original SSH tab'
     if ((Get-SshCount) -ne 1) { throw 'The RDP keyboard test reconnected the original SSH session.' }
 }
 function Get-SshCount { [int](Use-Docker exec $fixture sh -c 'wc -l < /home/probe/shell.log') }
@@ -731,17 +730,17 @@ function Test-TerminalCrashCleanup {
         Wait-For { (Get-SshCount) -eq ($before + 1) } 'the first crash test SSH login'
         Open-TreeConnection 'Crash fixture SSH'
         Wait-For { (Get-SshCount) -eq ($before + 2) } 'the second crash test SSH login'
-        $children = @(Get-CimInstance Win32_Process -Filter "ParentProcessId=$($app.Id) AND Name='PuTTYNG.exe'" |
+        $children = @(Get-CimInstance Win32_Process -Filter "ParentProcessId=$($app.Id) AND Name='ssh.exe'" |
             Where-Object ExecutablePath -eq $terminal | ForEach-Object { Get-Process -Id $_.ProcessId })
         if ($children.Count -ne 2) { throw 'Expected two packaged SSH terminal processes in the crash fixture.' }
 
         $app.Kill()
         Wait-For { $app.HasExited } 'the forcibly terminated ModernRemote process' 10
         Wait-For { -not ($children | Where-Object { -not $_.HasExited }) } 'both terminal processes to exit after their parent was killed' 10
-        Write-Output 'PASS forcing ModernRemote to exit also ended both existing PuTTYNG sessions'
+        Write-Output 'PASS forcing ModernRemote to exit also ended both existing OpenSSH sessions'
     } finally {
         if (-not $app.HasExited) {
-            $children += @(Get-CimInstance Win32_Process -Filter "ParentProcessId=$($app.Id) AND Name='PuTTYNG.exe'" |
+            $children += @(Get-CimInstance Win32_Process -Filter "ParentProcessId=$($app.Id) AND Name='ssh.exe'" |
                 Where-Object ExecutablePath -eq $terminal | ForEach-Object { Get-Process -Id $_.ProcessId -ErrorAction SilentlyContinue })
             Stop-Process -Id $app.Id -ErrorAction SilentlyContinue
         }
@@ -749,80 +748,18 @@ function Test-TerminalCrashCleanup {
     }
 }
 
-function Get-OtherSshProcess {
-    $terminal = Get-CimInstance Win32_Process -Filter "ParentProcessId=$($app.Id) AND Name='PuTTYNG.exe'" |
-        Where-Object ProcessId -ne $ssh.Id | Select-Object -First 1
-    if ($terminal) { Get-Process -Id $terminal.ProcessId }
-}
-
-function Open-InactiveSshTab([string]$name, [int]$port) {
+function Test-SshFailure([string]$name) {
     Open-TreeConnection $name
-    Wait-For { Has-Label "127.0.0.1:$port · 终端报告未活动" } "$name to keep the inactive PuTTY terminal"
-    $terminal = Get-OtherSshProcess
-    if (-not $terminal -or -not [PackageTestWindows]::HasVisibleChild($window, $terminal.Id)) {
-        throw "$name did not retain its embedded terminal and error output."
-    }
-    return $terminal
-}
-
-function Test-SshFailure([string]$name, [int]$port) {
-    $failed = Open-InactiveSshTab $name $port
-    Invoke-SessionAction "SSH · $name" '关闭会话'
-    Wait-For { $failed.HasExited -and [PackageTestWindows]::HasVisibleChild($window, $ssh.Id) } "the original terminal after closing $name"
-    if ((Get-SshCount) -ne 1) { throw "$name established another shell or restarted the original session." }
-    Write-Output "PASS $name retained its terminal for error details and left the existing SSH session running"
-}
-
-function Test-SshCredentialRecovery {
-    $failed = Open-InactiveSshTab 'Rejected SSH' $sshPort
-    $tabCount = (Get-SessionCount)
-    if (-not [PackageTestWindows]::CredentialExists($rejectedCredentialName)) {
-        throw 'The original fixture credential is missing before the recovery test.'
-    }
-    Invoke-TreeAction 'Rejected SSH' '编辑'
-
-    Wait-For { Has-Label '记住新密码' } 'the connection password controls'
-    $rememberName = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, '记住新密码')
-    $remember = $root.FindFirst('Descendants', $rememberName)
-    $toggle = $null
-    if ($remember.TryGetCurrentPattern([Windows.Automation.TogglePattern]::Pattern, [ref]$toggle)) { $toggle.Toggle() }
-    else { $remember.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke() }
-    $passwordHint = '新密码将保存到 Windows 凭据管理器'
-    Wait-For { Has-Label $passwordHint } 'the field for the replacement password'
-    $fieldName = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, $passwordHint)
-    $root.FindFirst('Descendants', $fieldName).GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue($fixturePassword)
-    Invoke-Button '保存'
-    Wait-For { (Has-Label '已保存连接') -and -not (Has-Label '连接属性') } 'the saved replacement credential'
-
-    $savedProfile = [IO.File]::ReadAllText($settingsPath)
-    $entry = ($savedProfile | ConvertFrom-Json).Entries | Where-Object Id -eq $rejectedConnection
-    if (-not $entry.Credential -or $entry.Credential -eq $rejectedCredential -or $savedProfile.Contains($fixturePassword)) {
-        throw 'The connection file did not contain just the new credential reference.'
-    }
-    $newTarget = "ModernRemote/$(([Guid]$entry.Credential).ToString('N'))"
-    if (-not [PackageTestWindows]::CredentialExists($newTarget) -or [PackageTestWindows]::CredentialExists($rejectedCredentialName)) {
-        throw 'Credential Manager did not replace the synthetic password entry.'
-    }
-
-    Invoke-SessionAction 'SSH · Rejected SSH' '重连'
-    Wait-For { $failed.HasExited -and (Has-Label "127.0.0.1:$sshPort · 终端已打开") -and (Get-SshCount) -eq 2 } 'a successful SSH login from the existing tab'
-    if ((Get-SessionCount) -ne $tabCount -or @(Find-Buttons 'SSH · Rejected SSH').Count -ne 1) {
-        throw 'SSH credential recovery replaced or duplicated the tab.'
-    }
-    $recovered = Get-OtherSshProcess
-    $recoveredPty = Get-SshPtys | Select-Object -Last 1
-    if (-not $recovered -or $recoveredPty -eq $initialPty) { throw 'The recovered SSH session did not get an independent terminal.' }
-    Test-TerminalText $recovered $recoveredPty 'recovered-credential'
-    Invoke-SessionAction 'SSH · Rejected SSH' '关闭会话'
-    Wait-For { $recovered.HasExited -and [PackageTestWindows]::HasVisibleChild($window, $ssh.Id) } 'the original SSH session after closing the recovered tab'
-    Test-TerminalText $ssh $initialPty 'after-credential-recovery'
-    Invoke-Button 'RDP · Fixture RDP'
-    Wait-For { (Has-Label "127.0.0.1:$rdpPort · 已连接") -and [PackageTestWindows]::RdpViewportSize($window) } 'the original RDP desktop after recovering SSH'
-    if ((Get-RdpCount) -ne 2 -or (Get-SshCount) -ne 2) { throw 'Credential recovery unexpectedly reconnected another session.' }
-    Write-Output 'PASS saved a new SSH password in Credential Manager and reconnected the same tab while the existing SSH and RDP sessions stayed online'
+    Wait-For { (Has-Label "$name · 终端已退出（255）") -and (Has-Label '终端画面') } "SSH exit while leaving $name on screen"
+    Invoke-SessionAction "终端 · $name" '关闭会话'
+    Wait-For { Has-Label 'Fixture SSH · 终端已打开' } "the original terminal after closing $name"
+    if ((Get-SshCount) -ne 1 -or $ssh.HasExited) { throw "$name changed the original SSH session." }
+    Write-Output "PASS $name retained its terminal for error details and left the original SSH session running"
 }
 
 function Test-TerminalText([Diagnostics.Process]$process, [string]$pty, [string]$stage) {
+    $tab = if ($stage -eq 'second') { "终端 · $copyName" } else { '终端 · Fixture SSH' }
+    Focus-Terminal $tab
     $sample = '中日한 café e' + [char]0x0301 + ' ' + [char]::ConvertFromUtf32(0x20000)
     $remotePath = "/home/probe/terminal-text-$stage.txt"
     $readLine = 'printf ''%s\n'' "$(tty)" > {0}; touch {0}.ready; IFS= read -r test_input; printf ''%s'' "$test_input" >> {0}; touch {0}.done' -f $remotePath
@@ -850,6 +787,15 @@ function Test-TerminalText([Diagnostics.Process]$process, [string]$pty, [string]
     Write-Output "PASS Unicode text arrived as the expected UTF-8 bytes from $pty ($stage)"
 }
 
+function Focus-Terminal([string]$tab) {
+    Invoke-SessionAction $tab '将焦点移入会话'
+    $terminalSurface = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, '终端画面')
+    Wait-For {
+        $surface = [Windows.Automation.AutomationElement]::FromHandle($window).FindFirst('Descendants', $terminalSurface)
+        $surface -and $surface.Current.HasKeyboardFocus
+    } "the focused AwAUI terminal on $tab" 8
+}
+
 function Write-MemorySample([string]$stage) {
     $app.Refresh()
     Write-Output "METRIC $stage startup_ms=$($clock.ElapsedMilliseconds) app_working_MiB=$([Math]::Round($app.WorkingSet64 / 1MB,1))"
@@ -859,22 +805,13 @@ $image = 'modernremote-validation:bookworm'
 $fixture = "modernremote-test-$runId"
 $credential = [Guid]::NewGuid()
 $credentialName = "ModernRemote/$($credential.ToString('N'))"
-$rejectedCredential = [Guid]::NewGuid()
-$rejectedCredentialName = "ModernRemote/$($rejectedCredential.ToString('N'))"
-$rejectedConnection = [Guid]::NewGuid()
 $settingsPath = Join-Path $config 'connections.json'
-$puttySession = "ModernRemote package $runId"
-$puttySessionKey = "Software\SimonTatham\PuTTY\Sessions\ModernRemote%20package%20$runId"
-$exitPuttySession = "$puttySession close on exit"
-$exitPuttySessionKey = "$puttySessionKey%20close%20on%20exit"
 $oldDataDirectory = $env:MODERNREMOTE_DATA_DIR
-$oldPutty = $env:MODERNREMOTE_PUTTYNG
 $oldPassword = $env:MODERNREMOTE_FIXTURE_PASSWORD
 $oldPlatform = $env:AWAUI_PLATFORM
 $rdpAuthentication = if ($RejectUntrustedRdp) { 'Require' } else { 'Warn' }
 $closedPort = [Net.Sockets.Socket]::new('InterNetwork', 'Stream', 'Tcp')
 $app = $ssh = $secondSsh = $root = $null
-$started = $saved = $rejectedSaved = $sessionSaved = $exitSessionSaved = $false
 $driveLetter = $driveSource = $null
 $driveMounted = $false
 try {
@@ -904,33 +841,29 @@ try {
     $rdpPort = [int]((Use-Docker port $fixture '3389/tcp') -split ':')[-1]
     $sshPort = [int]((Use-Docker port $fixture '22/tcp') -split ':')[-1]
     Wait-For { Use-Docker exec $fixture sh -c 'pgrep -x xrdp > /dev/null && pgrep -x sshd > /dev/null && echo ready || :' } 'the isolated servers'
-    $fingerprint = ((Use-Docker exec $fixture ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub) -split ' ')[1]
     & cmdkey.exe "/generic:$credentialName" /user:probe "/pass:$env:MODERNREMOTE_FIXTURE_PASSWORD" | Out-Null
     if ($LASTEXITCODE) { throw 'Could not store the disposable test credential.' }
     $saved = $true
     $env:MODERNREMOTE_FIXTURE_PASSWORD = $oldPassword
-    if ($VerifySshFailure) {
-        & cmdkey.exe "/generic:$rejectedCredentialName" /user:probe '/pass:wrong-fixture-password' | Out-Null
-        if ($LASTEXITCODE) { throw 'Could not store the disposable rejected credential.' }
-        $rejectedSaved = $true
-    }
-    $key = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey($puttySessionKey)
-    $sessionSaved = $true
-    try {
-        $key.SetValue('TerminalType', 'modernremote-package-test')
-        $key.SetValue('LineCodePage', 'UTF-8')
-        if ($VerifySshFailure) {
-            $key.SetValue('TryAgent', 0)
-            $key.SetValue('AuthKI', 0)
-        }
-    }
-    finally { $key.Dispose() }
-    if ($VerifySshFailure) {
-        $exitKey = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey($exitPuttySessionKey)
-        $exitSessionSaved = $true
-        try { $exitKey.SetValue('CloseOnExit', 2) }
-        finally { $exitKey.Dispose() }
-    }
+    $sshKeygen = Join-Path (Split-Path $terminal) 'ssh-keygen.exe'
+    $identity = Join-Path $work 'fixture identity'
+    & $sshKeygen -q -t ed25519 -N '' -f $identity
+    if ($LASTEXITCODE) { throw 'Could not create a disposable SSH client key.' }
+    Use-Docker exec $fixture install -d -m 0700 -o probe -g probe /home/probe/.ssh
+    Use-Docker cp ($identity + '.pub') "${fixture}:/home/probe/.ssh/authorized_keys"
+    Use-Docker exec $fixture chown probe:probe /home/probe/.ssh/authorized_keys
+    Use-Docker exec $fixture chmod 600 /home/probe/.ssh/authorized_keys
+    $knownHosts = Join-Path $work 'fixture_known_hosts'
+    $wrongHosts = Join-Path $work 'wrong_known_hosts'
+    $hostKey = (Use-Docker exec $fixture cat /etc/ssh/ssh_host_ed25519_key.pub) -split ' '
+    $clientKey = (Get-Content -LiteralPath ($identity + '.pub') -Raw) -split ' '
+    Set-Content -LiteralPath $knownHosts -Encoding ascii -Value "[127.0.0.1]:$sshPort $($hostKey[0]) $($hostKey[1])"
+    Set-Content -LiteralPath $wrongHosts -Encoding ascii -Value "[127.0.0.1]:$sshPort $($clientKey[0]) $($clientKey[1])"
+    $baseCommand = 'ssh -F NUL -tt -o BatchMode=yes -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes -i "{0}"' -f $identity
+    $sshCommand = '{0} -o "UserKnownHostsFile={1}" -p {2} probe@127.0.0.1' -f $baseCommand, $knownHosts.Replace('\','/'), $sshPort
+    $refusedCommand = 'ssh -F NUL -o BatchMode=yes -p {0} probe@127.0.0.1' -f $refusedPort
+    $rejectedCommand = '{0} -o "UserKnownHostsFile={1}" -p {2} probe@127.0.0.1' -f $baseCommand, $wrongHosts.Replace('\','/'), $sshPort
+    $localProof = Join-Path $work 'local-proof.txt'
     $moveFolder = [Guid]::NewGuid()
     @{
         Entries = @(
@@ -941,13 +874,14 @@ try {
                 RedirectDriveLetters = $driveLetter
                 RdpServerAuthentication = $rdpAuthentication; RdpPerformance = @{ ColorDepth = 24; CacheBitmaps = $false; Wallpaper = $false }
             }
-            @{ Id = [Guid]::NewGuid(); Name = 'Fixture SSH'; Host = '127.0.0.1'; Port = $sshPort; Protocol = 'SSH'; User = 'probe'; Credential = $credential; SshHostKey = $fingerprint; PuttySession = $puttySession }
+            @{ Id = [Guid]::NewGuid(); Name = 'Fixture SSH'; Protocol = 'TERMINAL'; TerminalCommand = $sshCommand }
+            @{ Id = [Guid]::NewGuid(); Name = 'Fixture CMD'; Protocol = 'TERMINAL'; TerminalCommand = 'cmd /d /q'; TerminalWorkingDirectory = $work }
+            @{ Id = [Guid]::NewGuid(); Name = 'Fixture PowerShell'; Protocol = 'TERMINAL'; TerminalCommand = 'powershell -NoLogo -NoProfile'; TerminalWorkingDirectory = $work }
             @{ Id = $moveFolder; Name = 'Drag test folder'; Folder = $true; Collapsed = $true }
             @{ Id = [Guid]::NewGuid(); Name = 'Refused RDP'; Host = '127.0.0.1'; Port = $refusedPort; Protocol = 'RDP'; RedirectClipboard = $false }
             if ($VerifySshFailure) {
-                @{ Id = [Guid]::NewGuid(); Name = 'Refused SSH'; Host = '127.0.0.1'; Port = $refusedPort; Protocol = 'SSH'; PuttySession = $puttySession }
-                @{ Id = $rejectedConnection; Name = 'Rejected SSH'; Host = '127.0.0.1'; Port = $sshPort; Protocol = 'SSH'; User = 'probe'; Credential = $rejectedCredential; SshHostKey = $fingerprint; PuttySession = $puttySession }
-                @{ Id = [Guid]::NewGuid(); Name = 'Exiting SSH'; Host = '127.0.0.1'; Port = $refusedPort; Protocol = 'SSH'; PuttySession = $exitPuttySession }
+                @{ Id = [Guid]::NewGuid(); Name = 'Refused SSH'; Protocol = 'TERMINAL'; TerminalCommand = $refusedCommand }
+                @{ Id = [Guid]::NewGuid(); Name = 'Rejected SSH'; Protocol = 'TERMINAL'; TerminalCommand = $rejectedCommand }
             }
             if ($VerifyRdpIdle) {
                 @{
@@ -957,15 +891,14 @@ try {
             }
             if ($RejectUntrustedRdp) {
                 @{ Id = [Guid]::NewGuid(); Name = 'Default RDP'; Host = '127.0.0.1'; Port = $rdpPort; Protocol = 'RDP'; User = 'probe'; Credential = $credential; RedirectClipboard = $false }
-                @{ Id = [Guid]::NewGuid(); Name = $longSshName; Host = '127.0.0.1'; Port = $sshPort; Protocol = 'SSH'; User = 'probe'; Credential = $credential; SshHostKey = $fingerprint; PuttySession = $puttySession }
+                @{ Id = [Guid]::NewGuid(); Name = $longSshName; Protocol = 'TERMINAL'; TerminalCommand = $sshCommand }
             }
             if ($VerifyTerminalCrashCleanup) {
-                @{ Id = [Guid]::NewGuid(); Name = 'Crash fixture SSH'; Host = '127.0.0.1'; Port = $sshPort; Protocol = 'SSH'; User = 'probe'; Credential = $credential; SshHostKey = $fingerprint; PuttySession = $puttySession }
+                @{ Id = [Guid]::NewGuid(); Name = 'Crash fixture SSH'; Protocol = 'TERMINAL'; TerminalCommand = $sshCommand }
             }
         )
     } | ConvertTo-Json -Depth 4 | Set-Content -Encoding utf8 -LiteralPath $settingsPath
     $env:MODERNREMOTE_DATA_DIR = $config
-    $env:MODERNREMOTE_PUTTYNG = $null
     $env:AWAUI_PLATFORM = $null
     $clock = [Diagnostics.Stopwatch]::StartNew()
     $app = Start-Process -FilePath $executable -PassThru
@@ -1035,44 +968,57 @@ try {
     }
     Open-TreeConnection 'Fixture SSH'
     Wait-For {
-        Get-CimInstance Win32_Process -Filter "ParentProcessId=$($app.Id) AND Name='PuTTYNG.exe'"
-    } 'the packaged PuTTYNG process'
-    $children = @(Get-CimInstance Win32_Process -Filter "ParentProcessId=$($app.Id) AND Name='PuTTYNG.exe'")
-    if ($children.Count -ne 1 -or $children[0].ExecutablePath -ne $terminal) { throw 'Expected one process running the packaged terminal.' }
+        Get-CimInstance Win32_Process -Filter "ParentProcessId=$($app.Id) AND Name='ssh.exe'"
+    } 'the system OpenSSH process'
+    $children = @(Get-CimInstance Win32_Process -Filter "ParentProcessId=$($app.Id) AND Name='ssh.exe'")
+    if ($children.Count -ne 1 -or $children[0].ExecutablePath -ne $terminal) { throw 'Expected one process running the system OpenSSH.' }
     $child = $children[0]
     $ssh = Get-Process -Id $child.ProcessId
-    Wait-For { (Has-Label "127.0.0.1:$sshPort · 终端已打开") -and (Get-SshCount) -eq 1 } 'the OpenSSH interactive shell'
+    Wait-For { (Has-Label 'Fixture SSH · 终端已打开') -and (Get-SshCount) -eq 1 } 'the OpenSSH interactive shell'
     Write-Output 'PASS double-click opened a single embedded SSH session'
-    if ((Use-Docker exec $fixture cat /home/probe/shell.log) -notmatch '^modernremote-package-test /dev/pts/\d+$') {
-        throw 'SSH did not open an interactive PTY with the saved terminal settings.'
+    if ((Use-Docker exec $fixture cat /home/probe/shell.log) -notmatch '^xterm-256color /dev/pts/\d+$') {
+        throw 'SSH did not open an interactive xterm-256color PTY.'
     }
-    $runtimeModule = $ssh.Modules | Where-Object ModuleName -eq 'vcruntime140.dll'
-    if ($runtimeModule.FileName -ne $runtime) { throw 'PuTTYNG did not load the app-local Visual C++ runtime.' }
     $app.Refresh()
     if ('mstscax.dll' -notin $app.Modules.ModuleName) { throw 'The Windows RDP ActiveX module is missing.' }
     $unexpectedModules = ($app.Modules.ModuleName + $ssh.Modules.ModuleName) |
         Where-Object { $_ -match "$browser|^(coreclr|hostfxr|hostpolicy)\.dll$" }
     if ($unexpectedModules) { throw "Unexpected runtime modules: $($unexpectedModules -join ', ')" }
-    Wait-For { [PackageTestWindows]::HasVisibleChild($window, $ssh.Id) } 'the visible embedded terminal'
+    Wait-For { (Has-Label 'Fixture SSH · 终端已打开') } 'the visible embedded terminal'
     $initialPty = Get-SshPtys | Select-Object -First 1
     Test-TerminalText $ssh $initialPty 'initial'
     if ($VerifySshFailure) {
-        Test-SshFailure 'Refused SSH' $refusedPort
-        Test-SshFailure 'Rejected SSH' $sshPort
-        if (-not (& docker logs $fixture 2>&1 | Select-String 'Failed password for probe' -Quiet)) {
-            throw 'The SSH fixture did not reject the supplied password.'
-        }
-        Open-TreeConnection 'Exiting SSH'
-        Wait-For { (Has-Label "127.0.0.1:$refusedPort · 连接失败") -and (Has-Label 'SSH 终端异常退出（1）。') } 'the failing PuTTY process and its exit code'
-        Invoke-SessionAction 'SSH · Exiting SSH' '关闭会话'
-        Wait-For { [PackageTestWindows]::HasVisibleChild($window, $ssh.Id) } 'the original terminal after the other process exits'
-        Write-Output 'PASS a failing PuTTY process with CloseOnExit enabled exposed exit code 1'
+        Test-SshFailure 'Refused SSH'
+        Test-SshFailure 'Rejected SSH'
         Test-TerminalText $ssh $initialPty 'after-ssh-failures'
     }
+    Open-TreeConnection 'Fixture CMD'
+    Wait-For { Has-Label 'Fixture CMD · 终端已打开' } 'the native CMD shell'
+    Focus-Terminal '终端 · Fixture CMD'
+    if (-not [PackageTestWindows]::SendTerminalText($window, 0, "cd >local-proof.txt`rexit 7`r")) {
+        throw 'Could not send commands to the native CMD shell.'
+    }
+    Wait-For { (Test-Path -LiteralPath $localProof) -and (Has-Label 'Fixture CMD · 终端已退出（7）') } 'the local working directory and exit'
+    if ((Get-Content -LiteralPath $localProof -Raw).Trim() -ne $work) { throw 'CMD used the wrong working directory.' }
+    Invoke-SessionAction '终端 · Fixture CMD' '关闭会话'
+    Wait-For { Has-Label 'Fixture SSH · 终端已打开' } 'the SSH terminal after closing CMD'
+    Open-TreeConnection 'Fixture PowerShell'
+    Wait-For { Has-Label 'Fixture PowerShell · 终端已打开' } 'the native PowerShell shell'
+    Focus-Terminal '终端 · Fixture PowerShell'
+    if (-not [PackageTestWindows]::SendTerminalText($window, 0, "'ok' | Set-Content powershell-proof.txt`rexit`r")) {
+        throw 'Could not send commands to the native PowerShell shell.'
+    }
+    $powershellProof = Join-Path $work 'powershell-proof.txt'
+    Wait-For { (Test-Path -LiteralPath $powershellProof) -and (Has-Label 'Fixture PowerShell · 终端已退出') } 'PowerShell reading commands and exiting'
+    if ((Get-Content -LiteralPath $powershellProof -Raw).Trim() -ne 'ok') { throw 'PowerShell wrote unexpected terminal output.' }
+    Invoke-SessionAction '终端 · Fixture PowerShell' '关闭会话'
+    Wait-For { Has-Label 'Fixture SSH · 终端已打开' } 'the SSH terminal after closing PowerShell'
+    Write-Output 'PASS the local CMD and SSH terminal share the view and keep independent processes'
+    Write-Output 'PASS native PowerShell accepted commands and exited from its own terminal tab'
     $windowSize = [PackageTestWindows]::WindowSize($window)
     if (-not [PackageTestWindows]::Resize($window, 820, 590)) { throw 'Could not resize the test workspace.' }
     Invoke-TreeAction 'Fixture RDP' '编辑' -RightClick
-    Wait-For { (Has-Label '连接属性') -and -not [PackageTestWindows]::HasVisibleChild($window, $ssh.Id) } 'the connection editor above the terminal'
+    Wait-For { (Has-Label '连接属性') } 'the connection editor above the terminal'
     Invoke-Button '备注'
     Wait-For { Has-Label '收起备注' } 'the expanded connection notes'
     $noteName = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, '备注')
@@ -1094,7 +1040,7 @@ try {
         }
     }
     Invoke-Button '保存'
-    Wait-For { (Has-Label '已保存连接') -and [PackageTestWindows]::HasVisibleChild($window, $ssh.Id) } 'the same terminal after saving the connection'
+    Wait-For { (Has-Label '已保存连接') -and (Has-Label 'Fixture SSH · 终端已打开') } 'the same terminal after saving the connection'
     $savedRdp = (Get-Content -LiteralPath $settingsPath -Raw | ConvertFrom-Json).Entries |
         Where-Object Name -CEQ 'Fixture RDP'
     if ($savedRdp.Description -cne $updatedNote) { throw 'The multiline description did not survive a package UI save.' }
@@ -1111,14 +1057,14 @@ try {
         $entries = (Get-Content -LiteralPath $settingsPath -Raw | ConvertFrom-Json).Entries
         $moved = $entries | Where-Object Name -CEQ 'Fixture SSH'
         $folder = $entries | Where-Object Id -eq $moveFolder
-        $moved.Parent -eq $moveFolder -and -not $folder.Collapsed -and [PackageTestWindows]::HasVisibleChild($window, $ssh.Id)
+        $moved.Parent -eq $moveFolder -and -not $folder.Collapsed -and (Has-Label 'Fixture SSH · 终端已打开')
     } 'a persisted drop into the collapsed folder with the SSH session still visible'
     Write-Output 'PASS dragging the saved SSH connection moved it into a closed folder and kept the session running'
 
 
     if ($RejectUntrustedRdp) {
         Write-MemorySample 'ssh'
-        Write-Output 'PASS SSH after RDP authentication failure, saved terminal settings and app-local Visual C++ runtime'
+        Write-Output 'PASS SSH after RDP authentication failure, system OpenSSH'
         if (-not [PackageTestWindows]::Resize($window, 700, 520)) { throw 'Could not narrow the workspace for the session strip.' }
         Invoke-TreeAction $longSshName '创建副本'
         $copyName = "$longSshName（副本）"
@@ -1126,31 +1072,31 @@ try {
         $entries = (Get-Content -LiteralPath (Join-Path $config 'connections.json') -Raw | ConvertFrom-Json).Entries
         $source = $entries | Where-Object Name -ceq $longSshName
         $copy = $entries | Where-Object Name -ceq $copyName
-        if (-not $copy -or $copy.Id -eq $source.Id -or $copy.Credential -ne $source.Credential -or $copy.Credential -ne $credential) {
-            throw 'The duplicate must have its own connection ID and reuse the saved credential reference.'
+        if (-not $copy -or $copy.Id -eq $source.Id -or $copy.TerminalCommand -ne $source.TerminalCommand) {
+            throw 'The duplicate must have its own connection ID and reuse the saved command.'
         }
         Open-TreeConnection $copyName
-        Wait-For { (Get-SshCount) -eq 2 -and -not [PackageTestWindows]::HasVisibleChild($window, $ssh.Id) } 'the second SSH session to be active'
-        $second = Get-CimInstance Win32_Process -Filter "ParentProcessId=$($app.Id) AND Name='PuTTYNG.exe'" |
+        Wait-For { (Get-SshCount) -eq 2 -and -not (Has-Label 'Fixture SSH · 终端已打开') } 'the second SSH session to be active'
+        $second = Get-CimInstance Win32_Process -Filter "ParentProcessId=$($app.Id) AND Name='ssh.exe'" |
             Where-Object ProcessId -ne $ssh.Id
         $secondSsh = Get-Process -Id $second.ProcessId
-        Wait-For { [PackageTestWindows]::HasVisibleChild($window, $secondSsh.Id) } 'the visible second terminal'
+        Wait-For { (Has-Label "$copyName · 终端已打开") } 'the visible second terminal'
         $secondPty = Get-SshPtys | Select-Object -Last 1
         if ($secondPty -eq $initialPty) { throw 'The two SSH connections did not open distinct PTYs.' }
         Test-TerminalText $secondSsh $secondPty 'second'
-        Write-Output 'PASS duplicated SSH connection authenticated with its existing credential reference'
+        Write-Output 'PASS duplicated SSH connection authenticated with its existing command'
 
         Wait-For {
-            $button = Find-Buttons "SSH · ${copyName}的会话操作" | Select-Object -First 1
+            $button = Find-Buttons "终端 · ${copyName}的会话操作" | Select-Object -First 1
             $button -and -not $button.Current.IsOffscreen
         } 'the active tab menu inside the narrow strip'
-        Invoke-SessionAction "SSH · $copyName" '关闭会话'
-        Wait-For { $secondSsh.HasExited -and [PackageTestWindows]::HasVisibleChild($window, $ssh.Id) } 'the original SSH terminal to return'
+        Invoke-SessionAction "终端 · $copyName" '关闭会话'
+        Wait-For { $secondSsh.HasExited -and (Has-Label 'Fixture SSH · 终端已打开') } 'the original SSH terminal to return'
         if ((Get-SshCount) -ne 2) { throw 'Restoring the original terminal restarted an SSH session.' }
         Test-TerminalText $ssh $initialPty 'restored'
         Write-Output 'PASS narrow active tab and close button, original SSH terminal restored without reconnecting'
         Invoke-Button '关闭窗口'
-        Wait-For { $app.HasExited -and $ssh.HasExited } 'ModernRemote and PuTTYNG to exit'
+        Wait-For { $app.HasExited -and $ssh.HasExited } 'ModernRemote and OpenSSH to exit'
         Write-Output 'PASS native process cleanup'
         if ($VerifyTerminalCrashCleanup) { Test-TerminalCrashCleanup }
         return
@@ -1158,27 +1104,27 @@ try {
     Invoke-TreeAction 'Fixture RDP' '打开'
     Wait-For { (Has-Label "127.0.0.1:$rdpPort · 已连接") -and [PackageTestWindows]::RdpViewportSize($window) } 'reopening the saved RDP activates the same tab'
     Invoke-TreeAction 'Fixture SSH' '打开'
-    Wait-For { [PackageTestWindows]::HasVisibleChild($window, $ssh.Id) } 'reopening saved SSH restores its original terminal'
+    Wait-For { (Has-Label 'Fixture SSH · 终端已打开') } 'reopening saved SSH restores its original terminal'
     if ((Get-SessionCount) -ne 2 -or (Get-RdpCount) -ne 1 -or (Get-SshCount) -ne 1) { throw 'Reopening a saved entry duplicated its session.' }
     Write-Output 'PASS opening already connected RDP and SSH entries activated their original tabs without new logins'
     Write-MemorySample 'rdp+ssh'
-    Write-Output 'PASS native dual session, saved terminal settings, app-local PuTTYNG and Visual C++ runtime'
+    Write-Output 'PASS native dual session, system OpenSSH'
     if ($VerifyRdpKeyboard) { Test-RdpShortcut 'initial' }
 
-    Invoke-SessionAction 'SSH · Fixture SSH' '全屏'
+    Invoke-SessionAction '终端 · Fixture SSH' '全屏'
     Wait-For { -not (Has-Label '添加连接、目录或临时连接') } 'fullscreen'
-    Invoke-SessionAction 'SSH · Fixture SSH' '退出全屏'
-    Wait-For { (Has-Label '添加连接、目录或临时连接') -and [PackageTestWindows]::HasVisibleChild($window, $ssh.Id) } 'the restored terminal'
+    Invoke-SessionAction '终端 · Fixture SSH' '退出全屏'
+    Wait-For { (Has-Label '添加连接、目录或临时连接') -and (Has-Label 'Fixture SSH · 终端已打开') } 'the restored terminal'
     Invoke-Button '添加连接、目录或临时连接'
     Invoke-MenuItem '临时连接'
-    Wait-For { (Has-Label '主机地址，可附加端口') -and -not [PackageTestWindows]::HasVisibleChild($window, $ssh.Id) } 'the dialog above the terminal'
+    Wait-For { (Has-Label '主机地址，可附加端口') } 'the dialog above the terminal'
     Invoke-Button '取消'
-    Wait-For { [PackageTestWindows]::HasVisibleChild($window, $ssh.Id) } 'the terminal after canceling the dialog'
+    Wait-For { (Has-Label 'Fixture SSH · 终端已打开') } 'the terminal after canceling the dialog'
     for ($round = 0; $round -lt 3; $round++) {
         Invoke-Button 'RDP · Fixture RDP'
-        Wait-For { (Has-Label "127.0.0.1:$rdpPort · 已连接") -and -not [PackageTestWindows]::HasVisibleChild($window, $ssh.Id) } 'the RDP tab'
-        Invoke-Button 'SSH · Fixture SSH'
-        Wait-For { (Has-Label "127.0.0.1:$sshPort · 终端已打开") -and [PackageTestWindows]::HasVisibleChild($window, $ssh.Id) } 'the SSH tab'
+        Wait-For { (Has-Label "127.0.0.1:$rdpPort · 已连接") -and -not (Has-Label 'Fixture SSH · 终端已打开') } 'the RDP tab'
+        Invoke-Button '终端 · Fixture SSH'
+        Wait-For { (Has-Label 'Fixture SSH · 终端已打开') } 'the SSH tab'
     }
     if ((Get-RdpCount) -ne 1 -or (Get-SshCount) -ne 1) { throw 'Changing tabs restarted a session.' }
     Write-Output 'PASS fullscreen, dialog and three tab round trips without reconnecting'
@@ -1199,7 +1145,6 @@ try {
         Test-RdpShortcut 'after reconnect'
         Read-RdpKeyLog | Set-Content -LiteralPath (Join-Path $work 'rdp-key-events.log') -Encoding utf8
     }
-    if ($VerifySshFailure) { Test-SshCredentialRecovery }
     Invoke-SessionAction 'RDP · Fixture RDP' '关闭会话'
     Wait-For { -not (Has-Label 'RDP · Fixture RDP') } 'RDP tab cleanup'
     Wait-For { Use-Docker exec $fixture sh -c 'pgrep -x -P 1 xrdp > /dev/null || echo closed' } 'the RDP server connection to close'
@@ -1207,10 +1152,10 @@ try {
         $sshLoginsBeforeIdle = Get-SshCount
         Open-TreeConnection 'Idle fixture RDP'
         Wait-ForFixtureRdpLogin 'the idle RDP fixture login' 3
-        Invoke-Button 'SSH · Fixture SSH'
+        Invoke-Button '终端 · Fixture SSH'
         Wait-For { Has-Label '空闲断开 · Idle fixture RDP' } 'the background RDP idle notice' 150
         Wait-For { Use-Docker exec $fixture sh -c 'pgrep -x -P 1 xrdp > /dev/null || echo closed' } 'the idle RDP connection to close'
-        if ($ssh.HasExited -or (Get-SshCount) -ne $sshLoginsBeforeIdle -or -not [PackageTestWindows]::HasVisibleChild($window, $ssh.Id)) {
+        if ($ssh.HasExited -or (Get-SshCount) -ne $sshLoginsBeforeIdle -or -not (Has-Label 'Fixture SSH · 终端已打开')) {
             throw 'The background RDP idle timeout disrupted SSH.'
         }
         Invoke-Button 'RDP · Idle fixture RDP'
@@ -1218,7 +1163,7 @@ try {
         Write-Output 'PASS background RDP idle timeout, server disconnect, tab details, and uninterrupted SSH'
     }
     Invoke-Button '关闭窗口'
-    Wait-For { $app.HasExited -and $ssh.HasExited } 'ModernRemote and PuTTYNG to exit'
+    Wait-For { $app.HasExited -and $ssh.HasExited } 'ModernRemote and OpenSSH to exit'
     Write-Output 'PASS refused RDP, disconnect and reconnect, independent tab close and process cleanup'
     if ($VerifyTerminalCrashCleanup) { Test-TerminalCrashCleanup }
 } catch {
@@ -1238,24 +1183,11 @@ try {
     if ($ssh -and -not $ssh.HasExited) { Stop-Process -Id $ssh.Id -ErrorAction SilentlyContinue }
     if ($secondSsh -and -not $secondSsh.HasExited) { Stop-Process -Id $secondSsh.Id -ErrorAction SilentlyContinue }
     if ($saved) { & cmdkey.exe "/delete:$credentialName" | Out-Null }
-    if ($rejectedSaved) {
-        & cmdkey.exe "/delete:$rejectedCredentialName" | Out-Null
-        if (Test-Path -LiteralPath $settingsPath) {
-            $entry = (Get-Content -LiteralPath $settingsPath -Raw | ConvertFrom-Json -ErrorAction SilentlyContinue).Entries |
-                Where-Object Id -eq $rejectedConnection
-            $replacement = [Guid]::Empty
-            if ([Guid]::TryParse($entry.Credential, [ref]$replacement) -and $replacement -ne $rejectedCredential) {
-                & cmdkey.exe "/delete:ModernRemote/$($replacement.ToString('N'))" | Out-Null
-            }
-        }
-    }
+    if ($identity) { Remove-Item -LiteralPath $identity -ErrorAction SilentlyContinue }
     if ($started) { & docker stop $fixture | Out-Null }
     if ($driveMounted) { & subst.exe "${driveLetter}:" /D | Out-Null }
     $closedPort.Dispose()
     $env:MODERNREMOTE_DATA_DIR = $oldDataDirectory
-    $env:MODERNREMOTE_PUTTYNG = $oldPutty
     $env:MODERNREMOTE_FIXTURE_PASSWORD = $oldPassword
     $env:AWAUI_PLATFORM = $oldPlatform
-    if ($sessionSaved) { [Microsoft.Win32.Registry]::CurrentUser.DeleteSubKeyTree($puttySessionKey, $false) }
-    if ($exitSessionSaved) { [Microsoft.Win32.Registry]::CurrentUser.DeleteSubKeyTree($exitPuttySessionKey, $false) }
 }

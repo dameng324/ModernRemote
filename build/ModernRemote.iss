@@ -34,6 +34,10 @@ Source: "{#PayloadDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs
 [INI]
 Filename: "{app}\ModernRemote.install.ini"; Section: "Installer"; Key: "Managed"; String: "1"
 
+[InstallDelete]
+Type: files; Name: "{app}\ThirdParty\PuTTY-LICENCE.txt"; Check: HasBundledPuTTY
+Type: files; Name: "{app}\PuTTYNG.exe"; Check: HasBundledPuTTY
+
 [UninstallDelete]
 Type: files; Name: "{app}\ModernRemote.install.ini"
 
@@ -60,6 +64,22 @@ end;
 function StartedForUpdate(): Boolean;
 begin
   Result := UpdateProcessId() > 0;
+end;
+
+function HasBundledPuTTY(): Boolean;
+var
+  OldTerminal: String;
+begin
+  Result := False;
+  OldTerminal := ExpandConstant('{app}\PuTTYNG.exe');
+  if (GetIniString('Installer', 'Managed', '', ExpandConstant('{app}\ModernRemote.install.ini')) <> '1') or
+     not FileExists(OldTerminal) then
+    Exit;
+  try
+    Result := CompareText(GetSHA256OfFile(OldTerminal), 'ac8ec80e2317e458c594be2a96bb944b311a64402a6e088a14b1f1dc10ca8577') = 0;
+  except
+    Log('Could not check the previously installed terminal binary.');
+  end;
 end;
 
 function InitializeSetup(): Boolean;

@@ -68,7 +68,7 @@ public sealed class ModernRemoteApplication : Application
                     }
                     finally { _polling = false; }
                 };
-                _timerId = Native.SetTimer(hwnd, 0x415, 100, _timer);
+                _timerId = Native.SetTimer(hwnd, 0x415, 33, _timer);
             };
         }
         window.Closing += () =>

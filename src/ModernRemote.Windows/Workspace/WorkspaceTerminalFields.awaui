@@ -1,0 +1,30 @@
+@namespace ModernRemote.Workspace
+
+<WorkspaceField Selector="@($"{Prefix}-terminal-command")" Label="启动命令" Hint="例如 powershell、cmd 或 ssh workbox"
+    Value="@Command" Change="@CommandChanged" Submit="@Submit" />
+<div class="dialog-actions terminal-presets">
+    <AwAUI.UI.Button class="command terminal-powershell" @onclick='@(_ => CommandChanged?.Invoke("powershell"))'>Windows PowerShell</AwAUI.UI.Button>
+    @if (HasPowerShell7)
+    {
+        <AwAUI.UI.Button class="command terminal-pwsh" @onclick='@(_ => CommandChanged?.Invoke("pwsh"))'>PowerShell 7</AwAUI.UI.Button>
+    }
+    <AwAUI.UI.Button class="command terminal-cmd" @onclick='@(_ => CommandChanged?.Invoke("cmd"))'>CMD</AwAUI.UI.Button>
+</div>
+<WorkspaceField Selector="@($"{Prefix}-terminal-directory")" Label="起始目录" Hint="留空时从用户主目录启动"
+    Value="@Directory" Change="@DirectoryChanged" />
+
+@code {
+    public string Prefix { get; set; } = "";
+    public string? Command { get; set; }
+    public string? Directory { get; set; }
+    public Action<string>? CommandChanged { get; set; }
+    public Action<string>? DirectoryChanged { get; set; }
+    public Action? Submit { get; set; }
+    private static readonly bool HasPowerShell7 = DetectPowerShell7();
+
+    private static bool DetectPowerShell7()
+    {
+        try { return System.IO.File.Exists(ModernRemote.Sessions.TerminalLaunch.Parse("pwsh", null).Resolve()); }
+        catch (System.IO.IOException) { return false; }
+    }
+}

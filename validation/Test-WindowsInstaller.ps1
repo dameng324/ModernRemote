@@ -73,10 +73,12 @@ try {
     $profileHash = (Get-FileHash -LiteralPath $profilePath).Hash
     $setup = Start-Process -FilePath $initial -ArgumentList ($flags + "/DIR=`"$installation`"") -PassThru -WindowStyle Hidden
     if (-not $setup.WaitForExit(45000) -or $setup.ExitCode -ne 0) { throw 'The initial Inno Setup installation failed.' }
-    foreach ($path in @($exe, $marker, $uninstall, (Join-Path $installation 'PuTTYNG.exe'))) {
+    foreach ($path in @($exe, $marker, $uninstall)) {
         if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "The installer omitted $path." }
     }
     $oldVersion = (Get-Item -LiteralPath $exe).VersionInfo.ProductVersion
+    $oldTerminal = Join-Path $installation 'PuTTYNG.exe'
+    $bundledPuTTY = (Test-Path -LiteralPath $oldTerminal) -and (Get-FileHash -LiteralPath $oldTerminal).Hash -eq 'ac8ec80e2317e458c594be2a96bb944b311a64402a6e088a14b1f1dc10ca8577'
     $application = Start-Process -FilePath $exe -PassThru -WindowStyle Hidden
     Wait-For { -not $application.HasExited -and [InstallerTestWindows]::FindAppWindow($application.Id) -ne [IntPtr]::Zero } 'the installed app'
 
@@ -87,6 +89,7 @@ try {
     if (-not $update.WaitForExit(45000) -or $update.ExitCode -ne 0) { throw 'The Inno Setup upgrade failed.' }
     $newVersion = (Get-Item -LiteralPath $exe).VersionInfo.ProductVersion
     if ($newVersion -ceq $oldVersion) { throw 'The running installation was not upgraded.' }
+    if ($bundledPuTTY -and (Test-Path -LiteralPath $oldTerminal)) { throw 'The update left the old bundled terminal in place.' }
     Wait-For { Get-Process ModernRemote -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe -and $_.Id -ne $application.Id } } 'ModernRemote restarting after the upgrade'
     if ((Get-FileHash -LiteralPath $profilePath).Hash -cne $profileHash) { throw 'The upgrade modified the existing connection file.' }
     Write-Output "PASS per-user installation, upgrade from $oldVersion to $newVersion, app restart, and connection file preservation"

@@ -6,6 +6,9 @@
 
 ### 通用终端可行性
 
+- 终端使用 XTerm.NET `3.0.6` 解析 VT，AwAUI `DrawingSurface` 绘制可见字符网格，Windows ConPTY 启动并托管进程。发布产物包含引擎的 MIT 许可及第三方通知。NativeAOT ZIP 与 Inno Setup 均构建通过。 [XTerm.NET 3.0.6](https://www.nuget.org/packages/XTerm.NET/3.0.6)
+- 在交互式 Windows 11 x64 上，用 `Test-WindowsPackage.ps1 -ConfirmLoopbackCertificate -VerifyRdpKeyboard -VerifySshFailure -VerifyTerminalCrashCleanup` 通过回环验收。CMD 和 Windows PowerShell 收到输入、写入工作目录并退出。系统 OpenSSH 用临时密钥通过认证，远端回读 Unicode 字节，未监听端口和不匹配的已知主机密钥均产生失败退出。RDP 与 SSH 独立运行，RDP 重连并验证键盘后 SSH 保持连接。强制关闭测试应用后，两条 OpenSSH 进程随 Job Object 退出。日志为 `artifacts/native-terminal-windows.log`。
+- 全量 Headless MCP 通过，覆盖「RDP／终端」类型选择、临时和保存命令、PuTTY 会话迁移提示、紧凑及宽窗口和终端回看。截图为 `artifacts/workspace-terminal-compact.png` 和 `artifacts/workspace-terminal-wide.png`。Headless 使用假终端输出，原生套件的 Unicode 用例发送系统字符消息。真实中文输入法候选、系统剪贴板、不同 DPI 实体屏幕和覆盖现有安装的验收留给交互桌面试用。
 - Windows x64 独立 ConPTY 探针启动 CMD、Windows PowerShell 和 PowerShell 7。为每个子进程指定包含空格和中文的测试工作目录，通过 PTY 输入读取工作目录与退出命令。输出管道返回正确的 UTF-8 路径，CMD 和两种 PowerShell 分别返回预期退出码 `7`、`9`、`9`。重定向探针自身标准输出时，使用 `STARTF_USESTDHANDLES` 配合三个空标准句柄，使子进程使用伪控制台的输入输出。探针及日志位于 `artifacts/conpty-local-shell-probe.py` 和 `artifacts/conpty-local-shell-probe.log`。AwAUI 视图、完整会话生命周期和 SSH 联调按 [通用原生终端规格](../specs/native-ssh-terminal.md) 验收。 [Windows Terminal 标准句柄处理](https://github.com/microsoft/terminal/discussions/15814)
 
 ### 任务栏图标、会话菜单和目录拖动

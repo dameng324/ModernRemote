@@ -1,14 +1,11 @@
 using System.Diagnostics;
-using System.Globalization;
-using System.IO.Pipes;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.Marshalling;
-using System.Text;
 using ModernRemote.Storage;
 
 namespace ModernRemote.Sessions;
 
-internal enum SessionPhase { Starting, Connecting, Connected, LoggedOn, Terminal, TerminalInactive, Closed, IdleTimeout, Failed }
+internal enum SessionPhase { Starting, Connecting, Connected, LoggedOn, Terminal, TerminalExited, Closed, IdleTimeout, Failed }
 
 internal abstract class RemoteSession(ConnectionTarget target) : IDisposable
 {
@@ -34,8 +31,6 @@ internal sealed class PreviewSession(ConnectionTarget target) : RemoteSession(ta
     internal override void Tick() => Phase = Target.Protocol switch
     {
         "RDP" => SessionPhase.LoggedOn,
-        "SSH" when Target.Host == "terminal-inactive.example.test" => SessionPhase.TerminalInactive,
-        "SSH" => SessionPhase.Connected,
         _ => SessionPhase.Terminal,
     };
     internal override void SendCtrlAltDelete() { }
@@ -406,106 +401,6 @@ internal sealed class RdpSession(nint owner, ConnectionTarget target, string? pa
                     if (_client.GetInt16("Connected") == 1)
                         _client.Call("Disconnect");
                 _client = null;
-            }
-        }
-    }
-}
-
-internal sealed class PuttySession(nint owner, ConnectionTarget target, string? password, string executable) : WindowsSession(owner, target, password)
-{
-    private PuttyProcess? _process;
-    private nint _terminal;
-    private int _width, _height;
-    private CancellationTokenSource? _passwordDelivery;
-
-    protected override void Start(string? password, string? gatewayPassword)
-    {
-        var hostType = Uri.CheckHostName(Target.Host);
-        if (hostType == UriHostNameType.Unknown)
-            throw new ArgumentException("终端连接需要有效的主机名或 IP 地址，端口请单独填写。");
-        var host = hostType == UriHostNameType.Dns ? new IdnMapping().GetAscii(Target.Host) : Target.Host;
-        var hostKey = Target.SshHostKey;
-        PuttyProfiles.Validate(Target.PuttySession, !string.IsNullOrEmpty(hostKey));
-
-        var arguments = new List<string>();
-        // Apply the saved options first so the positional host and explicit protocol take precedence.
-        if (Target.PuttySession.Length != 0)
-            arguments.AddRange(["-load", Target.PuttySession, "-loghost", ""]);
-        arguments.AddRange(["-hwndparent", Handle.ToString(), "-ssh", "-P", Target.Port.ToString()]);
-        if (Target.User.Length != 0)
-            arguments.AddRange(["-l", Target.User]);
-        if (hostKey is { Length: > 0 })
-            arguments.AddRange(["-noshare", "-hostkey", hostKey]);
-        if (password is not null)
-        {
-            var name = $"ModernRemote-{Guid.NewGuid():N}";
-            var pipe = new NamedPipeServerStream(name, PipeDirection.Out, 1, PipeTransmissionMode.Byte,
-                PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
-            _passwordDelivery = new(TimeSpan.FromSeconds(30));
-            _ = DeliverAsync(pipe, password, _passwordDelivery.Token);
-            arguments.AddRange(["-pwfile", $@"\\.\pipe\{name}"]);
-        }
-        arguments.Add(host);
-        _process = new PuttyProcess(executable, arguments);
-    }
-
-    private static async Task DeliverAsync(NamedPipeServerStream pipe, string password, CancellationToken token)
-    {
-        using (pipe)
-        {
-            var bytes = Encoding.UTF8.GetBytes(password + "\n");
-            try
-            {
-                await pipe.WaitForConnectionAsync(token).ConfigureAwait(false);
-                await pipe.WriteAsync(bytes, token).ConfigureAwait(false);
-            }
-            catch (Exception e) when (e is IOException or OperationCanceledException) { }
-            finally { Array.Clear(bytes); }
-        }
-    }
-
-    protected override void Observe()
-    {
-        if (_process!.WaitForExit(0))
-        {
-            var exitCode = _process.ExitCode;
-            if (exitCode != 0)
-            {
-                Fail($"{Target.Protocol} 终端异常退出（{exitCode}）。");
-                return;
-            }
-            Phase = SessionPhase.Closed;
-            Message = $"{Target.Protocol} 终端已退出。";
-            Dispose();
-            return;
-        }
-        if (_terminal == 0)
-            _terminal = Native.FindWindowEx(Handle, 0, "PuTTY", null);
-        if (_terminal == 0 || !Native.GetClientRect(Handle, out var rect))
-            return;
-        if (_width != rect.Right || _height != rect.Bottom)
-        {
-            (_width, _height) = (rect.Right, rect.Bottom);
-            Native.MoveWindow(_terminal, 0, 0, _width, _height, true);
-        }
-        // PuTTYNG can leave the terminal open after a failure so the user can read its output.
-        // Its caption is an advisory signal. Keep the terminal available and continue observing it.
-        Phase = Native.FindWindowEx(Handle, 0, "PuTTY", "PuTTY (inactive)") == _terminal
-            ? SessionPhase.TerminalInactive : SessionPhase.Terminal;
-    }
-
-    protected override void Release()
-    {
-        _passwordDelivery?.Cancel();
-        _passwordDelivery?.Dispose();
-        if (_process is not { } process)
-            return;
-        using (process)
-        {
-            if (_terminal != 0 && !process.WaitForExit(0))
-            {
-                Native.PostMessageW(_terminal, 0x0010, 0, 0);
-                process.WaitForExit(250);
             }
         }
     }

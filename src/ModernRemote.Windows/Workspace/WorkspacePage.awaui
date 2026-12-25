@@ -3,6 +3,7 @@
 @using AwAUI.Icons.Lucide
 @using AwAUI.Platform
 @using ModernRemote.Storage
+@using ModernRemote.Sessions
 @using ModernRemote.Updates
 
 <div class="workspace relative h-full w-full" data-theme="@(_data.Dark ? "dark" : "light")" data-revision="@_revision.Value" @onkeydown="OnWorkspaceKey"
@@ -99,18 +100,18 @@
                         <div class="session-tabs flex h-full min-w-0 flex-1 items-center gap-1 overflow-x-auto overflow-y-hidden scroll-auto" @ref="_sessionTabs" @onwheel="ScrollSessionTabs">
                             @foreach (var tab in _sessions)
                             {
-                                @{ var target = tab.Session.Target; var tabTitle = $"{target.Protocol} · {target.Name}"; var selected = tab.Id == _active ? "true" : "false"; }
+                                @{ var target = tab.Session.Target; var tabTitle = $"{ConnectionTarget.ProtocolLabel(target.Protocol)} · {target.Name}"; var selected = tab.Id == _active ? "true" : "false"; }
                                 <div @key="@(tab.Id.ToString())" class="session-tab-frame flex h-8 min-w-[144px] max-w-[224px] shrink-0 items-center rounded-md pr-[3px]" data-active="@selected"
                                     @onpointerdown="pointer => OnSessionPointerDown(tab, pointer)">
                                     <AwAUI.UI.Button class="session-tab flex h-full min-w-0 flex-1 items-center gap-2 rounded-md pl-2 pr-1 text-[12px]" title="@tabTitle" aria-label="@tabTitle" aria-pressed="@selected"
                                         @onclick="_ => Perform(() => ActivateTab(tab))" @onkeydown="key => OnSessionKey(tab, key)">
-                                        <AwAUI.UI.Svg Document="@(ConnectionIcons.Preset(null, false, target.Protocol == "SSH"))" class="session-tab-icon h-[15px] w-[15px] shrink-0" aria-hidden="true" />
+                                        <AwAUI.UI.Svg Document="@(ConnectionIcons.Preset(null, false, target.IsTerminal))" class="session-tab-icon h-[15px] w-[15px] shrink-0" aria-hidden="true" />
                                         <text class="session-tab-label min-w-0 truncate">@target.Name</text>
                                     </AwAUI.UI.Button>
                                     <MenuFlyout class="shrink-0" Trigger="@SessionMenuIcon" TriggerClass="session-menu-trigger flex h-6 w-6 items-center justify-center rounded" TriggerAriaLabel="@($"{tabTitle}的会话操作")"
                                         Placement="@AwAUI.Controls.Primitives.Placement.BottomEnd" MenuAriaLabel="会话操作" IsOpen="@(_sessionMenu == tab.Id)"
                                         IsOpenChanged="@(open => SetSessionMenu(tab.Id, open))">
-                                        <MenuFlyoutItem class="@(TreeMenuItemClass("reconnect-session"))" OnClick="_ => Perform(() => { ActivateTab(tab); Reconnect(tab); })">重连</MenuFlyoutItem>
+                                        <MenuFlyoutItem class="@(TreeMenuItemClass("reconnect-session"))" OnClick="_ => Perform(() => { ActivateTab(tab); Reconnect(tab); })">@(target.IsTerminal ? "重新启动" : "重连")</MenuFlyoutItem>
                                         <MenuFlyoutItem class="@(TreeMenuItemClass("focus-session"))" OnClick="_ => Perform(() => AfterSessionMenu(tab, tab.Session.Focus))">将焦点移入会话</MenuFlyoutItem>
                                         <MenuFlyoutItem class="@(TreeMenuItemClass("fullscreen-session"))" OnClick="_ => Perform(() => { ActivateTab(tab); ToggleFullScreen(); })">@(_full ? "退出全屏" : "全屏")</MenuFlyoutItem>
                                         @if (tab.Session.SupportsCtrlAltDelete)
@@ -134,7 +135,11 @@
                                 Handle="@(new NativeViewHandle(tab.Session.Handle))" SuppressNativeView="@(DialogOpen || _active != tab.Id)" />
                         }
                     }
-                    @if (Active?.Session.Handle is null or 0)
+                    @if (Active is { Session: TerminalSession terminal })
+                    {
+                        <TerminalViewport @key="@terminal" Session="@terminal" Dark="@_data.Dark" />
+                    }
+                    else if (Active?.Session.Handle is null or 0)
                     {
                         <div class="session-placeholder flex h-full w-full flex-col items-center justify-center gap-3 rounded-lg px-4">
                             <div class="session-mark flex h-[44px] w-[52px] items-center justify-center rounded-lg text-xl"><text>&gt;_</text></div>
@@ -162,7 +167,7 @@
             }
             @if (Active is { } active)
             {
-                @{ var address = $"{active.Session.Target.Host}:{active.Session.Target.Port}"; var phase = active.Session.Phase; var status = Status(phase); }
+                @{ var target = active.Session.Target; var address = target.IsTerminal ? target.Name : $"{target.Host}:{target.Port}"; var phase = active.Session.Phase; var status = target.IsTerminal && phase == SessionPhase.TerminalExited ? active.Session.Message : Status(phase); }
                 <div class="session-state flex min-w-0 max-w-[48%] items-center gap-1.5" data-phase="@phase.ToString()">
                     <div class="session-state-dot h-1.5 w-1.5 shrink-0 rounded-full" aria-hidden="true"></div>
                     <text class="min-w-0 truncate" title="@($"{status} · {address}")" aria-label="@($"{address} · {status}")">@($"{status} · {address}")</text>
@@ -218,18 +223,48 @@
                                 <div class="dialog-actions">
                                     <text class="field-label">协议</text>
                                     <AwAUI.UI.Button class="command editor-protocol" aria-expanded="@(draft.ChoosingProtocol ? "true" : "false")"
-                                        @onclick="_ => Perform(() => draft.ChoosingProtocol = !draft.ChoosingProtocol)">@editor.Effective.Protocol</AwAUI.UI.Button>
+                                        @onclick="_ => Perform(() => draft.ChoosingProtocol = !draft.ChoosingProtocol)">@ConnectionTarget.ProtocolLabel(editor.Effective.Protocol)</AwAUI.UI.Button>
                                 </div>
                                 @if (draft.ChoosingProtocol)
                                 {
                                     <WorkspaceProtocolChoices Selected="@editor.Effective.Protocol" Choose="@(protocol => Perform(() => ChooseProtocol(draft, protocol)))" />
                                 }
+                                @if (editor.Effective.IsTerminal)
+                                {
+                                    <WorkspaceTerminalFields Prefix="editor" Command="@draft.TerminalCommand" Directory="@draft.TerminalWorkingDirectory"
+                                        CommandChanged="@(value => { draft.TerminalCommand = value; draft.TerminalHostConfirmed = false; Refresh(); })"
+                                        DirectoryChanged="@(value => draft.TerminalWorkingDirectory = value)" />
+                                    @if (TerminalMigration.ReviewMessage(editor.Effective) is { } review)
+                                    {
+                                        <text class="workspace-muted terminal-import-review">@review</text>
+                                    }
+                                    @if (!string.IsNullOrWhiteSpace(draft.SshHostKey))
+                                    {
+                                        <text class="workspace-muted">@($"旧 SSH 主机指纹 · {draft.SshHostKey}")</text>
+                                        @if (editor.Effective.TerminalReview is not null || draft.TerminalCommand != draft.Entry.TerminalCommand)
+                                        {
+                                            <AwAUI.UI.Button class="command confirm-terminal-host self-start" role="checkbox" aria-checked="@(draft.TerminalHostConfirmed ? "true" : "false")"
+                                                @onclick="_ => Perform(() => draft.TerminalHostConfirmed = !draft.TerminalHostConfirmed)">已核对并登记主机密钥</AwAUI.UI.Button>
+                                        }
+                                    }
+                                    @if (!string.IsNullOrEmpty(draft.Entry.PuttySession))
+                                    {
+                                        <text class="workspace-muted">@($"旧 PuTTY 会话 · {draft.Entry.PuttySession}")</text>
+                                    }
+                                }
+                                else
+                                {
                                 <WorkspaceField Selector="editor-host" Label="主机" AccessibleName="主机" Value="@draft.Host" Hint="主机名或地址" Change="@(value => draft.Host = value)" />
                                 <div class="dialog-actions">
                                     <WorkspaceField Selector="editor-port" Label="端口" Value="@draft.Port" Hint="@($"{editor.Effective.Port}")" Change="@(value => draft.Port = value)" />
                                     <WorkspaceField Selector="editor-user" Label="用户名" AccessibleName="用户名" Value="@draft.User" Hint="用户名" Change="@(value => draft.User = value)" />
                                 </div>
+                                }
+                                @if (!editor.Effective.IsTerminal || editor.Effective.Credential.HasValue || editor.Effective.RequiresPassword)
+                                {
                                 <text class="field-label">@editor.PasswordLabel</text>
+                                @if (!editor.Effective.IsTerminal)
+                                {
                                 <AwAUI.UI.Button class="command remember-password self-start" role="checkbox" aria-label="记住新密码" aria-checked="@(draft.RememberPassword ? "true" : "false")"
                                     @onclick="_ => Perform(() => ToggleRememberPassword(draft))">
                                     <text>@(draft.RememberPassword ? "☑ 记住新密码" : "☐ 记住新密码")</text>
@@ -238,6 +273,7 @@
                                 {
                                     <WorkspaceField Selector="editor-password" Value="@draft.Password" Password="true"
                                         Hint="新密码将保存到 Windows 凭据管理器" Change="@(value => draft.Password = value)" />
+                                }
                                 }
                                 <div class="dialog-actions">
                                     @if (editor.Effective.Credential.HasValue)
@@ -253,6 +289,7 @@
                                 @if (_revealed is not null && !_revealedGateway)
                                 {
                                     <text class="accent-text password-revealed">@_revealed</text>
+                                }
                                 }
                                 @if (_passwordNotice is { } passwordNotice && !_passwordNoticeGateway)
                                 {
@@ -418,14 +455,6 @@
                                         </div>
                                     }
                                 }
-                                @if (ConnectionTarget.UsesPutty(editor.Effective.Protocol))
-                                {
-                                    <WorkspaceField Selector="editor-putty-session" Label="PuTTY 会话名称" AccessibleName="PuTTY 会话名称" Value="@draft.PuttySession" Hint="留空时使用默认会话" Change="@(value => draft.PuttySession = value)" />
-                                }
-                                @if (editor.Effective.Protocol == "SSH")
-                                {
-                                    <WorkspaceField Selector="editor-ssh-host-key" Label="SSH 主机密钥指纹" AccessibleName="SSH 主机密钥指纹" Value="@draft.SshHostKey" Hint="SSH 主机密钥指纹" Change="@(value => draft.SshHostKey = value)" />
-                                }
                             }
                         </div>
                         <div class="editor-footer flex shrink-0 flex-col gap-2 px-5 py-3">
@@ -487,12 +516,21 @@
                                 <text id="workspace-dialog-title" class="dialog-title">临时连接</text>
                                 <div class="dialog-actions">
                                     <AwAUI.UI.Button class="command quick-protocol" aria-expanded="@(_choosingQuickProtocol ? "true" : "false")"
-                                        @onclick="_ => Perform(() => _choosingQuickProtocol = !_choosingQuickProtocol)">@($"{_quickProtocol} ▾")</AwAUI.UI.Button>
+                                        @onclick="_ => Perform(() => _choosingQuickProtocol = !_choosingQuickProtocol)">@($"{ConnectionTarget.ProtocolLabel(_quickProtocol)} ▾")</AwAUI.UI.Button>
+                                    @if (_quickProtocol != ConnectionTarget.TerminalProtocol)
+                                    {
                                     <WorkspaceField Selector="quick-host" Value="@_quick" Hint="主机地址，可附加端口" Change="@(value => _quick = value)" Submit="@(() => Perform(QuickConnect))" />
+                                    }
                                 </div>
                                 @if (_choosingQuickProtocol)
                                 {
                                     <WorkspaceProtocolChoices Selected="@_quickProtocol" Choose="@(protocol => Perform(() => ChooseQuickProtocol(protocol)))" />
+                                }
+                                @if (_quickProtocol == ConnectionTarget.TerminalProtocol)
+                                {
+                                    <WorkspaceTerminalFields Prefix="quick" Command="@_quickTerminal" Directory="@_quickDirectory"
+                                        CommandChanged="@(value => { _quickTerminal = value; Refresh(); })" DirectoryChanged="@(value => _quickDirectory = value)"
+                                        Submit="@(() => Perform(QuickConnect))" />
                                 }
                                 <div class="dialog-actions">
                                     <AwAUI.UI.Button class="command cancel-dialog" @onclick="_ => Perform(CloseDialog)">取消</AwAUI.UI.Button>
@@ -502,7 +540,6 @@
                             else
                             {
                                 <text id="workspace-dialog-title" class="dialog-title">设置</text>
-                                <WorkspaceField Label="PuTTYNG 路径" Selector="putty-path" Value="@_putty" Hint="留空时使用程序目录下的 PuTTYNG.exe" Change="@(value => _putty = value)" />
                                 <div class="dialog-actions">
                                     <text class="field-label">连接侧栏宽度</text>
                                     <AwAUI.UI.Button class="command narrow-sidebar" @onclick="_ => Perform(() => ChangeWidth(-20))">−</AwAUI.UI.Button>
@@ -531,7 +568,7 @@
                                     }
                                 </div>
                                 <div class="dialog-actions">
-                                    <AwAUI.UI.Button class="command command-primary close-settings" @onclick="_ => Perform(SaveSettings)">完成</AwAUI.UI.Button>
+                                    <AwAUI.UI.Button class="command command-primary close-settings" @onclick="_ => Perform(CloseDialog)">完成</AwAUI.UI.Button>
                                 </div>
                             }
                             @if (_notice.Length != 0 && _importResult is null)

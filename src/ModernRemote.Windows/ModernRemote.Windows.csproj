@@ -21,5 +21,6 @@
     <PackageReference Include="AwAUI.Markup" Version="0.3.16" />
     <AwAUITailwindStylesheet Include="Workspace/workspace.css" />
     <EmbeddedResource Include="Assets/ModernRemote.ico" LogicalName="ModernRemote.ico" />
+    <PackageReference Include="XTerm.NET" Version="3.0.6" />
   </ItemGroup>
 </Project>

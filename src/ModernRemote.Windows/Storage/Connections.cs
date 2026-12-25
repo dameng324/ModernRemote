@@ -106,6 +106,12 @@ internal sealed record ConnectionEntry(Guid Id, Guid? Parent, bool Folder, strin
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool LoadCustomIcon { get; init; }
     public string? Protocol { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? TerminalCommand { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? TerminalWorkingDirectory { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? TerminalReview { get; init; }
     public string? Host { get; init; }
     public int? Port { get; init; }
     public string? User { get; init; }
@@ -168,15 +174,20 @@ internal sealed record ConnectionTarget(string Name, string Protocol, string Hos
     public Guid? GatewayCredential { get; init; }
     public bool GatewayRequiresPassword { get; init; }
     public string PuttySession { get; init; } = "";
+    public string? TerminalCommand { get; init; }
+    public string? TerminalWorkingDirectory { get; init; }
+    public string? TerminalReview { get; init; }
     public bool RedirectPrinters { get; init; }
     public bool RedirectPorts { get; init; }
     public string? RedirectDriveLetters { get; init; }
     public bool RedirectSmartCards { get; init; }
     public bool RedirectKeys { get; init; }
 
-    internal static IReadOnlyList<string> SupportedProtocols { get; } = ["RDP", "SSH"];
-    internal static bool UsesPutty(string protocol) => protocol == "SSH";
-    internal static bool Supports(string protocol) => protocol == "RDP" || UsesPutty(protocol);
+    internal const string TerminalProtocol = "TERMINAL";
+    internal static IReadOnlyList<string> SupportedProtocols { get; } = ["RDP", TerminalProtocol];
+    internal static bool Supports(string protocol) => protocol is "RDP" or TerminalProtocol;
+    internal static string ProtocolLabel(string protocol) => protocol == TerminalProtocol ? "终端" : protocol;
+    internal bool IsTerminal => Protocol == TerminalProtocol;
     internal static int DefaultPort(string protocol) => protocol switch
     {
         "SSH" => 22,
@@ -203,7 +214,7 @@ internal sealed record PasswordBackup(string Format, WorkspaceData Data, List<Ex
 [JsonSerializable(typeof(PasswordBackup))]
 internal sealed partial class WorkspaceJson : JsonSerializerContext;
 
-internal sealed class ConnectionStore(string directory, bool independent = false)
+internal sealed class ConnectionStore(string directory, bool independent = false, Func<ConnectionEntry, ConnectionEntry>? upgrade = null)
 {
     private readonly string _path = Path.GetFullPath(Path.Combine(directory, "connections.json"));
     private bool _recovered;
@@ -227,7 +238,15 @@ internal sealed class ConnectionStore(string directory, bool independent = false
     {
         var data = Read(path);
         _migrating = independent && !data.IndependentConnections;
-        return _migrating ? data with { Entries = Materialize(data.Entries), IndependentConnections = true } : data;
+        if (_migrating)
+            data = data with { Entries = Materialize(data.Entries), IndependentConnections = true };
+        if (upgrade is null)
+            return data;
+        var upgraded = data.Entries.Select(upgrade).ToList();
+        if (upgraded.SequenceEqual(data.Entries))
+            return data;
+        _migrating = true;
+        return data with { Entries = upgraded };
     }
 
     internal static WorkspaceData Read(string path)
@@ -416,6 +435,9 @@ internal sealed class ConnectionStore(string directory, bool independent = false
             GatewayCredential = gatewayCredential?.GatewayCredential,
             GatewayRequiresPassword = gatewayCredential?.GatewayRequiresPassword ?? false,
             PuttySession = chain.Select(item => item.PuttySession).FirstOrDefault(value => value is not null) ?? "",
+            TerminalCommand = entry.TerminalCommand,
+            TerminalWorkingDirectory = entry.TerminalWorkingDirectory,
+            TerminalReview = entry.TerminalReview,
             RedirectPrinters = chain.Select(item => item.RedirectPrinters).FirstOrDefault(value => value.HasValue) ?? false,
             RedirectPorts = chain.Select(item => item.RedirectPorts).FirstOrDefault(value => value.HasValue) ?? false,
             RedirectDriveLetters = driveRule?.RedirectDriveLetters is { } letters ? RdpDriveSelection.Normalize(letters) : null,

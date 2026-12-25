@@ -58,6 +58,7 @@ public sealed partial class WorkspacePage
             {
                 found = _search.Length == 0 || entry.Name.Contains(_search, StringComparison.OrdinalIgnoreCase)
                     || entry.Host?.Contains(_search, StringComparison.OrdinalIgnoreCase) == true
+                    || entry.TerminalCommand?.Contains(_search, StringComparison.OrdinalIgnoreCase) == true
                     || entry.Description?.Contains(_search, StringComparison.OrdinalIgnoreCase) == true
                     || entry.UserField?.Contains(_search, StringComparison.OrdinalIgnoreCase) == true
                     || (entry.Folder && children[entry.Id].Any(Matches));
@@ -72,7 +73,7 @@ public sealed partial class WorkspacePage
                 return;
             var protocol = entry.Protocol ?? "RDP";
             var closed = entry.Collapsed && _search.Length == 0;
-            var terminal = ConnectionTarget.UsesPutty(protocol);
+            var terminal = protocol == ConnectionTarget.TerminalProtocol;
             var chevron = entry.Folder && children[entry.Id].Any() ? closed ? LucideIcons.ChevronRight : LucideIcons.ChevronDown : null;
             var icon = ConnectionIcons.Preset(entry.Icon, entry.Folder, terminal);
             var custom = !entry.Folder && entry.LoadCustomIcon && entry.Icon is { } location && ConnectionIcons.IsCustomLocation(location)
@@ -160,6 +161,8 @@ public sealed partial class WorkspacePage
 
     private void ActivateTab(OpenSession tab)
     {
+        if (_active != tab.Id && tab.Session is TerminalSession)
+            _sessionAfterMenu = (tab, tab.Session.Focus);
         _active = tab.Id;
         _tabLayout = default;
         ResetPasswordAccess();
@@ -229,6 +232,8 @@ public sealed partial class WorkspacePage
             return;
         }
         if (pending.Tab.Session.Handle != 0 && !pending.Tab.Session.IsViewVisible)
+            return;
+        if (pending.Tab.Session is TerminalSession { HasView: false })
             return;
         _sessionAfterMenu = null;
         Perform(pending.Action);
@@ -308,7 +313,10 @@ public sealed partial class WorkspacePage
         }
 
         var replacement = CreateSession(target);
-        _sessions[index] = tab with { Session = replacement };
+        var reopened = tab with { Session = replacement };
+        _sessions[index] = reopened;
+        if (replacement is TerminalSession)
+            _sessionAfterMenu = (reopened, replacement.Focus);
         tab.Session.Dispose();
         EnterRequestedFullscreen(target);
         _notice = "";
@@ -359,12 +367,6 @@ public sealed partial class WorkspacePage
         _notice = "";
     }
     private void ChangeWidth(int delta) => Commit(_data with { SidebarWidth = Math.Clamp(_data.SidebarWidth + delta, 230, 390) });
-
-    private void SaveSettings()
-    {
-        Commit(_data with { PuttyPath = _putty.Trim() });
-        CloseDialog();
-    }
 
     private void OpenQuickDialog()
     {
@@ -576,7 +578,7 @@ public sealed partial class WorkspacePage
     private static string Status(SessionPhase phase) => phase switch
     {
         SessionPhase.Connected => "已连接", SessionPhase.LoggedOn => "已连接 · 已登录",
-        SessionPhase.Terminal => "终端已打开", SessionPhase.TerminalInactive => "终端报告未活动",
+        SessionPhase.Terminal => "终端已打开", SessionPhase.TerminalExited => "终端已退出",
         SessionPhase.Closed => "已关闭", SessionPhase.IdleTimeout => "空闲断开",
         SessionPhase.Failed => "连接失败", _ => "正在连接",
     };

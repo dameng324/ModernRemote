@@ -5,7 +5,7 @@
     @foreach (var protocol in ConnectionTarget.SupportedProtocols)
     {
         <AwAUI.UI.Button @key="@protocol" class="@ChoiceClass(protocol)" data-protocol="@protocol" aria-pressed="@(Selected == protocol ? "true" : "false")"
-            @onclick="_ => Choose?.Invoke(protocol)">@protocol</AwAUI.UI.Button>
+            @onclick="_ => Choose?.Invoke(protocol)">@ConnectionTarget.ProtocolLabel(protocol)</AwAUI.UI.Button>
     }
 </div>
 

@@ -106,7 +106,7 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
 
         def tab_names():
             nodes = json.loads(tool('get_accessibility_tree')['content'][0]['text'])['a11yNodes']
-            return [node['name'] for node in nodes if node.get('name', '').startswith(('RDP · ', 'SSH · '))
+            return [node['name'] for node in nodes if node.get('name', '').startswith(('RDP · ', '终端 · '))
                     and not node['name'].endswith('的会话操作') and node['role'] == 'button']
 
         def visible_tab(name):
@@ -139,15 +139,15 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         assert dark_menu['color'] == 'rgb(227, 235, 243)', dark_menu
         shot('workspace-sidebar-menu-wide.png')
         tool('click', target='.tree-open')
-        assert 'SSH · 部署服务器' in tab_names()
+        assert '终端 · 部署服务器' in tab_names()
         assert 'send-ctrl-alt-del' not in read()
         add_action('open-quick-connect')
         tool('click', target='.quick-protocol')
-        tool('click', target='.protocol-option[data-protocol="SSH"]')
-        tool('click', target='.quick-host')
-        tool('type_text', target='.quick-host', text='temp.example.test:2200')
+        tool('click', target='.protocol-option[data-protocol="TERMINAL"]')
+        tool('click', target='.quick-terminal-command')
+        tool('type_text', target='.quick-terminal-command', text='ssh -p 2200 temp.example.test')
         tool('click', target='.quick-connect')
-        assert 'SSH · temp.example.test' in tab_names()
+        assert '终端 · ssh' in tab_names()
         shot('workspace-tabs-dark-wide.png')
         tool('click', target='.toggle-theme')
         tool('resize', width=820, height=590)
@@ -198,7 +198,7 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         tool('type_text', target='.connection-file-path', text=str(csv))
         tool('click', target='.confirm-file-action')
         state = read()
-        assert all(label in state for label in ('导入结果', '导入 3 项', '已迁移 1 个密码', '1 个终端连接引用本机 PuTTY 会话', 'VNC',
+        assert all(label in state for label in ('导入结果', '导入 3 项', '已迁移 1 个密码', '使用旧 PuTTY 设置', 'VNC',
                                                 'CSV 未导出 RDP 播放音质'))
         assert 'fixture-only' not in state and 'fixture-only' not in tool('get_accessibility_tree')['content'][0]['text']
         shot('workspace-import-result-compact.png')
@@ -322,20 +322,18 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
 
         assert exported_entry('Migrated; server')['PuttySession'] == 'Ops'
         connection_action('Migrated; server')
-        tool('click', target='.advanced-options')
         a11y = json.loads(tool('get_accessibility_tree')['content'][0]['text'])['a11yNodes']
-        assert any(node.get('name') == 'PuTTY 会话名称' and node['role'] == 'textbox' for node in a11y)
-        shot('workspace-putty-session-wide.png')
+        assert any(node.get('name') == '例如 powershell、cmd 或 ssh workbox' and node['role'] == 'textbox' for node in a11y)
+        assert '使用旧 PuTTY 设置' in read()
+        shot('workspace-terminal-migration-wide.png')
         tool('resize', width=820, height=590)
-        tool('scroll', target='.editor-body', deltaY=-460)
-        time.sleep(0.35)
         tool('wait_frames', frames=2)
-        shot('workspace-putty-session-compact.png')
-        tool('click', target='.editor-putty-session')
+        shot('workspace-terminal-migration-compact.png')
+        tool('click', target='.editor-terminal-command')
         tool('press_key', key='Ctrl+A')
-        tool('type_text', target='.editor-putty-session', text='QA terminals')
+        tool('type_text', target='.editor-terminal-command', text='ssh qa-terminal')
         tool('click', target='.save-connection')
-        assert exported_entry('Migrated; server')['PuttySession'] == 'QA terminals'
+        assert exported_entry('Migrated; server')['TerminalCommand'] == 'ssh qa-terminal'
         tool('resize', width=1100, height=860)
 
         connection_action('新测试服务器')
@@ -412,13 +410,13 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         assert '目录 · ' + folder_path in tree
         assert 'editor-user-inherit' not in tree
         tool('click', target='.save-connection')
-        assert exported_entry('部署服务器')['User'] == 'deploy'
+        assert exported_entry('部署服务器')['TerminalCommand'] == 'ssh deploy@ssh.example.test'
         connection_action('部署服务器')
-        tool('click', target='.editor-user')
+        tool('click', target='.editor-terminal-command')
         tool('press_key', key='Ctrl+A')
-        tool('press_key', key='Backspace')
+        tool('type_text', target='.editor-terminal-command', text='ssh ssh.example.test')
         tool('click', target='.save-connection')
-        assert exported_entry('部署服务器')['User'] == ''
+        assert exported_entry('部署服务器')['TerminalCommand'] == 'ssh ssh.example.test'
         connection_action('部署服务器')
         shot('workspace-direct-properties-wide.png')
 
@@ -428,17 +426,18 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         tool('click', target='.save-connection')
         tool('click', target=visible_tab('部署服务器'))
         session_action('reconnect-session')
-        assert tab_names() == ['SSH · 部署服务器 (更新)', 'SSH · temp.example.test']
+        assert tab_names() == ['终端 · 部署服务器 (更新)', '终端 · ssh']
         assert '2 个会话' in read()
 
         tool('press_key', key='Ctrl+PageDown')
-        assert '已连接 · temp.example.test:2200' in read()
+        assert '终端已打开 · ssh' in read()
         tool('press_key', key='Ctrl+PageUp')
-        assert '已连接 · ssh.example.test:22' in read()
+        assert '终端已打开 · 部署服务器 (更新)' in read()
+        tool('click', target='.connection-search')
         tool('press_key', key='Ctrl+T')
         assert 'workspace-dialog' in read()
         tool('click', target='.quick-connect')
-        assert '请输入主机名或地址' in read() and 'workspace-dialog' in read()
+        assert '请输入一行终端启动命令' in read() and 'workspace-dialog' in read()
         tool('press_key', key='Escape')
         assert 'workspace-dialog' not in read()
 
@@ -457,7 +456,7 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         tool('wait_frames', frames=2)
         assert active_tab_frame(rdp_name)['x'] > before_scroll, 'Manual scrolling can move the active tab out of view'
         tool('press_key', key='Ctrl+PageDown')
-        assert_tab_visible('SSH · 部署服务器 (更新)')
+        assert_tab_visible('终端 · 部署服务器 (更新)')
         tool('press_key', key='Ctrl+PageUp')
         assert_tab_visible(rdp_name)
         status = element_box('.session-state text')
@@ -658,9 +657,11 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         tool('resize', width=700, height=520)
         add_action('open-quick-connect')
         host = 'very-long-connection-name-for-the-tab-layout.department.internal.example.test'
+        tool('click', target='.quick-protocol')
+        tool('click', target='.protocol-option[data-protocol="RDP"]')
         enter('.quick-host', host)
         tool('click', target='.quick-connect')
-        assert_tab_visible(f'SSH · {host}')
+        assert_tab_visible(f'RDP · {host}')
         shot('workspace-active-tab-compact.png')
         session_action('close-session')
         assert_tab_visible('RDP · Build desktop')
@@ -792,23 +793,24 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         tool('click', target='.quick-protocol')
         choices = json.loads(tool('get_accessibility_tree')['content'][0]['text'])['a11yNodes']
         names = {node.get('name') for node in choices}
-        assert {'RDP', 'SSH'}.issubset(names) and not {'TELNET', 'RLOGIN', 'RAW'} & names
+        assert {'RDP', '终端'}.issubset(names) and not {'SSH', 'TELNET', 'RLOGIN', 'RAW'} & names
         shot('workspace-protocol-picker-wide.png')
         tool('click', target='.cancel-dialog')
         tool('resize', width=820, height=590)
 
         add_action('open-quick-connect')
         tool('click', target='.quick-protocol')
-        tool('click', target='.protocol-option[data-protocol="SSH"]')
-        enter('.quick-host', 'terminal-inactive.example.test')
+        tool('click', target='.protocol-option[data-protocol="TERMINAL"]')
+        tool('click', target='.terminal-cmd')
         tool('click', target='.quick-connect')
-        status = 'terminal-inactive.example.test:22 · 终端报告未活动'
-        wait_for('终端报告未活动 · terminal-inactive.example.test:22')
+        status = 'cmd · 终端已打开'
+        wait_for('终端已打开 · cmd')
         accessible = json.loads(tool('get_accessibility_tree')['content'][0]['text'])['a11yNodes']
         assert any(node.get('name') == status for node in accessible)
-        shot('workspace-terminal-inactive-compact.png')
+        tool('scroll', target='.terminal-viewport', deltaY=-270)
+        shot('workspace-terminal-compact.png')
         tool('resize', width=1180, height=940)
-        shot('workspace-terminal-inactive-wide.png')
+        shot('workspace-terminal-wide.png')
         tool('resize', width=820, height=590)
 
         search_rows('Legacy desktop')
@@ -819,18 +821,17 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         tool('press_key', key='Ctrl+A')
         tool('type_text', target='.editor-name', text='SSH console')
         tool('click', target='.editor-protocol')
-        tool('click', target='.protocol-option[data-protocol="SSH"]')
+        tool('click', target='.protocol-option[data-protocol="TERMINAL"]')
+        enter('.editor-terminal-command', 'ssh legacy.example.test')
         tool('click', target='.advanced-options')
         scroll_dialog_end()
-        state = read()
-        assert 'PuTTY 会话名称' in state and 'SSH 主机密钥指纹' in state
         editor_chrome(590)
         tool('click', target='.save-connection')
-        assert exported_entry('SSH console')['Protocol'] == 'SSH'
+        assert exported_entry('SSH console')['Protocol'] == 'TERMINAL'
         search_rows('SSH console')
         connection_action('SSH console', 'tree-open')
-        assert '已连接 · legacy.example.test:22' in read()
-        assert_tab_visible('SSH · SSH console')
+        assert '终端已打开 · SSH console' in read()
+        assert_tab_visible('终端 · SSH console')
 
         tool('resize', width=1180, height=940)
         search_rows('Build desktop')
@@ -881,7 +882,7 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         connection_action('SSH console', 'tree-delete')
         tool('click', target='.confirm-delete')
         wait_for('没有匹配的连接')
-        assert 'SSH · SSH console' in tab_names()
+        assert '终端 · SSH console' in tab_names()
 
         search_rows('Windows 工作站')
         connection_action('Windows 工作站')
