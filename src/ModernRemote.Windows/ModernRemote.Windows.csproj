@@ -2,6 +2,7 @@
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <AssemblyName>ModernRemote</AssemblyName>
+    <ApplicationIcon>Assets/ModernRemote.ico</ApplicationIcon>
     <Version>0.0.0-preview</Version>
     <TargetFramework>net11.0-windows10.0.26100.0</TargetFramework>
     <SupportedOSPlatformVersion>10.0.22000.0</SupportedOSPlatformVersion>
@@ -19,5 +20,6 @@
     <PackageReference Include="AwAUI.Icons.Lucide" Version="0.3.16" />
     <PackageReference Include="AwAUI.Markup" Version="0.3.16" />
     <AwAUITailwindStylesheet Include="Workspace/workspace.css" />
+    <EmbeddedResource Include="Assets/ModernRemote.ico" LogicalName="ModernRemote.ico" />
   </ItemGroup>
 </Project>

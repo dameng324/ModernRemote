@@ -1,3 +1,4 @@
+using AwAUI;
 using AwAUI.Platform;
 using AwAUI.UI;
 using AwAUI.Icons.Lucide;
@@ -172,6 +173,26 @@ public sealed partial class WorkspacePage
         Refresh();
     }
 
+    private void SyncSessionMenuExclusion(UIRoot? root)
+    {
+        if (_preview)
+            return;
+        Rect? bounds = _sessionMenu is not null && root is not null
+            ? FindSessionMenu(root.Overlay.Element)?.GetBoundingClientRect() : null;
+        foreach (var tab in _sessions)
+            tab.Session.ExcludeMenu(tab.Id == _active ? bounds : null);
+    }
+
+    private static Element? FindSessionMenu(Element element)
+    {
+        if (element.GetAttribute("aria-label") == "会话操作" && element.IsVisible)
+            return element;
+        foreach (var child in element.ElementChildren)
+            if (FindSessionMenu(child) is { } menu)
+                return menu;
+        return null;
+    }
+
     private void OnSessionPointerDown(OpenSession tab, PointerEvent pointer)
     {
         if (pointer.Button == PointerButtons.Right && !pointer.DefaultPrevented)
@@ -214,6 +235,7 @@ public sealed partial class WorkspacePage
 
     private void RevealActiveSessionTab(UIRoot root)
     {
+        SyncSessionMenuExclusion(root);
         if (_preview)
             CompleteSessionMenuAction();
         if (_sessionTabs.Current is not { } strip)
@@ -244,6 +266,12 @@ public sealed partial class WorkspacePage
     {
         if (key.DefaultPrevented || key.IsComposing || key.IsRepeat || key.Target is NativeViewHostElement)
             return;
+        if (key.PhysicalKey == PhysicalKey.Escape && _treeDrag is not null)
+        {
+            ClearTreeDrag();
+            key.PreventDefault();
+            return;
+        }
         if (key.PhysicalKey == PhysicalKey.Escape && key.Modifiers == KeyModifiers.None && (DialogOpen || _full))
         {
             key.PreventDefault();

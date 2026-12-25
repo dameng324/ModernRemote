@@ -4,6 +4,13 @@
 
 目标项目为 `src/ModernRemote.Windows/ModernRemote.Windows.csproj`，使用 .NET 11 和 AwAUI `0.3.16`。在 Windows 11 x64 上完成 Debug 构建与 NativeAOT 发布。
 
+### 任务栏图标、会话菜单和目录拖动
+
+- Windows x64 验证脚本通过 `WM_GETICON` 检查窗口图标。可执行文件和 Inno Setup 使用同一份内含多种尺寸的 ICO。
+- 回环 xrdp 和 OpenSSH 同时在线时，在紧凑窗口将保存的 SSH 条目拖入折叠目录。检查 JSON 中的父目录、目标目录展开状态和原 SSH 进程。标签菜单打开时，检查 RDP 原生窗口仍可见且视口尺寸相同。按 `Esc` 或使用菜单操作后核对原生裁剪区域恢复，并确认远端收到 `Ctrl+Alt+Del`。日志为 `artifacts/modernremote-workspace-polish-native.log`。
+- Headless MCP 复跑紧凑和宽窗口，检查临时连接仅列出 RDP、SSH，旧协议条目仍可打开属性并改选支持的协议。
+- 本机 `OpenSSH_for_Windows_9.5p2` 通过 `ssh -G` 核对用户、主机、端口、密钥路径和 `BatchMode` 参数。当前应用仍由 PuTTYNG 承载 SSH。后续可用 Windows `ssh.exe` 与 ConPTY 建立输入输出通道，由 AwAUI 终端呈现和处理 VT、滚动、选择、窗口尺寸与输入法。 [Windows ConPTY](https://learn.microsoft.com/en-us/windows/console/creating-a-pseudoconsole-session) · [OpenSSH 客户端配置](https://man.openbsd.org/ssh_config)
+
 - `.awaui` 工作区接入 AwAUI 构建期 Tailwind 后，Headless MCP 检查了标题栏三键的悬停、无障碍树、连接搜索、临时连接、SSH 标签、属性保存和取消、CSV 导入、左下角主题切换、目录移动及继承。截图覆盖 `1180 × 760` 的深色工作区、`820 × 590` 的浅色工作区与编辑器。
 - 在 NativeAOT 产物中通过 Windows 窗口命中测试确认标题栏拖动区与最大化按钮区，实测最小化、最大化、还原和关闭。实现使用 AwAUI 的 `ExtendClientArea` 和 `data-window-region`。 [AwAUI 官方标题栏示例](https://github.com/AwAUI/AwAUI/blob/v0.3.16/samples/TitleBarDemo/README.md)
 - 自绘标题栏改用 Tailwind 尺寸类后，复跑了同一组 Windows 命中测试和按钮操作。在 `1180 × 760` 深色与 `820 × 590` 浅色工作区复验了按钮悬停。截图为 `artifacts/workspace-caption-hover.png` 与 `artifacts/workspace-light-compact.png`。

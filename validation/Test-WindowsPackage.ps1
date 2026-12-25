@@ -10,8 +10,7 @@ param(
     [switch]$VerifyRdpDrives,
     [switch]$VerifyRdpDisplay,
     [switch]$VerifySshFailure,
-    [switch]$VerifyTerminalCrashCleanup,
-    [switch]$VerifyLegacyTerminals
+    [switch]$VerifyTerminalCrashCleanup
 )
 
 $ErrorActionPreference = 'Stop'
@@ -329,6 +328,42 @@ public static class PackageTestWindows
         var position = (IntPtr)((point.Y << 16) | (point.X & 0xffff));
         return PostMessageW(window, 0x0204, (IntPtr)2, position) && PostMessageW(window, 0x0205, IntPtr.Zero, position);
     }
+
+    public static bool Drag(IntPtr window, int fromX, int fromY, int toX, int toY)
+    {
+        var start = new Point { X = fromX, Y = fromY };
+        var end = new Point { X = toX, Y = toY };
+        if (!ScreenToClient(window, ref start) || !ScreenToClient(window, ref end)) return false;
+        var source = (IntPtr)((start.Y << 16) | (start.X & 0xffff));
+        var target = (IntPtr)((end.Y << 16) | (end.X & 0xffff));
+        return PostMessageW(window, 0x0201, (IntPtr)1, source) && PostMessageW(window, 0x0200, (IntPtr)1, target)
+            && PostMessageW(window, 0x0202, IntPtr.Zero, target);
+    }
+
+    [DllImport("gdi32.dll")] static extern IntPtr CreateRectRgn(int x1, int y1, int x2, int y2);
+    [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr region);
+    [DllImport("user32.dll")] static extern int GetWindowRgn(IntPtr window, IntPtr region);
+    [DllImport("user32.dll", EntryPoint = "SendMessageW")] static extern IntPtr SendMessage(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
+
+    public static bool HasWindowIcon(IntPtr window) => SendMessage(window, 0x007F, (IntPtr)1, IntPtr.Zero) != IntPtr.Zero;
+    public static bool PressEscape(IntPtr window) => PostMessageW(window, 0x0100, (IntPtr)0x1B, (IntPtr)0x00010001)
+        && PostMessageW(window, 0x0101, (IntPtr)0x1B, unchecked((IntPtr)(int)0xC0010001));
+
+    public static bool HasMenuCutout(IntPtr parent)
+    {
+        var found = false;
+        var region = CreateRectRgn(0, 0, 0, 0);
+        try
+        {
+            EnumChildWindows(parent, (child, _) =>
+            {
+                found = IsWindowVisible(child) && GetWindowRgn(child, region) == 3;
+                return !found;
+            }, IntPtr.Zero);
+            return found;
+        }
+        finally { DeleteObject(region); }
+    }
 }
 '@
 
@@ -346,6 +381,7 @@ function Invoke-Button([string]$name, [int]$index = 0) {
 }
 
 function Test-WindowCaption {
+    if (-not [PackageTestWindows]::HasWindowIcon($window)) { throw 'The window has no application icon.' }
     if ([PackageTestWindows]::CaptionHit($window, 160) -ne 2 -or
         [PackageTestWindows]::CaptionHit($window, -115) -ne 8 -or
         [PackageTestWindows]::CaptionHit($window, -69) -ne 9 -or
@@ -626,7 +662,17 @@ function Test-RdpShortcut([string]$stage) {
     Wait-For { (Read-RdpKeyLog) -match 'Virtual core keyboard' } 'the Xorg keyboard recorder'
 
     $start = @(Get-RdpKeyEvents).Count
-    Invoke-SessionAction 'RDP · Fixture RDP' $shortcut -RightClick:($stage -eq 'initial')
+    if ($stage -eq 'initial') {
+        Wait-For { [PackageTestWindows]::RdpViewportSize($window) } 'the RDP viewport before opening the menu'
+        $viewport = [PackageTestWindows]::RdpViewportSize($window)
+        $tab = (Find-Buttons 'RDP · Fixture RDP' | Select-Object -First 1).Current.BoundingRectangle
+        if (-not [PackageTestWindows]::RightClick($window, [int]($tab.Left + $tab.Width / 2), [int]($tab.Top + $tab.Height / 2))) {
+            throw 'Could not open the RDP tab menu with the right mouse button.'
+        }
+        Wait-For { (Find-MenuItem $shortcut) -and [PackageTestWindows]::HasMenuCutout($window) } 'the tab menu clipped out of the native pane'
+        if ([PackageTestWindows]::RdpViewportSize($window) -ne $viewport) { throw 'Opening the tab menu hid or resized the remote desktop.' }
+        Invoke-MenuItem $shortcut
+    } else { Invoke-SessionAction 'RDP · Fixture RDP' $shortcut }
     try {
         Wait-For {
             $errorNotice = Has-Label 'RDP 控件无法发送'
@@ -643,6 +689,7 @@ function Test-RdpShortcut([string]$stage) {
         ($shortcutEvents -join ' ') -match $expected
     } "Ctrl+Alt+Delete press and release in the RDP session ($stage)"
     Write-Output "PASS xorgxrdp received Ctrl+Alt+Delete on the active tab ($stage)"
+    Wait-For { -not [PackageTestWindows]::HasMenuCutout($window) } 'the unclipped desktop after closing the tab menu'
 
     Invoke-SessionAction 'RDP · Fixture RDP' '将焦点移入会话'
     Wait-For { [PackageTestWindows]::FindFocusedRdpInput($window) -ne [IntPtr]::Zero } 'focus in the RDP input child'
@@ -652,6 +699,15 @@ function Test-RdpShortcut([string]$stage) {
         ((Get-RdpKeyEvents | Select-Object -Skip $start) -join ' ') -match '(?<!\S)Press38 Release38(?!\S)'
     } "ordinary key press and release in the focused RDP session ($stage)"
     Write-Output "PASS the focused RDP input window forwarded an ordinary key to xorgxrdp ($stage)"
+
+    if ($stage -eq 'initial') {
+        Invoke-Button 'RDP · Fixture RDP的会话操作'
+        Wait-For { (Find-MenuItem $shortcut) -and [PackageTestWindows]::HasMenuCutout($window) } 'the same clipping from the ellipsis button'
+        if ([PackageTestWindows]::RdpViewportSize($window) -ne $viewport) { throw 'Opening the ellipsis menu hid or resized the remote desktop.' }
+        if (-not [PackageTestWindows]::PressEscape($window)) { throw 'Could not dismiss the RDP menu with Escape.' }
+        Wait-For { -not (Find-MenuItem $shortcut) -and -not [PackageTestWindows]::HasMenuCutout($window) } 'Escape restoring the unobstructed RDP desktop'
+        Write-Output 'PASS right-click and ellipsis kept the same RDP viewport, and Escape restored the full native region'
+    }
 
     Invoke-Button 'SSH · Fixture SSH'
     Wait-For { [PackageTestWindows]::HasVisibleChild($window, $ssh.Id) } 'the original SSH tab'
@@ -796,70 +852,6 @@ function Write-MemorySample([string]$stage) {
     Write-Output "METRIC $stage startup_ms=$($clock.ElapsedMilliseconds) app_working_MiB=$([Math]::Round($app.WorkingSet64 / 1MB,1))"
 }
 
-function Test-LegacyTerminal([string]$protocol, [Net.Sockets.TcpListener]$listener) {
-    $name = "Fixture $protocol"
-    $port = $listener.LocalEndpoint.Port
-    $accept = $listener.AcceptTcpClientAsync()
-    Open-TreeConnection $name
-    Wait-For { $accept.IsCompleted } "$protocol to connect to its loopback endpoint"
-    $client = $accept.GetAwaiter().GetResult()
-    try {
-        $stream = $client.GetStream()
-        $stream.ReadTimeout = 5000
-        if ($protocol -eq 'RLOGIN') {
-            $hello = [Collections.Generic.List[byte]]::new()
-            $separators = 0
-            while ($separators -lt 4 -and $hello.Count -lt 1024) {
-                $next = $stream.ReadByte()
-                if ($next -lt 0) { throw 'Rlogin disconnected before sending its startup fields.' }
-                $hello.Add([byte]$next)
-                if ($next -eq 0) { $separators++ }
-            }
-            $fields = [Text.Encoding]::ASCII.GetString($hello.ToArray()).Split([char]0)
-            if ($separators -ne 4 -or $fields[0] -ne '' -or $fields[2] -cne 'probe-terminal' -or $fields[3] -notlike 'modernremote-package-test/*') {
-                throw 'Unexpected Rlogin startup fields.'
-            }
-            $stream.WriteByte(0)
-        }
-        if ($protocol -eq 'TELNET') {
-            $echo = [byte[]]@(255, 251, 1) # IAC WILL ECHO
-            $stream.Write($echo, 0, $echo.Length)
-        }
-        Wait-For { Has-Label "127.0.0.1:$port · 终端已打开" } "the embedded $protocol terminal"
-        $terminalChild = Get-CimInstance Win32_Process -Filter "ParentProcessId=$($app.Id) AND Name='PuTTYNG.exe'" |
-            Where-Object ProcessId -NE $ssh.Id
-        if (@($terminalChild).Count -ne 1 -or $terminalChild.CommandLine -match '-pwfile|-hostkey') {
-            throw "Unexpected PuTTYNG options for $protocol."
-        }
-        Wait-For { [PackageTestWindows]::HasVisibleChild($window, $terminalChild.ProcessId) } "the visible $protocol native window"
-        $packet = 'terminal-probe'
-        if (-not [PackageTestWindows]::SendTerminalText($window, $terminalChild.ProcessId, $packet) -or
-            -not [PackageTestWindows]::SendTerminalEnter($window, $terminalChild.ProcessId)) {
-            throw "Could not send test input to $protocol."
-        }
-        $bytes = [Collections.Generic.List[byte]]::new()
-        $buffer = [byte[]]::new(2048)
-        Wait-For {
-            if ($stream.DataAvailable) {
-                $count = $stream.Read($buffer, 0, $buffer.Length)
-                for ($index = 0; $index -lt $count; $index++) { $bytes.Add($buffer[$index]) }
-            }
-            ([Text.Encoding]::ASCII.GetString($bytes.ToArray())).Contains($packet)
-        } "$protocol terminal bytes" 10
-        if ($protocol -eq 'TELNET' -and -not ([Convert]::ToHexString($bytes.ToArray())).Contains('FFFD01')) {
-            throw 'PuTTYNG did not negotiate Telnet echo.'
-        }
-        if ($protocol -eq 'RAW' -and -not ([Text.Encoding]::ASCII.GetString($bytes.ToArray())).StartsWith($packet)) {
-            throw 'The raw connection sent framing before the typed text.'
-        }
-        $nativeTerminal = Get-Process -Id $terminalChild.ProcessId
-        Invoke-SessionAction "$protocol · $name" '关闭会话'
-        Wait-For { $nativeTerminal.HasExited } "$protocol window and process cleanup"
-        Wait-For { [PackageTestWindows]::HasVisibleChild($window, $ssh.Id) } 'the same SSH terminal after closing the legacy tab'
-        Write-Output "PASS $protocol wire protocol, embedded terminal input, and independent cleanup"
-    } finally { $client.Dispose() }
-}
-
 $image = 'modernremote-validation:bookworm'
 $fixture = "modernremote-test-$runId"
 $credential = [Guid]::NewGuid()
@@ -882,7 +874,6 @@ $app = $ssh = $secondSsh = $root = $null
 $started = $saved = $rejectedSaved = $sessionSaved = $exitSessionSaved = $false
 $driveLetter = $driveSource = $null
 $driveMounted = $false
-$terminalListeners = [ordered]@{}
 try {
     Use-Docker build --tag $image (Join-Path $PSScriptRoot 'package-fixture') | Out-Host
     $closedPort.ExclusiveAddressUse = $true
@@ -937,12 +928,7 @@ try {
         try { $exitKey.SetValue('CloseOnExit', 2) }
         finally { $exitKey.Dispose() }
     }
-    if ($VerifyLegacyTerminals) {
-        foreach ($terminalType in @('TELNET', 'RLOGIN', 'RAW')) {
-            $terminalListeners[$terminalType] = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
-            $terminalListeners[$terminalType].Start()
-        }
-    }
+    $moveFolder = [Guid]::NewGuid()
     @{
         Entries = @(
             @{
@@ -953,6 +939,7 @@ try {
                 RdpServerAuthentication = $rdpAuthentication; RdpPerformance = @{ ColorDepth = 24; CacheBitmaps = $false; Wallpaper = $false }
             }
             @{ Id = [Guid]::NewGuid(); Name = 'Fixture SSH'; Host = '127.0.0.1'; Port = $sshPort; Protocol = 'SSH'; User = 'probe'; Credential = $credential; SshHostKey = $fingerprint; PuttySession = $puttySession }
+            @{ Id = $moveFolder; Name = 'Drag test folder'; Folder = $true; Collapsed = $true }
             @{ Id = [Guid]::NewGuid(); Name = 'Refused RDP'; Host = '127.0.0.1'; Port = $refusedPort; Protocol = 'RDP'; RedirectClipboard = $false }
             if ($VerifySshFailure) {
                 @{ Id = [Guid]::NewGuid(); Name = 'Refused SSH'; Host = '127.0.0.1'; Port = $refusedPort; Protocol = 'SSH'; PuttySession = $puttySession }
@@ -971,13 +958,6 @@ try {
             }
             if ($VerifyTerminalCrashCleanup) {
                 @{ Id = [Guid]::NewGuid(); Name = 'Crash fixture SSH'; Host = '127.0.0.1'; Port = $sshPort; Protocol = 'SSH'; User = 'probe'; Credential = $credential; SshHostKey = $fingerprint; PuttySession = $puttySession }
-            }
-            foreach ($entry in $terminalListeners.GetEnumerator()) {
-                @{
-                    Id = [Guid]::NewGuid(); Name = "Fixture $($entry.Key)"; Protocol = $entry.Key; Host = '127.0.0.1'
-                    Port = $entry.Value.LocalEndpoint.Port; PuttySession = $puttySession; User = 'probe-terminal'; RequiresPassword = $true
-                    Credential = [Guid]::NewGuid(); SshHostKey = $fingerprint
-                }
             }
         )
     } | ConvertTo-Json -Depth 4 | Set-Content -Encoding utf8 -LiteralPath $settingsPath
@@ -1118,11 +1098,20 @@ try {
     Write-Output 'PASS NativeAOT connection note read and save'
     if (-not [PackageTestWindows]::Resize($window, $windowSize[0], $windowSize[1])) { throw 'Could not restore the test workspace dimensions.' }
     Write-Output 'PASS native sidebar right-click opened the compact connection editor above an embedded terminal'
-
-    foreach ($entry in $terminalListeners.GetEnumerator()) {
-        Test-LegacyTerminal $entry.Key $entry.Value
+    $sourceBox = (Find-TreeConnection 'Fixture SSH').Current.BoundingRectangle
+    $folderBox = (Find-TreeConnection 'Drag test folder').Current.BoundingRectangle
+    if (-not [PackageTestWindows]::Drag($window, [int]($sourceBox.Left + $sourceBox.Width / 2), [int]($sourceBox.Top + $sourceBox.Height / 2),
+            [int]($folderBox.Left + $folderBox.Width / 2), [int]($folderBox.Top + $folderBox.Height / 2))) {
+        throw 'Could not drag the saved SSH connection.'
     }
-    if ($terminalListeners.Count -gt 0 -and (Get-SshCount) -ne 1) { throw 'Legacy terminal tabs reconnected the existing SSH session.' }
+    Wait-For {
+        $entries = (Get-Content -LiteralPath $settingsPath -Raw | ConvertFrom-Json).Entries
+        $moved = $entries | Where-Object Name -CEQ 'Fixture SSH'
+        $folder = $entries | Where-Object Id -eq $moveFolder
+        $moved.Parent -eq $moveFolder -and -not $folder.Collapsed -and [PackageTestWindows]::HasVisibleChild($window, $ssh.Id)
+    } 'a persisted drop into the collapsed folder with the SSH session still visible'
+    Write-Output 'PASS dragging the saved SSH connection moved it into a closed folder and kept the session running'
+
 
     if ($RejectUntrustedRdp) {
         Write-MemorySample 'ssh'
@@ -1259,7 +1248,6 @@ try {
     }
     if ($started) { & docker stop $fixture | Out-Null }
     if ($driveMounted) { & subst.exe "${driveLetter}:" /D | Out-Null }
-    foreach ($listener in $terminalListeners.Values) { $listener.Stop() }
     $closedPort.Dispose()
     $env:MODERNREMOTE_DATA_DIR = $oldDataDirectory
     $env:MODERNREMOTE_PUTTYNG = $oldPutty

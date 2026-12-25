@@ -329,6 +329,19 @@ internal static class Native
 
     [StructLayout(LayoutKind.Sequential)]
     internal struct Rect { public int Left, Top, Right, Bottom; }
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct Point { public int X, Y; }
+
+    [DllImport("user32.dll")]
+    internal static extern int MapWindowPoints(nint from, nint to, ref Point point, uint count);
+    [DllImport("user32.dll")]
+    internal static extern int SetWindowRgn(nint window, nint region, int redraw);
+    [DllImport("gdi32.dll")]
+    internal static extern nint CreateRectRgn(int left, int top, int right, int bottom);
+    [DllImport("gdi32.dll")]
+    internal static extern int CombineRgn(nint target, nint first, nint second, int operation);
+    [DllImport("gdi32.dll")]
+    internal static extern bool DeleteObject(nint value);
 
     [UnmanagedFunctionPointer(CallingConvention.Winapi)]
     internal delegate void TimerProc(nint hwnd, uint message, nuint id, uint elapsed);

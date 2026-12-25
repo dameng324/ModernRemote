@@ -198,11 +198,7 @@ public sealed partial class WorkspacePage
                 entry = entry with { GatewayCredential = SavePassword(draft.GatewayPassword), GatewayRequiresPassword = false, IgnoreInheritedGatewayPassword = false };
             if (index >= 0) entries[index] = entry;
             else entries.Add(entry);
-            var collapsedAncestors = entries.Lineage(entry).Skip(1).Where(folder => folder.Collapsed).Select(folder => folder.Id).ToHashSet();
-            if (collapsedAncestors.Count != 0)
-                for (var i = 0; i < entries.Count; i++)
-                    if (collapsedAncestors.Contains(entries[i].Id))
-                        entries[i] = entries[i] with { Collapsed = false };
+            ExpandAncestors(entries, entry);
             Commit(_data with { Entries = entries });
         }
         catch
@@ -215,6 +211,15 @@ public sealed partial class WorkspacePage
         _selected = entry.Id;
         CloseDialog();
         _notice = cleaned ? "已保存连接。" : "已保存连接。无法清理原凭据，请检查 Windows 凭据管理器。";
+    }
+
+    private static void ExpandAncestors(List<ConnectionEntry> entries, ConnectionEntry entry)
+    {
+        var collapsed = entries.Lineage(entry).Skip(1).Where(folder => folder.Collapsed).Select(folder => folder.Id).ToHashSet();
+        if (collapsed.Count != 0)
+            for (var i = 0; i < entries.Count; i++)
+                if (collapsed.Contains(entries[i].Id))
+                    entries[i] = entries[i] with { Collapsed = false };
     }
 
     private void RequestDelete(ConnectionEntry entry)
@@ -442,7 +447,7 @@ public sealed partial class WorkspacePage
             summary += $"已迁移 {migratedPasswords} 个密码。";
         var connections = entries.Where(entry => !entry.Folder).Select(ConnectionStore.ResolveDirect).ToList();
         var details = new List<string>();
-        var needsPassword = connections.Where(target => target.RequiresPassword && !ConnectionTarget.IsPlaintextTerminal(target.Protocol)).ToList();
+        var needsPassword = connections.Where(target => target.RequiresPassword && ConnectionTarget.Supports(target.Protocol)).ToList();
         if (needsPassword.Count != 0)
         {
             var names = string.Join("、", needsPassword.Take(4).Select(target => target.Name));
@@ -511,8 +516,6 @@ public sealed partial class WorkspacePage
             preview.Tick();
             return preview;
         }
-        if (ConnectionTarget.IsPlaintextTerminal(target.Protocol))
-            return new PuttySession(Owner, target, null, ResolvePutty());
         string? password = null;
         if (target.Credential is { } id)
             password = _credentials.Read(id) ?? throw new InvalidOperationException("保存的凭据已不存在，请在连接属性中重新输入密码。");
@@ -571,6 +574,7 @@ public sealed partial class WorkspacePage
     {
         if (_closed)
             return;
+        SyncSessionMenuExclusion(Root);
         CompleteSessionMenuAction();
         var changed = false;
         foreach (var tab in _sessions.ToArray())

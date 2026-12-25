@@ -31,9 +31,14 @@ public sealed class ModernRemoteApplication : Application
             return;
 
         var preview = Environment.GetEnvironmentVariable("AWAUI_PLATFORM") == "headless";
+        using var iconResource = typeof(ModernRemoteApplication).Assembly.GetManifestResourceStream("ModernRemote.ico")!;
+        using var iconBytes = new MemoryStream();
+        iconResource.CopyTo(iconBytes);
+        var icon = AwAUI.Imaging.ImageDecoder.Decode(iconBytes.ToArray());
         var window = new Window(new WindowOptions
         {
             Title = "ModernRemote",
+            Icon = icon,
             Size = new Size(1180, 760),
             Decorations = WindowDecorations.ExtendClientArea,
             CornerPreference = WindowCornerPreference.Round,
@@ -81,6 +86,7 @@ public sealed class ModernRemoteApplication : Application
                 _timerId = 0;
             }
             page.Shutdown();
+            icon.Dispose();
             return true;
         };
         desktop.MainWindow = window;

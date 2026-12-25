@@ -22,6 +22,7 @@ internal abstract class RemoteSession(ConnectionTarget target) : IDisposable
     internal bool CanSendCtrlAltDelete => SupportsCtrlAltDelete && Phase is (SessionPhase.Connected or SessionPhase.LoggedOn) && !AuthenticationPending;
     internal virtual void Tick() { }
     internal virtual void Focus() { }
+    internal virtual void ExcludeMenu(AwAUI.Rect? bounds) { }
     internal virtual void SendCtrlAltDelete() => throw new InvalidOperationException("当前会话无法发送 Ctrl+Alt+Del。");
     public abstract void Dispose();
 }
@@ -47,6 +48,7 @@ internal abstract class WindowsSession : RemoteSession
     private string? _gatewayPassword;
     private readonly Stopwatch _clock = Stopwatch.StartNew();
     private nint _pane;
+    private (int Left, int Top, int Right, int Bottom, int Width, int Height)? _menuClip;
     private bool _started;
     private bool _advancing;
     private bool _closeRequested;
@@ -69,6 +71,43 @@ internal abstract class WindowsSession : RemoteSession
     protected abstract void Observe();
     protected abstract void Release();
     protected virtual int ConnectionTimeoutSeconds => 60;
+
+    internal override void ExcludeMenu(AwAUI.Rect? bounds)
+    {
+        if (_pane == 0)
+            return;
+        if (bounds is { } menu && Native.GetClientRect(_pane, out var client))
+        {
+            var origin = new Native.Point();
+            Native.MapWindowPoints(OwnerWindow, _pane, ref origin, 1);
+            var dpi = Native.GetDpiForWindow(OwnerWindow) / 96f;
+            // Round outward and include the small popup shadow in the cutout.
+            var left = Math.Max(0, origin.X + (int)Math.Floor((menu.X - 3) * dpi));
+            var top = Math.Max(0, origin.Y + (int)Math.Floor((menu.Y - 3) * dpi));
+            var right = Math.Min(client.Right, origin.X + (int)Math.Ceiling((menu.X + menu.Width + 3) * dpi));
+            var bottom = Math.Min(client.Bottom, origin.Y + (int)Math.Ceiling((menu.Y + menu.Height + 3) * dpi));
+            if (left < right && top < bottom)
+            {
+                var clip = (left, top, right, bottom, client.Right, client.Bottom);
+                if (_menuClip == clip)
+                    return;
+                var region = Native.CreateRectRgn(0, 0, client.Right, client.Bottom);
+                var cutout = Native.CreateRectRgn(left, top, right, bottom);
+                // This region belongs to our pane. AwAUI owns the separate parent viewport.
+                if (region != 0 && cutout != 0 && Native.CombineRgn(region, region, cutout, 4) != 0
+                    && Native.SetWindowRgn(_pane, region, 1) != 0)
+                {
+                    _menuClip = clip;
+                    region = 0; // SetWindowRgn takes ownership on success.
+                }
+                if (cutout != 0) Native.DeleteObject(cutout);
+                if (region != 0) Native.DeleteObject(region);
+                return;
+            }
+        }
+        if (_menuClip is not null && Native.SetWindowRgn(_pane, 0, 1) != 0)
+            _menuClip = null;
+    }
 
     internal override void Tick()
     {
@@ -385,20 +424,19 @@ internal sealed class PuttySession(nint owner, ConnectionTarget target, string? 
         if (hostType == UriHostNameType.Unknown)
             throw new ArgumentException("终端连接需要有效的主机名或 IP 地址，端口请单独填写。");
         var host = hostType == UriHostNameType.Dns ? new IdnMapping().GetAscii(Target.Host) : Target.Host;
-        var ssh = Target.Protocol == "SSH";
-        var hostKey = ssh ? Target.SshHostKey : null;
+        var hostKey = Target.SshHostKey;
         PuttyProfiles.Validate(Target.PuttySession, !string.IsNullOrEmpty(hostKey));
 
         var arguments = new List<string>();
         // Apply the saved options first so the positional host and explicit protocol take precedence.
         if (Target.PuttySession.Length != 0)
             arguments.AddRange(["-load", Target.PuttySession, "-loghost", ""]);
-        arguments.AddRange(["-hwndparent", Handle.ToString(), $"-{Target.Protocol.ToLowerInvariant()}", "-P", Target.Port.ToString()]);
-        if (Target.Protocol != "RAW" && Target.User.Length != 0)
+        arguments.AddRange(["-hwndparent", Handle.ToString(), "-ssh", "-P", Target.Port.ToString()]);
+        if (Target.User.Length != 0)
             arguments.AddRange(["-l", Target.User]);
         if (hostKey is { Length: > 0 })
             arguments.AddRange(["-noshare", "-hostkey", hostKey]);
-        if (ssh && password is not null)
+        if (password is not null)
         {
             var name = $"ModernRemote-{Guid.NewGuid():N}";
             var pipe = new NamedPipeServerStream(name, PipeDirection.Out, 1, PipeTransmissionMode.Byte,

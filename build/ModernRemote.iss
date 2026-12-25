@@ -23,6 +23,7 @@ WizardStyle=modern
 Compression=lzma2/max
 SolidCompression=yes
 UninstallDisplayIcon={app}\ModernRemote.exe
+SetupIconFile=..\src\ModernRemote.Windows\Assets\ModernRemote.ico
 OutputBaseFilename=ModernRemote-{#AppVersion}-win-x64-setup
 CloseApplications=no
 RestartApplications=no

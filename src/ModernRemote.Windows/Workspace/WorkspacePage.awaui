@@ -5,7 +5,8 @@
 @using ModernRemote.Storage
 @using ModernRemote.Updates
 
-<div class="workspace relative h-full w-full" data-theme="@(_data.Dark ? "dark" : "light")" data-revision="@_revision.Value" @onkeydown="OnWorkspaceKey">
+<div class="workspace relative h-full w-full" data-theme="@(_data.Dark ? "dark" : "light")" data-revision="@_revision.Value" @onkeydown="OnWorkspaceKey"
+    @onpointermove="TrackTreeDrag" @onpointerup="FinishTreeDrag" @onpointercancel="CancelTreeDrag">
     <div class="workspace-frame flex h-full w-full flex-col">
         <div class="window-titlebar flex h-[35px] shrink-0 items-center gap-2 pl-3" data-window-region="caption">
             <div class="caption-mark flex h-[22px] w-[23px] items-center justify-center rounded font-bold"><text>&gt;_</text></div>
@@ -31,14 +32,16 @@
                             <MenuFlyoutItem class="@(TreeMenuItemClass("open-quick-connect"))" OnClick="_ => Perform(OpenQuickDialog)">临时连接</MenuFlyoutItem>
                         </MenuFlyout>
                     </div>
-                    <div class="connection-tree min-h-0 flex-1 overflow-auto px-2 py-1">
+                    <div class="connection-tree min-h-0 flex-1 overflow-auto px-2 py-1" @ref="_connectionTree">
                         @{ var rows = GetVisibleRows(); }
                         @foreach (var row in rows)
                         {
                             <div @key="@(row.Entry.Id.ToString())" class="tree-row flex items-center gap-0.5 rounded pr-0.5" data-selected="@(row.Selected ? "true" : "false")" style="@row.Style"
+                                data-folder-id="@(row.Entry.Folder ? row.Entry.Id.ToString() : null)" data-drop-target="@IsTreeDropTarget(row.Entry.Id)"
                                 @onpointerdown="pointer => OnTreePointerDown(row.Entry, pointer)">
                                 <AwAUI.UI.Button class="command tree-select min-w-0 flex-1 gap-1.5" aria-expanded="@row.Expanded" aria-label="@row.Entry.Name" title="@row.Entry.Name"
-                                    @onclick="click => OnTreeClick(row.Entry, click)" @onkeydown="key => OnTreeKey(row.Entry, key)">
+                                    @onclick="click => OnTreeClick(row.Entry, click)" @onkeydown="key => OnTreeKey(row.Entry, key)"
+                                    @onpointerdown="pointer => StartTreeDrag(row.Entry, pointer)">
                                     <div class="tree-chevron flex h-3 w-3 shrink-0 items-center" aria-hidden="true">
                                         @if (row.Chevron is { } chevron)
                                         {
@@ -73,6 +76,12 @@
                             <text class="workspace-muted p-2">@(_search.Length == 0 ? "暂无保存的连接" : "没有匹配的连接")</text>
                         }
                     </div>
+                    @if (_treeDrag is { Active: true })
+                    {
+                        <div @ref="_treeRootDrop" class="tree-root-drop mx-2 mb-1 rounded px-2 py-1" data-drop-target="@IsTreeDropTarget(null)">
+                            <text class="text-xs">移到根目录</text>
+                        </div>
+                    }
                     <div class="sidebar-actions flex items-center gap-1 px-3 py-2">
                         <AwAUI.UI.Button class="command import-connections" @onclick="_ => OpenFileAction(true)">导入</AwAUI.UI.Button>
                         <AwAUI.UI.Button class="command export-connections" @onclick="_ => OpenFileAction(false)">导出</AwAUI.UI.Button>
@@ -96,7 +105,7 @@
                                     <text class="session-tab-label min-w-0 truncate">@tabTitle</text>
                                 </AwAUI.UI.Button>
                                 <MenuFlyout class="shrink-0" Trigger="@("…")" TriggerClass="command session-menu-trigger" TriggerAriaLabel="@($"{tabTitle}的会话操作")"
-                                    Placement="@AwAUI.Controls.Primitives.Placement.BottomEnd" IsOpen="@(_sessionMenu == tab.Id)"
+                                    Placement="@AwAUI.Controls.Primitives.Placement.BottomEnd" MenuAriaLabel="会话操作" IsOpen="@(_sessionMenu == tab.Id)"
                                     IsOpenChanged="@(open => SetSessionMenu(tab.Id, open))">
                                     <MenuFlyoutItem class="@(TreeMenuItemClass("reconnect-session"))" OnClick="_ => Perform(() => { ActivateTab(tab); Reconnect(tab); })">重连</MenuFlyoutItem>
                                     <MenuFlyoutItem class="@(TreeMenuItemClass("focus-session"))" OnClick="_ => Perform(() => AfterSessionMenu(tab, tab.Session.Focus))">将焦点移入会话</MenuFlyoutItem>
@@ -128,7 +137,7 @@
                         @if (tab.Session.Handle != 0)
                         {
                             <NativeViewHost @key="@(NativeSessionKey(tab))" Class="@("absolute inset-0 h-full w-full")"
-                                Handle="@(new NativeViewHandle(tab.Session.Handle))" SuppressNativeView="@(DialogOpen || _sessionMenu is not null || _active != tab.Id)" />
+                                Handle="@(new NativeViewHandle(tab.Session.Handle))" SuppressNativeView="@(DialogOpen || _active != tab.Id)" />
                         }
                     }
                     @if (Active?.Session.Handle is null or 0)
@@ -218,10 +227,6 @@
                                     <WorkspaceField Selector="editor-port" Label="端口" Value="@draft.Port" Hint="@($"{editor.Effective.Port}")" Change="@(value => draft.Port = value)" />
                                     <WorkspaceField Selector="editor-user" Label="用户名" AccessibleName="用户名" Value="@draft.User" Hint="用户名" Change="@(value => draft.User = value)" />
                                 </div>
-                                @if (ConnectionTarget.IsPlaintextTerminal(editor.Effective.Protocol))
-                                {
-                                    <text class="field-label plaintext-terminal">明文连接 · 如需登录，请在终端输入密码。</text>
-                                }
                                 <text class="field-label">@editor.PasswordLabel</text>
                                 <AwAUI.UI.Button class="command remember-password self-start" role="checkbox" aria-label="记住新密码" aria-checked="@(draft.RememberPassword ? "true" : "false")"
                                     @onclick="_ => Perform(() => ToggleRememberPassword(draft))">
@@ -486,10 +491,6 @@
                                 @if (_choosingQuickProtocol)
                                 {
                                     <WorkspaceProtocolChoices Selected="@_quickProtocol" Choose="@(protocol => Perform(() => ChooseQuickProtocol(protocol)))" />
-                                }
-                                @if (ConnectionTarget.IsPlaintextTerminal(_quickProtocol))
-                                {
-                                    <text class="field-label plaintext-terminal">明文连接 · 如需登录，请在终端输入密码。</text>
                                 }
                                 <div class="dialog-actions">
                                     <AwAUI.UI.Button class="command cancel-dialog" @onclick="_ => Perform(CloseDialog)">取消</AwAUI.UI.Button>

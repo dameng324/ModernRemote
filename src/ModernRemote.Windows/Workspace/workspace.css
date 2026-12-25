@@ -85,6 +85,16 @@
     background: var(--surface);
 }
 
+.tree-root-drop {
+    color: var(--muted);
+    border: 1px dashed var(--border);
+}
+
+.tree-row[data-drop-target="true"], .tree-root-drop[data-drop-target="true"] {
+    outline: 1px solid var(--accent);
+    background: var(--hover);
+}
+
 .session-strip {
     border-bottom: 1px solid var(--border);
 }
