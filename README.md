@@ -40,7 +40,7 @@ RDP 默认在 Windows 无法验证服务器身份时询问。可在高级选项�
 
 使用 RDP 连接代理时，可在高级选项填写代理提供的负载均衡令牌。导入 mRemoteNG XML 或 CSV 时会保留原来生效的令牌。
 
-搜索框右侧的「＋」菜单提供新建连接、新建目录和临时连接。`Ctrl+T` 也可打开临时连接，`Ctrl+PageUp` 和 `Ctrl+PageDown` 切换会话，`Esc` 关闭弹窗或退出全屏。右键标签或点标签的「…」可重连、将焦点移入会话、全屏和关闭。已连接的 RDP 标签还可从菜单发送 `Ctrl+Alt+Del`。当前会话的状态和地址在标签栏右侧。
+搜索框右侧的「＋」菜单提供新建连接、新建目录和临时连接。`Ctrl+T` 也可打开临时连接，`Ctrl+PageUp` 和 `Ctrl+PageDown` 切换会话，`Esc` 关闭弹窗或退出全屏。右键标签或点标签的「…」可重连、将焦点移入会话、全屏和关闭。已连接的 RDP 标签还可从菜单发送 `Ctrl+Alt+Del`。当前会话的状态和地址在窗口底部。
 
 导入支持 mRemoteNG XML、mRemoteNG CSV 和 ModernRemote JSON。XML 中受保护的密码标记为需要重新输入。包含密码的 CSV 或 ModernRemote 备份会将密码存入当前用户的 Windows 凭据管理器。普通 JSON 导出仅记录凭据引用。勾选「包含明文密码」并通过一次 Windows Hello，可以导出包含连接及网关密码的 JSON，供备份和恢复。任何能读取该文件的人都能看到密码。
 
