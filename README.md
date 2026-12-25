@@ -66,6 +66,13 @@ pwsh -NoProfile -File build/Build-WindowsPackage.ps1
 dotnet publish src/ModernRemote.Windows/ModernRemote.Windows.csproj -c Release -r win-x64 -p:PublishAot=true -o artifacts/ModernRemote-aot
 ```
 
+向 GitHub 推送 `v0.1.0` 这类版本标签后，[Windows 发布工作流](.github/workflows/publish-windows.yml)会构建并发布版本化的 NativeAOT ZIP 和 `SHA256SUMS.txt`。带后缀的标签（如 `v0.1.0-beta.1`）发布为预发布版本。也可在 Actions 手动运行工作流，获取仅用于验证的构建产物。
+
+```powershell
+git tag -a v0.1.0 -m "ModernRemote v0.1.0"
+git push origin v0.1.0
+```
+
 用仓库锁定的 AwAUI CLI 启动 Headless MCP。命令使用 stdio，需由 MCP 客户端启动或通过脚本发送 JSON-RPC：
 
 ```powershell

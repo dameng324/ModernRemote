@@ -1,0 +1,115 @@
+name: Publish Windows package
+
+on:
+  push:
+    tags:
+      - 'v[0-9]*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-package-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  package:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    outputs:
+      archive: ${{ steps.package.outputs.archive }}
+      commit: ${{ steps.package.outputs.commit }}
+      version: ${{ steps.version.outputs.release }}
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Resolve release version
+        id: version
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          if ($env:EVENT_NAME -eq 'push') {
+            if ($env:REF_NAME -cnotmatch '\Av(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?\z') {
+              throw 'Use a version tag such as v0.1.0 or v0.1.0-beta.1.'
+            }
+            "release=$($env:REF_NAME.Substring(1))" >> $env:GITHUB_OUTPUT
+          }
+
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up .NET 11
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: '11.0.101'
+
+      - name: Check connection storage and migration
+        run: dotnet run --project validation/ConnectionStoreProbe -c Release
+
+      - name: Build and checksum the Windows x64 package
+        id: package
+        env:
+          RELEASE_VERSION: ${{ steps.version.outputs.release }}
+        run: |
+          $parameters = @{ OutputDirectory = 'artifacts/release' }
+          if ($env:RELEASE_VERSION) { $parameters.Version = $env:RELEASE_VERSION }
+          $package = & ./build/Build-WindowsPackage.ps1 @parameters
+          $archive = Split-Path -Leaf $package.Path
+          $hash = $package.SHA256.ToLowerInvariant()
+          Set-Content artifacts/release/SHA256SUMS.txt -Value "$hash  $archive`n" -Encoding ascii -NoNewline
+          $commit = git rev-parse HEAD
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "archive=$archive" >> $env:GITHUB_OUTPUT
+          "commit=$commit" >> $env:GITHUB_OUTPUT
+          Write-Host "$archive ($($package.Bytes) bytes) SHA-256 $hash"
+
+      - name: Upload the package and checksum
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ModernRemote-win-x64
+          path: artifacts/release/
+          if-no-files-found: error
+          compression-level: 0
+          overwrite: true
+
+  release:
+    if: github.event_name == 'push'
+    needs: package
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Download the checked Windows package
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ModernRemote-win-x64
+          path: release
+
+      - name: Publish the tagged release
+        working-directory: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.ref_name }}
+          RELEASE_VERSION: ${{ needs.package.outputs.version }}
+          ARCHIVE: ${{ needs.package.outputs.archive }}
+          PACKAGE_COMMIT: ${{ needs.package.outputs.commit }}
+        run: |
+          sha256sum --check --strict SHA256SUMS.txt
+          tag_commit=$(gh api "repos/$GITHUB_REPOSITORY/commits/$RELEASE_TAG" --jq .sha)
+          if [[ "$tag_commit" != "$PACKAGE_COMMIT" ]]; then
+            echo 'The tag no longer points to the packaged commit.' >&2
+            exit 1
+          fi
+          options=()
+          if [[ "$RELEASE_VERSION" == *-* ]]; then
+            options+=(--prerelease)
+          fi
+          gh release create "$RELEASE_TAG" "$ARCHIVE" SHA256SUMS.txt \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --title "ModernRemote $RELEASE_VERSION" \
+            --generate-notes "${options[@]}"

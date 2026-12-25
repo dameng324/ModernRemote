@@ -3,7 +3,9 @@
 [CmdletBinding()]
 param(
     [string]$PuTTYPath,
-    [string]$OutputDirectory
+    [string]$OutputDirectory,
+    [ValidatePattern('\A(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?\z')]
+    [string]$Version
 )
 
 function Find-VisualCppRuntime([version]$minimumVersion) {
@@ -39,7 +41,7 @@ $puttySha256 = 'ac8ec80e2317e458c594be2a96bb944b311a64402a6e088a14b1f1dc10ca8577
 # The pinned binary imports VCRUNTIME140.dll and was linked with MSVC 14.51.
 $puttyRuntimeMinimum = [version]'14.51'
 $stage = (New-Item -ItemType Directory -Path (Join-Path $output ('.modernremote-package-' + [Guid]::NewGuid().ToString('N')))).FullName
-$zipName = 'ModernRemote-win-x64-validation.zip'
+$zipName = if ($Version) { "ModernRemote-$Version-win-x64.zip" } else { 'ModernRemote-win-x64-validation.zip' }
 
 Push-Location -LiteralPath $repository
 try {
@@ -58,7 +60,9 @@ try {
 
     $project = Join-Path $repository 'src/ModernRemote.Windows/ModernRemote.Windows.csproj'
     $build = Join-Path $stage 'build'
-    & dotnet publish $project -c Release -r win-x64 -p:PublishAot=true --artifacts-path $build
+    $publishArgs = @($project, '-c', 'Release', '-r', 'win-x64', '-p:PublishAot=true', '--artifacts-path', $build)
+    if ($Version) { $publishArgs += "-p:Version=$Version" }
+    & dotnet publish @publishArgs | Out-Host
     if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed with exit code $LASTEXITCODE." }
 
     $executables = @(Get-ChildItem -LiteralPath (Join-Path $build 'publish') -Filter ModernRemote.exe -File -Recurse)
@@ -106,6 +110,7 @@ try {
     [ordered]@{
         SourceCommit = $commit
         SourceHasLocalChanges = $dirty
+        ReleaseVersion = if ($Version) { $Version } else { $null }
         Target = 'win-x64'
         TargetFramework = $framework.targetAlias
         DotNetSdk = $sdkVersion
