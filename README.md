@@ -9,7 +9,7 @@ ModernRemote 是面向 Windows 11 x64 的远程连接管理器。正式应用使
 ## 从这里开始
 
 - [Windows 首版规格](specs/windows-v0.1.md)说明功能范围、架构和发布验收。
-- [通用原生终端规格](specs/native-ssh-terminal.md)说明本地 PowerShell、CMD 和替换 PuTTYNG 的 SSH 方案。
+- [通用原生终端规格](specs/native-ssh-terminal.md)说明如何使用同一类终端保存 PowerShell、CMD 和 `ssh` 启动命令，以及如何迁移旧 SSH 项。
 - [验证记录和复现步骤](validation/README.md)说明已实测的行为和所需环境。
 - [AGENTS.md](AGENTS.md)说明 Agent 开发和验收界面的工作流。
 
