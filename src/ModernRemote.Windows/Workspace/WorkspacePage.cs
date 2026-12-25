@@ -18,6 +18,7 @@ public sealed partial class WorkspacePage
     private WorkspaceData _data;
     private Guid? _selected;
     private Guid? _active;
+    private ConnectionEntry? _deletion;
     private ConnectionDraft? _draft;
     private string _search = "";
     private string _quick = "";
@@ -69,13 +70,13 @@ public sealed partial class WorkspacePage
 
     private nint Owner => _window.TryGetPlatformHandle()?.Handle ?? 0;
     private OpenSession? Active => _sessions.FirstOrDefault(session => session.Id == _active);
-    private bool DialogOpen => _draft is not null || _fileAction is not null || _importResult is not null || _settings || _quickDialog;
+    private bool DialogOpen => _draft is not null || _deletion is not null || _fileAction is not null || _importResult is not null || _settings || _quickDialog;
     internal bool SessionAuthenticationPending => _sessions.Any(tab => tab.Session.AuthenticationPending);
     private void Refresh() => _revision.Value++;
     internal void WindowChanged()
     {
         if (_window.WindowState == WindowState.Minimized)
-            ResetPasswordAccess();
+            ConcealPassword();
         Refresh();
     }
 
@@ -157,6 +158,7 @@ public sealed partial class WorkspacePage
     private void CloseDialog()
     {
         _draft = null;
+        _deletion = null;
         _fileAction = null;
         _importResult = null;
         _settings = false;
@@ -209,14 +211,27 @@ public sealed partial class WorkspacePage
         _notice = cleaned ? "已保存连接。" : "已保存连接。无法清理原凭据，请检查 Windows 凭据管理器。";
     }
 
-    private void DeleteDraft()
+    private void RequestDelete(ConnectionEntry entry)
     {
-        var entry = _draft!.Entry;
+        ResetPasswordAccess();
+        _notice = "";
+        _deletion = entry;
+    }
+
+    private void CancelDelete()
+    {
+        _deletion = null;
+        _notice = "";
+    }
+
+    private void Delete(ConnectionEntry entry)
+    {
         if (_data.Entries.Exists(item => item.Parent == entry.Id))
-            throw new InvalidOperationException("请先移走目录中的连接。");
+            throw new InvalidOperationException("请先移走目录中的连接或子目录。");
         Commit(_data with { Entries = _data.Entries.Where(item => item.Id != entry.Id).ToList() });
         var cleaned = TryDeleteUnusedCredentials(entry);
-        _selected = null;
+        if (_selected == entry.Id)
+            _selected = entry.Parent;
         CloseDialog();
         _notice = cleaned ? "已删除。" : "已删除连接。无法清理原凭据，请检查 Windows 凭据管理器。";
     }

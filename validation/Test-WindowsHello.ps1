@@ -140,10 +140,22 @@ function Get-GateStatus {
     foreach ($label in @(
         '等待 Windows Hello 验证…', '当前无法使用 Windows Hello 验证。', '已取消 Windows Hello 验证。',
         '请在 Windows 登录选项中设置 Windows Hello。', '系统策略禁止使用 Windows Hello 验证。',
-        'Windows Hello 正忙，请稍后再试。', 'Windows Hello 验证次数已用完。'
+        'Windows Hello 正忙，请稍后再试。', 'Windows Hello 验证次数已用完。', 'Windows Hello 报告当前没有可用的验证设备。'
     )) {
         if (Get-Element $label) { return $label }
     }
+    $root = [Windows.Automation.AutomationElement]::FromHandle($window)
+    $root.FindAll('Descendants', [Windows.Automation.Condition]::TrueCondition) |
+        ForEach-Object { $_.Current.Name } | Where-Object { $_ -match '^Windows Hello (验证失败|已通过，.+失败)（' } | Select-Object -First 1
+}
+
+function Wait-ForGateOutcome([scriptblock]$success, [string]$description) {
+    Wait-For {
+        if (& $success) { return $true }
+        $status = Get-GateStatus
+        if ($status -and $status -ne '等待 Windows Hello 验证…') { throw "${description} · $status" }
+        return $false
+    } $description 90
 }
 
 function Test-AbandonedRequest([string]$button) {
@@ -155,6 +167,7 @@ function Test-AbandonedRequest([string]$button) {
     if (Get-Element '密码已复制。') { throw 'The app reported copying without approval.' }
     Invoke-Button '取消'
     Wait-For { -not (Get-Element '连接属性') } 'the discarded properties dialog'
+    Invoke-Button 'Windows Hello Fixture的更多操作'
     Invoke-Button '编辑'
     Wait-For { ($view = Get-Element '查看') -and $view.Current.IsEnabled } 'the verification controls after reopening'
     Assert-Hidden
@@ -176,6 +189,7 @@ try {
     if (-not $settings.Entries[0].Credential -or ($settings | ConvertTo-Json -Depth 10).Contains($synthetic)) {
         throw 'The connection did not store the expected Windows credential reference.'
     }
+    Invoke-Button 'Windows Hello Fixture的更多操作'
     Invoke-Button '编辑'
     Assert-Hidden
 
@@ -186,11 +200,11 @@ try {
     } else {
         Write-Host '请在 Windows Hello 弹窗中取消这次查看。'
         Invoke-Button '查看'
-        Wait-For { Get-Element '已取消 Windows Hello 验证。' } 'operator cancellation in Windows Hello' 90
+        Wait-ForGateOutcome { Get-Element '已取消 Windows Hello 验证。' } 'operator cancellation in Windows Hello'
         Assert-Hidden
         Write-Host '请在 Windows Hello 弹窗中用 PIN 完成这次查看。'
         Invoke-Button '查看'
-        Wait-For { Is-PasswordVisible } 'the synthetic password revealed after Windows Hello approval' 90
+        Wait-ForGateOutcome { Is-PasswordVisible } 'the synthetic password revealed after Windows Hello approval'
         Wait-For { Get-Element '密码已隐藏。' } 'the reveal timeout' 20
         Assert-Hidden
         Write-Output 'PASS Windows Hello cancellation, approved reveal and automatic concealment'
@@ -199,12 +213,12 @@ try {
             $before = [HelloTestWindows]::GetClipboardSequenceNumber()
             Write-Host '请取消这次复制。'
             Invoke-Button '复制'
-            Wait-For { Get-Element '已取消 Windows Hello 验证。' } 'operator cancellation before copying' 90
+            Wait-ForGateOutcome { Get-Element '已取消 Windows Hello 验证。' } 'operator cancellation before copying'
             if ($before -ne [HelloTestWindows]::GetClipboardSequenceNumber()) { throw 'The clipboard changed during the canceled copy.' }
 
             Write-Host '请用 PIN 确认这次复制。测试密码会替换当前剪贴板，核对后即清除。'
             Invoke-Button '复制'
-            Wait-For { Get-Element '密码已复制。' } 'an approved copy' 90
+            Wait-ForGateOutcome { Get-Element '密码已复制。' } 'an approved copy'
             [HelloTestWindows]::VerifyAndClearCopy($window, $synthetic)
             Assert-Hidden
             Write-Output 'PASS canceling copy left the clipboard unchanged; the approved copy contained the expected text and exclusion format'

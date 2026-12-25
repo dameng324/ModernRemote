@@ -1,4 +1,5 @@
 @namespace ModernRemote.Workspace
+@using AwAUI.Controls
 @using AwAUI.Platform
 @using ModernRemote.Storage
 
@@ -25,24 +26,30 @@
                             <AwAUI.UI.Button class="command add-folder" @onclick="_ => Perform(() => Add(true))">新建目录</AwAUI.UI.Button>
                             <AwAUI.UI.Button class="command command-primary add-connection" @onclick="_ => Perform(() => Add(false))">新建连接</AwAUI.UI.Button>
                         </div>
-                        <div class="flex items-center gap-1">
-                            <WorkspaceField Selector="connection-search" Value="@_search" Hint="搜索连接、主机或备注" Change="@(value => { _search = value; Refresh(); })" />
-                            <AwAUI.UI.Button class="command duplicate-connection shrink-0" aria-label="创建所选连接或目录的副本" title="创建副本 (Ctrl+D)"
-                                Disabled="@(SelectedEntry is null)" @onclick="_ => Perform(() => { if (SelectedEntry is { } entry) Duplicate(entry.Id); })">副本</AwAUI.UI.Button>
-                        </div>
+                        <WorkspaceField Selector="connection-search" Value="@_search" Hint="搜索连接、主机或备注" Change="@(value => { _treeMenu = null; _search = value; Refresh(); })" />
                     </div>
                     <div class="connection-tree min-h-0 flex-1 overflow-auto px-2 py-1">
                         @{ var rows = GetVisibleRows(); }
                         @foreach (var row in rows)
                         {
-                            <div @key="@(row.Entry.Id.ToString())" class="tree-row flex items-center gap-1 rounded py-0.5" data-selected="@(row.Selected ? "true" : "false")" style="@row.Style">
-                                <AwAUI.UI.Button class="command tree-select min-w-0 flex-1" aria-expanded="@row.Expanded"
-                                    @onclick="click => OnTreeClick(row.Entry, click)" @onkeydown="key => OnTreeKey(row.Entry, key)">@row.Caption</AwAUI.UI.Button>
-                                <AwAUI.UI.Button class="command tree-edit" @onclick="_ => Perform(() => Edit(row.Entry))">编辑</AwAUI.UI.Button>
-                                @if (!row.Entry.Folder)
-                                {
-                                    <AwAUI.UI.Button class="command tree-open" @onclick="_ => Perform(() => Open(row.Entry))">打开</AwAUI.UI.Button>
-                                }
+                            <div @key="@(row.Entry.Id.ToString())" class="tree-row flex items-center gap-0.5 rounded pr-0.5" data-selected="@(row.Selected ? "true" : "false")" style="@row.Style"
+                                @onpointerdown="pointer => OnTreePointerDown(row.Entry, pointer)">
+                                <AwAUI.UI.Button class="command tree-select min-w-0 flex-1 gap-2" aria-expanded="@row.Expanded" aria-label="@row.Entry.Name" title="@row.Entry.Name"
+                                    @onclick="click => OnTreeClick(row.Entry, click)" @onkeydown="key => OnTreeKey(row.Entry, key)">
+                                    <text class="tree-icon w-4 shrink-0 text-center" aria-hidden="true">@row.Icon</text>
+                                    <text class="tree-label min-w-0 truncate">@row.Entry.Name</text>
+                                </AwAUI.UI.Button>
+                                <MenuFlyout class="shrink-0" Trigger="@("…")" TriggerClass="command tree-menu-trigger" TriggerAriaLabel="@($"{row.Entry.Name}的更多操作")"
+                                    Placement="@AwAUI.Controls.Primitives.Placement.BottomEnd" IsOpen="@(_treeMenu == row.Entry.Id)"
+                                    IsOpenChanged="@(open => SetTreeMenu(row.Entry.Id, open))">
+                                    @if (!row.Entry.Folder)
+                                    {
+                                        <MenuFlyoutItem class="@(TreeMenuItemClass("tree-open"))" OnClick="_ => Perform(() => Open(row.Entry))">打开</MenuFlyoutItem>
+                                    }
+                                    <MenuFlyoutItem class="@(TreeMenuItemClass("tree-edit"))" OnClick="_ => Perform(() => Edit(row.Entry))">编辑</MenuFlyoutItem>
+                                    <MenuFlyoutItem class="@(TreeMenuItemClass("tree-duplicate"))" OnClick="_ => Perform(() => Duplicate(row.Entry.Id))">创建副本</MenuFlyoutItem>
+                                    <MenuFlyoutItem class="@(TreeMenuItemClass("tree-delete"))" OnClick="_ => Perform(() => RequestDelete(row.Entry))">删除</MenuFlyoutItem>
+                                </MenuFlyout>
                             </div>
                         }
                         @if (rows.Count == 0)
@@ -137,7 +144,22 @@
         <AwAUI.Controls.Primitives.FocusScope Loop="true" Trapped="true">
             <div class="dialog-backdrop absolute inset-0 flex items-center justify-center p-3">
                 <div class="workspace-dialog flex max-h-full min-h-0 w-[490px] max-w-full flex-col overflow-hidden rounded-lg" role="dialog" aria-modal="true" aria-labelledby="workspace-dialog-title">
-                    @if (_draft is { } draft && DescribeEditor(draft) is { } editor)
+                    @if (_deletion is { } deletion)
+                    {
+                        <div class="flex min-h-0 flex-col gap-3 overflow-auto p-5">
+                            <text id="workspace-dialog-title" class="dialog-title">@(deletion.Folder ? "删除目录" : "删除连接")</text>
+                            <text class="text-sm">@($"确定删除「{deletion.Name}」？")</text>
+                            @if (_notice.Length != 0)
+                            {
+                                <text class="workspace-muted text-xs" role="status">@_notice</text>
+                            }
+                            <div class="flex justify-end gap-2">
+                                <AwAUI.UI.Button class="command cancel-delete" @onclick="_ => Perform(CancelDelete)">取消</AwAUI.UI.Button>
+                                <AwAUI.UI.Button class="command command-danger confirm-delete" @onclick="_ => Perform(() => Delete(deletion))">确认删除</AwAUI.UI.Button>
+                            </div>
+                        </div>
+                    }
+                    else if (_draft is { } draft && DescribeEditor(draft) is { } editor)
                     {
                         <div class="editor-heading shrink-0 px-5 pb-2 pt-4">
                             <text id="workspace-dialog-title" class="dialog-title">@editor.Title</text>
@@ -210,6 +232,10 @@
                                 @if (_revealed is not null && !_revealedGateway)
                                 {
                                     <text class="accent-text password-revealed">@_revealed</text>
+                                }
+                                @if (_passwordNotice is { } passwordNotice && !_passwordNoticeGateway)
+                                {
+                                    <text class="password-status workspace-muted text-xs" role="status">@passwordNotice</text>
                                 }
                             }
                             <div class="flex gap-2">
@@ -307,6 +333,10 @@
                                             {
                                                 <text class="accent-text password-revealed">@_revealed</text>
                                             }
+                                            @if (_passwordNotice is { } gatewayPasswordNotice && _passwordNoticeGateway)
+                                            {
+                                                <text class="password-status workspace-muted text-xs" role="status">@gatewayPasswordNotice</text>
+                                            }
                                         }
                                     }
                                     <div class="dialog-actions">
@@ -391,7 +421,7 @@
                             <div class="flex items-center gap-2">
                                 @if (editor.Known)
                                 {
-                                    <AwAUI.UI.Button class="command delete-connection" @onclick="_ => Perform(DeleteDraft)">删除</AwAUI.UI.Button>
+                                    <AwAUI.UI.Button class="command delete-connection" @onclick="_ => Perform(() => RequestDelete(editor.Entry))">删除</AwAUI.UI.Button>
                                 }
                                 <div class="flex-1"></div>
                                 <AwAUI.UI.Button class="command cancel-dialog" @onclick="_ => Perform(CloseDialog)">取消</AwAUI.UI.Button>

@@ -9,6 +9,8 @@ public sealed partial class WorkspacePage
     private CancellationTokenSource? _passwordVerification;
     private string? _revealed;
     private bool _revealedGateway;
+    private string? _passwordNotice;
+    private bool _passwordNoticeGateway;
     private long _passwordDisplay;
 
     private void ToggleRememberPassword(ConnectionDraft draft)
@@ -45,11 +47,17 @@ public sealed partial class WorkspacePage
 
     private void ResetPasswordAccess()
     {
+        ConcealPassword();
+        _passwordNotice = null;
+        _passwordVerification?.Cancel();
+    }
+
+    private void ConcealPassword()
+    {
         _passwordDisplay++;
         _revealed = null;
-        if (_notice is VerificationPending or PasswordShown)
-            _notice = "";
-        _passwordVerification?.Cancel();
+        if (_passwordNotice == PasswordShown)
+            _passwordNotice = "密码已隐藏。";
     }
 
     private Guid? EffectivePasswordId(ConnectionDraft draft, bool gateway)
@@ -70,16 +78,22 @@ public sealed partial class WorkspacePage
         ResetPasswordAccess();
         var request = new CancellationTokenSource();
         _passwordVerification = request;
-        _notice = VerificationPending;
+        _passwordNotice = VerificationPending;
+        _passwordNoticeGateway = gateway;
         Refresh();
         CredentialVerification result;
+        string? failure = null;
         try
         {
             var label = gateway ? "RD Gateway 密码" : "远程连接密码";
             result = await _credentials.VerifyAsync((copy ? "复制" : "查看") + label, request.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) { result = CredentialVerification.Canceled; }
-        catch (Exception) { result = CredentialVerification.Unavailable; }
+        catch (Exception e)
+        {
+            result = CredentialVerification.Unavailable;
+            failure = $"Windows Hello 验证失败（0x{e.HResult:X8}）。";
+        }
 
         OnUi(() =>
         {
@@ -94,20 +108,40 @@ public sealed partial class WorkspacePage
                     return;
                 if (result != CredentialVerification.Verified)
                 {
-                    _notice = VerificationMessage(result);
+                    _passwordNotice = failure ?? VerificationMessage(result);
                     return;
                 }
-
-                var value = _credentials.Read(id) ?? throw new InvalidOperationException("凭据已不存在，请重新输入密码。");
+                if (_window.WindowState == AwAUI.Platform.WindowState.Minimized)
+                {
+                    _passwordNotice = "请还原窗口，再操作一次。";
+                    return;
+                }
+                string? value;
+                try { value = _credentials.Read(id); }
+                catch (System.ComponentModel.Win32Exception e)
+                {
+                    _passwordNotice = $"Windows Hello 已通过，读取凭据失败（{e.NativeErrorCode}）。";
+                    return;
+                }
+                if (value is null)
+                {
+                    _passwordNotice = "凭据已不存在，请重新输入密码。";
+                    return;
+                }
                 if (copy)
                 {
-                    _credentials.Copy(value);
-                    _notice = "密码已复制。";
+                    try { _credentials.Copy(value); }
+                    catch (System.ComponentModel.Win32Exception e)
+                    {
+                        _passwordNotice = $"Windows Hello 已通过，写入剪贴板失败（{e.NativeErrorCode}）。";
+                        return;
+                    }
+                    _passwordNotice = "密码已复制。";
                     return;
                 }
                 _revealed = value;
                 _revealedGateway = gateway;
-                _notice = PasswordShown;
+                _passwordNotice = PasswordShown;
                 _ = HidePasswordAsync(_passwordDisplay);
             });
         });
@@ -120,9 +154,7 @@ public sealed partial class WorkspacePage
         {
             if (_closed || _passwordDisplay != display)
                 return;
-            _revealed = null;
-            if (_notice == PasswordShown)
-                _notice = "密码已隐藏。";
+            ConcealPassword();
             Refresh();
         });
     }
@@ -134,6 +166,7 @@ public sealed partial class WorkspacePage
         CredentialVerification.NotConfigured => "请在 Windows 登录选项中设置 Windows Hello。",
         CredentialVerification.DisabledByPolicy => "系统策略禁止使用 Windows Hello 验证。",
         CredentialVerification.RetriesExhausted => "Windows Hello 验证次数已用完。",
+        CredentialVerification.DeviceNotPresent => "Windows Hello 报告当前没有可用的验证设备。",
         _ => "当前无法使用 Windows Hello 验证。",
     };
 }

@@ -8,7 +8,7 @@
 - 在 NativeAOT 产物中通过 Windows 窗口命中测试确认标题栏拖动区与最大化按钮区，实测最小化、最大化、还原和关闭。实现使用 AwAUI 的 `ExtendClientArea` 和 `data-window-region`。 [AwAUI 官方标题栏示例](https://github.com/AwAUI/AwAUI/blob/v0.3.16/samples/TitleBarDemo/README.md)
 - 自绘标题栏改用 Tailwind 尺寸类后，复跑了同一组 Windows 命中测试和按钮操作。在 `1180 × 760` 深色与 `820 × 590` 浅色工作区复验了按钮悬停。截图为 `artifacts/workspace-caption-hover.png` 与 `artifacts/workspace-light-compact.png`。
 - Windows x64 验收脚本在连接前检查自绘标题栏。在 `144 DPI` 的 Windows 11 桌面，普通 .NET 11 和 NativeAOT 两个发布产物的拖动区、三个窗口按钮和四条缩放边均返回相应的原生命中码。向标题栏发送 `WM_NCLBUTTONDBLCLK` 后，窗口最大化，再发一次后还原。UI Automation 另行核对最大化、还原、最小化和关闭按钮。 [Windows 命中测试](https://learn.microsoft.com/en-us/windows/win32/inputdev/wm-nchittest) · [Windows 非客户区双击](https://learn.microsoft.com/en-us/windows/win32/inputdev/wm-nclbuttondblclk)
-- 在解锁的 Windows 11 x64 桌面，用源码 `48cc5fd` 的 NativeAOT 验收包向独立窗口发送系统鼠标输入。标题栏拖动使窗口移动 `90 × 55` 物理像素，拖动右边缘使宽度增加 `96` 像素。双击标题栏最大化、点击按钮还原和最小化均通过。还原最小化窗口后，其他窗口遮住了关闭按钮位置，检查中止。复跑时桌面已锁定。鼠标点击关闭和带连接的不同 DPI 双屏移动待现场确认。 [Windows 鼠标输入 API](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-sendinput)
+- 在解锁的 Windows 11 x64 桌面，用源码 `48cc5fd` 的 NativeAOT 验收包向独立窗口发送系统鼠标输入。标题栏拖动使窗口移动 `90 × 55` 物理像素，拖动右边缘使宽度增加 `96` 像素。双击标题栏最大化、点击按钮还原和最小化均通过。还原最小化窗口后，其他窗口遮住了关闭按钮位置，检查中止。后来用户现场通过了鼠标点击关闭和带连接的不同 DPI 双屏移动。 [Windows 鼠标输入 API](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-sendinput)
 - 会话栏、状态栏和弹窗改用 Tailwind 布局工具类，按钮、输入框和表单行改用 `@apply` 后，复跑了整套 Headless 回归。截图核对了宽窗口深色工作区和紧凑窗口浅色会话页、滚动属性页。Windows 11 x64 的 NativeAOT 产物通过窗口命中测试与 UI Automation 检查了标题栏拖动命中、最大化／还原、最小化和关闭。
 - 在 `700 × 520` 浅色工作区打开三个会话后，Headless MCP 验证了用鼠标滚轮横移标签，以及滚动后仍可点击会话栏右侧的「临时连接」。截图为 `artifacts/workspace-rdp-keyboard-compact.png`。
 - 在 `700 × 520` 和 `820 × 590` 核对打开、切换或关闭当前会话时，新选中的标签完整进入会话栏可见范围。缩窄窗口时当前标签也保持可见，手动滚动仍可浏览其他标签。验证了长名称和可点击的关闭按钮。截图为 `artifacts/workspace-active-tab-compact.png`。 [AwAUI 滚动 API](https://github.com/AwAUI/AwAUI/blob/v0.3.16/src/AwAUI.UI/Scrolling/ScrollController.cs)
@@ -21,7 +21,13 @@
 
 复跑界面检查时，从仓库根目录执行 `dotnet tool restore` 和 `python validation/workspace-headless.py`。Windows 原生验证使用专用 `MODERNREMOTE_DATA_DIR`，准备两条指向回环测试端点的连接，并从应用内保存一次性密码。SSH 可在高级选项填入从测试端点读取的主机密钥指纹。分别打开会话，使用服务器日志核对每条连接的实际认证，并检查切换标签时的登录次数。
 
-待验收项目包括 Windows RDP 服务端、RD Gateway、设备重定向、不同 DPI 的显示器切换、Windows Hello 实际弹窗、旧版 mRemoteNG 文件变种与其他协议的工作流。
+### 用户现场验收（2026-12-25）
+
+- 真实 Windows RDP 直连和 SSH 同时打开通过。RDP 显示「已连接 · 已登录」，切换标签时两条会话在线，远端注销后重连可重新登录。
+- RDP 工具栏发送 `Ctrl+Alt+Del`、双向文本剪贴板、指定盘符的临时文件读写通过。SSH 中文输入法候选、上屏和终端显示通过。
+- 不同缩放比例的双屏移动通过，窗口清晰、远端桌面随窗口调整、会话保持在线。鼠标点击右上角关闭正常。
+- 用户的工作流不使用 RD Gateway，未执行网关登录验收。打印机、串口和智能卡没有单独报告结果。
+- 旧包可弹出 Windows Hello PIN，但批准后无法查看或复制。已在同一台解锁的 Windows 桌面复现并验证修复，结果见 [Windows 凭据 API 验证](#windows-凭据-api-验证)。
 
 ## Windows x64 验证包
 
@@ -74,7 +80,9 @@ NativeAOT 可执行文件的 `dumpbin /dependents` 匹配 Windows 系统 DLL，�
 
 用独立配置复现了旧窗口导出到自身 `connections.json` 时覆盖较新连接的问题。修复后，Windows 桌面和 Headless 均通过活动连接文件及备份的导出保护，改选独立 JSON 后成功导出。`ConnectionStoreProbe` 核对两个文件逐字节保持一致，并覆盖 Windows 路径大小写和 `\\?\` 前缀。导出提示截图为 `artifacts/workspace-export-protected-wide.png` 和 `artifacts/workspace-export-protected-compact.png`。
 
-复制回归检查了子节点先于父目录的连接文件、整个子树的新 ID、同级副本重名时编号及显式留空和凭据引用。两个存储实例依次复制同一目录后，JSON 回读保留了两份副本。Headless MCP 用 `Ctrl+D` 复制目录并用「副本」按钮复制连接，核对 `700 × 520` 与 `1180 × 940` 的界面和导出内容。Windows 验收脚本还会打开 SSH 副本，检查其独立连接 ID 和已有凭据引用，并从回环 OpenSSH 核对认证。 [mRemoteNG 目录复制实现](https://github.com/mRemoteNG/mRemoteNG/blob/068f5942e73a0b4e3c461d861216788ac5a4958a/mRemoteV1/Container/ContainerInfo.cs)
+复制回归检查了子节点先于父目录的连接文件、整个子树的新 ID、同级副本重名时编号及显式留空和凭据引用。两个存储实例依次复制同一目录后，JSON 回读保留了两份副本。Headless MCP 用 `Ctrl+D` 复制目录，用行菜单里的「创建副本」复制连接，核对 `700 × 520` 与 `1180 × 940` 的界面和导出内容。Windows 验收脚本还会打开 SSH 副本，检查其独立连接 ID 和已有凭据引用，并从回环 OpenSSH 核对认证。 [mRemoteNG 目录复制实现](https://github.com/mRemoteNG/mRemoteNG/blob/068f5942e73a0b4e3c461d861216788ac5a4958a/mRemoteV1/Container/ContainerInfo.cs)
+
+侧栏在 Headless MCP 中用三点按钮及 `Shift+F10` 打开同一个行菜单。在 `1180 × 760` 深色和 `820 × 590` 浅色检查菜单位置、文字颜色及键盘退出，截图为 `artifacts/workspace-sidebar-menu-wide.png` 和 `artifacts/workspace-sidebar-menu-compact.png`。验证了取消删除、确认删除、保留正在运行的会话及拒绝删除非空目录。NativeAOT 验收包在打开原生 SSH 后收到右键窗口消息，用弹出菜单中的「编辑」打开并保存 RDP 属性，终端保持连接。日志为 `artifacts/modernremote-sidebar-native.log`。
 
 将上游测试文件下载为 `artifacts/mremoteng-reference/confCons_v2_6.xml` 后追加文件参数，可以复跑实际样例。已验证 18 项连接与目录、SSH2 映射、用户名继承和 JSON 保存回读。 [mRemoteNG v1.76.20](https://github.com/mRemoteNG/mRemoteNG/releases/tag/v1.76.20) · [上游 XML v2.6 样例](https://github.com/mRemoteNG/mRemoteNG/blob/068f5942e73a0b4e3c461d861216788ac5a4958a/mRemoteNGTests/Resources/confCons_v2_6.xml)
 
@@ -120,7 +128,7 @@ NativeAOT 可执行文件的 `dumpbin /dependents` 匹配 Windows 系统 DLL，�
 - Headless MCP 核对了 `Ctrl+Alt+Del` 按钮的无障碍名称、点击反馈和切换到 SSH 时的状态，并在 `700 × 520` 浅色窗口检查工具栏。连接文件回归覆盖了 `RedirectKeys` 的 XML 和 CSV 继承、显式关闭及 JSON 回读。普通 .NET 和 NativeAOT 的 RDP 控件探针均读到默认 `KeyboardHookMode=2`，开启重定向后读到 `1`。 [Windows KeyboardHookMode](https://learn.microsoft.com/en-us/windows/win32/termserv/imsrdpclientsecuredsettings-keyboardhookmode)
 - Windows 11 x64 的 NativeAOT 应用登录回环 xrdp `0.9.21.1` 后，通过 UI Automation 点击工具栏按钮。xorgxrdp `0.9.19` 的 `xinput test-xi2 --root` 记录到 Ctrl、Alt、扩展 Delete 按下及逆序释放。此驱动使用键码 `37`、`64` 和 `107`，并在 Delete 按下前插入一次释放。复跑时在下文的临时 Debian 端点安装 `xinput`，将测试用户的 `.xsession` 设为 `exec stdbuf -oL xinput test-xi2 --root > "$HOME/rdp-key-events.log" 2>&1`。登录后点击按钮，在该文件核对按键。 [ActiveX SendKeys](https://github.com/MicrosoftDocs/win32/blob/docs/desktop-src/TermServ/imsrdpclientnonscriptable-sendkeys.md) · [xorgxrdp 键码映射](https://github.com/neutrinolabs/xorgxrdp/blob/v0.9.19/xrdpkeyb/rdpKeyboard.c#L412-L415)
 - Windows x64 验收包可用 `Test-WindowsPackage.ps1 -ConfirmLoopbackCertificate -VerifyRdpKeyboard` 复跑。在保留一条 OpenSSH 会话时，分别于首次 RDP 登录和断线重连后点击工具栏。脚本核对两个完整的按下和释放序列，再用「焦点」将焦点移入 ActiveX 输入子窗口，验证合成的 `A` 键按下和释放抵达 Xorg。切回 SSH 时核对 RDP 入口已隐藏以及原终端继续在线。事件记录保存在本轮验收目录的 `rdp-key-events.log`。 [Windows GUI 线程焦点读取](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getguithreadinfo)
-- 远端 Windows 安全界面的显示，以及重定向开启时物理键盘的 Windows 组合键是否实际进入远端，仍需用解锁的桌面和 Windows RDP 服务端验证。
+- 用户现场通过了向 Windows RDP 服务端发送工具栏 `Ctrl+Alt+Del`。重定向开启时物理键盘的 Windows 组合键仍待单独验证。
 
 ## RDP 声音播放
 
@@ -145,12 +153,12 @@ NativeAOT 可执行文件的 `dumpbin /dependents` 匹配 Windows 系统 DLL，�
 ## 会话缩放与全屏
 
 - Windows 11 x64 的普通 .NET 和 NativeAOT 发布产物均通过回环同时连接 xrdp Xorg 和 OpenSSH。调整窗口及进出全屏时，核对了原生子窗口的可见性，并从端点读取尺寸。RDP 远端分辨率依次为 `640 × 480`、`792 × 585`、`3818 × 1916`、`792 × 585`。SSH 在宽、窄窗口的 PTY 行列数从 `40 × 109` 更新为 `19 × 44`，全屏和恢复时分别读到 `86 × 315` 和 `26 × 63`。两端服务各记录一次登录。
-- 在另一轮 NativeAOT 测试中将 xrdp 的 `drdynvc` 设为 `false`，远端固定在初次登录的 `1344 × 896`，视口随窗口调整，RDP 原生子窗口在全屏和还原后均可见，两条会话仍各登录一次。由于 Windows 桌面当时锁屏，本轮核对的是子窗口可见性和尺寸。真实 Windows RDP 服务端的显示更新及双屏 DPI 切换仍待交互验收。
+- 在另一轮 NativeAOT 测试中将 xrdp 的 `drdynvc` 设为 `false`，远端固定在初次登录的 `1344 × 896`，视口随窗口调整，RDP 原生子窗口在全屏和还原后均可见，两条会话仍各登录一次。由于 Windows 桌面当时锁屏，本轮核对了子窗口可见性和尺寸。用户另在 Windows RDP 现场验收了不同缩放比例的双屏移动。
 - 复跑时按下文启动回环端点，在 xrdp 容器安装 `x11-xserver-utils` 并用测试用户在对应的 Xorg 显示器运行 `xrandr --current`。在 SSH 终端运行 `stty size` 核对行列数。在 ModernRemote 先缩放窗口，再进出全屏，核对远端尺寸和服务端登录次数。Headless 回归另行检查全屏进出时会话显示区域的元素引用保持一致。
 - 导入回归覆盖 XML 和 CSV 的显示模式、管理会话、自动调整和继承标记，以及 JSON 保存回读。普通 .NET 与 NativeAOT 的 `RdpOptionsProbe` 均回读了 ActiveX 的 `ConnectToAdministerServer`、固定分辨率和随窗口初始尺寸。实际登录 Windows 管理会话仍待 Windows RDP 服务端验证。 [mRemoteNG RDP 选项](https://github.com/mRemoteNG/mRemoteNG/blob/068f5942e73a0b4e3c461d861216788ac5a4958a/mRemoteV1/Connection/Protocol/RDP/RdpProtocol.cs) · [ActiveX 管理会话选项](https://learn.microsoft.com/en-us/windows/win32/termserv/imsrdpclientadvancedsettings6-connecttoadministerserver)
 - Windows x64 NativeAOT 连接支持显示更新的回环 xrdp 时，固定分辨率 `1440 × 900` 在窗口缩放和全屏进出时保持不变。智能缩放和关闭自动调整分别保持初始 `1344 × 896`。连接时全屏自动进入全屏，退出后恢复尺寸变化。每轮同时打开一条 OpenSSH 会话，两端均只记录一次登录。复跑时在连接属性设置相应模式，按上一条步骤从远端读取尺寸。
 - 普通 .NET 与 NativeAOT 的 `RdpOptionsProbe` 均回读了 ActiveX 的初始桌面缩放和设备缩放设置，覆盖 `96`、`120`、`144`、`192` DPI 及边界输入。同一 `1200 × 800` 视口从 `96` DPI 切换到 `144` DPI 的探针覆盖了显示更新调用的实参，桌面和设备缩放从 `100 / 100` 更新为 `150 / 140`。 [ActiveX 显示更新](https://learn.microsoft.com/en-us/previous-versions/windows/desktop/legacy/mt703457(v=vs.85))
-- NativeAOT 验收包使用 `-ConfirmLoopbackCertificate -VerifyRdpDisplay` 在两台 `144 DPI` 的物理显示器复验。xrdp 的 Xorg 桌面在缩放窗口及移屏后依次为 `1344 × 896`、`732 × 575`、`1020 × 735`，RDP 和 OpenSSH 各维持一次登录。额外用开启显示布局日志的 xrdp 核对，端点在两次更新均收到 `150 / 140` 的桌面和设备缩放。移屏后本地视口宽 `1022`，协议日志收到宽 `1020`，复跑脚本兼容此宽度对齐。不同缩放比例的物理双屏和 Windows RDP 服务端的渲染仍待复验。 [RDP 显示控制协议布局](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-rdpedisp/ea2de591-9203-42cd-9908-be7a55237d1c)
+- NativeAOT 验收包使用 `-ConfirmLoopbackCertificate -VerifyRdpDisplay` 在两台 `144 DPI` 的物理显示器复验。xrdp 的 Xorg 桌面在缩放窗口及移屏后依次为 `1344 × 896`、`732 × 575`、`1020 × 735`，RDP 和 OpenSSH 各维持一次登录。额外用开启显示布局日志的 xrdp 核对，端点在两次更新均收到 `150 / 140` 的桌面和设备缩放。移屏后本地视口宽 `1022`，协议日志收到宽 `1020`，复跑脚本兼容此宽度对齐。 [RDP 显示控制协议布局](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-rdpedisp/ea2de591-9203-42cd-9908-be7a55237d1c)
 - Headless MCP 在 `1180 × 940` 和 `820 × 590` 的浅色窗口检查 RDP 高级选项。验证无障碍名称、非法宽高提示、保存后重新编辑、连接时全屏和退出全屏。截图为 `artifacts/workspace-rdp-display-wide.png` 与 `artifacts/workspace-rdp-display-compact.png`。
 
 ## RDP 负载均衡令牌
@@ -166,9 +174,9 @@ pwsh -NoProfile -File validation/Test-RdpRoutingToken.ps1 -Executable artifacts/
 
 - Windows 11 上的 ActiveX 控件初始值为 `AuthenticationLevel=0` 且 CredSSP 关闭。普通 .NET 和 NativeAOT 选项探针读取了应用实际生效的两个策略，默认警告为 `2`，要求验证成功为 `1`，两者都启用 CredSSP。存储回归覆盖 XML、CSV、继承、旧版跳过验证提示以及 JSON 保存回读。Headless MCP 复验了宽窄窗口中的配置及导出回读。 [ActiveX 服务器身份验证](https://learn.microsoft.com/en-us/windows/win32/termserv/imsrdpclientadvancedsettings4-authenticationlevel)
 - 在 Windows 11 x64 上，NativeAOT 连接使用临时自签名证书的回环 xrdp。严格模式显示不可继续的证书拒绝对话框，关闭提示后显示断开代码 `263`。默认模式显示证书警告，取消后结束连接。两轮 xrdp 均未登录。服务端日志显示客户端提供 `HYBRID` 和 `HYBRID_EX`，所测端点选择 TLS。验证过程中保持系统信任存储原样，并完成 OpenSSH 实际登录和退出清理。
-- 使用 `Test-WindowsPackage.ps1 -RejectUntrustedRdp` 可复跑上述检查。源码 `5a9d209` 的 NativeAOT 包复跑时，严格模式拒绝证书并返回 `263`，默认模式取消后结束，两次均在登录前停止。同一轮通过两条 SSH 会话、窄窗口切换和进程清理。日志为 `artifacts/modernremote-5a9d209-untrusted-rdp.log`。用 `-ConfirmLoopbackCertificate` 复跑本机 xrdp 与 OpenSSH 的正向用例。Windows 服务端的 NLA 登录仍需在解锁的测试桌面验收。
+- 使用 `Test-WindowsPackage.ps1 -RejectUntrustedRdp` 可复跑上述检查。源码 `5a9d209` 的 NativeAOT 包复跑时，严格模式拒绝证书并返回 `263`，默认模式取消后结束，两次均在登录前停止。同一轮通过两条 SSH 会话、窄窗口切换和进程清理。日志为 `artifacts/modernremote-5a9d209-untrusted-rdp.log`。用 `-ConfirmLoopbackCertificate` 复跑本机 xrdp 与 OpenSSH 的正向用例。用户现场的 Windows 登录结果未记录 NLA 协商细节。
 - 用故意不匹配的预期指纹运行同一确认流程时，脚本在指纹对比处停止，xrdp 记录零次登录。正向试验逐次确认了三个回环连接，并在点击确认前检查「不再询问」处于未勾选状态。
-- 在普通 .NET 和 NativeAOT 的 `RdpOptionsProbe` 中，经由源生成 COM 包装器的 `IDispatch::Invoke` 分别发送 DISPID `2` 和 `3`。只有无入参的 DISPID `3` 到达登录完成处理。Headless 验证模拟 RDP 登录后显示「已连接 · 已登录」，切回 SSH 后不显示 RDP 登录状态。在 `700 × 520` 的会话工具栏中，登录状态显示在可截断的主机地址之前。截图为 `artifacts/workspace-rdp-keyboard-compact.png`。真实 Windows 服务端发出的登录事件仍待复验。 [Microsoft ActiveX 事件分派 ID](https://learn.microsoft.com/en-us/windows/win32/termserv/imstscaxevents-interface)
+- 在普通 .NET 和 NativeAOT 的 `RdpOptionsProbe` 中，经由源生成 COM 包装器的 `IDispatch::Invoke` 分别发送 DISPID `2` 和 `3`。只有无入参的 DISPID `3` 到达登录完成处理。Headless 验证模拟 RDP 登录后显示「已连接 · 已登录」，切回 SSH 后不显示 RDP 登录状态。在 `700 × 520` 的会话工具栏中，登录状态显示在可截断的主机地址之前。截图为 `artifacts/workspace-rdp-keyboard-compact.png`。用户随后在真实 Windows RDP 直连和重连中确认了登录状态。 [Microsoft ActiveX 事件分派 ID](https://learn.microsoft.com/en-us/windows/win32/termserv/imstscaxevents-interface)
 
 ### Windows RDP 与网关的登录验收
 
@@ -184,13 +192,13 @@ pwsh -NoProfile -File validation/Test-RdpRoutingToken.ps1 -Executable artifacts/
 - 指定盘符回归覆盖 JSON 读写、目录继承、显式关闭及非法格式。Headless MCP 在 `1180 × 940` 验证盘符输入与保存，在 `820 × 590` 查看继承来源并覆盖为关闭。截图为 `artifacts/workspace-rdp-drive-selection-wide.png` 和 `artifacts/workspace-rdp-drive-selection-compact.png`。
 - 普通 .NET 与 NativeAOT 的 `RdpOptionsProbe` 枚举到五个驱动器，只对指定的临时盘符读回启用状态，并核对动态驱动器关闭。ActiveX 的 `RedirectDrives` 读值在启用任意一个盘符后为真，生效范围由逐盘符状态确认。 [ActiveX 驱动器集合](https://learn.microsoft.com/en-us/windows/win32/termserv/imsrdpdrivecollection) · [盘符重定向状态](https://learn.microsoft.com/en-us/windows/win32/termserv/imsrdpdrive-redirectionstate)
 - 可用 `Test-WindowsPackage.ps1 -ConfirmLoopbackCertificate -VerifyRdpDrives` 复跑文件传输。脚本将本轮验收目录的合成文件映射到临时盘符，让回环 xrdp 通过 FUSE 访问，并核对其只看到这一个盘符。远端读取文件并写回到同一临时目录，结束后解除映射。该用例需要 Docker Desktop 的 Linux 容器可用 `/dev/fuse`。 [xrdp 驱动器挂载配置](https://github.com/neutrinolabs/xrdp/blob/devel/sesman/sesman.ini.in)
-- Windows 11 x64 上，源码 `c6ba62b` 的 NativeAOT 验收包首次连接和断线重连后均只向回环 xrdp 发布临时盘符 `Z:`，两轮合成文件的读取和写回都通过。测试期间原 OpenSSH 会话保持在线。Windows RDP 服务端的驱动器访问及其他重定向设备仍按发布规格单独验收。
+- Windows 11 x64 上，源码 `c6ba62b` 的 NativeAOT 验收包首次连接和断线重连后均只向回环 xrdp 发布临时盘符 `Z:`，两轮合成文件的读取和写回都通过。测试期间原 OpenSSH 会话保持在线。用户随后在真实 Windows RDP 完成了指定盘符的文件读写。打印机、串口和智能卡按发布规格单独验收。
 - 同一探针还核对了复用主机凭据时的合并提示、显式主机账户、独立网关账户和智能卡认证的设置。NativeAOT UI Automation 通过独立配置保存主机与网关合成密码，确认使用两个不同的 Windows 凭据条目。移除网关密码后主机条目仍在。导入含两个合成密码的 CSV 后，配置文件也只写入各自的凭据引用。
 - 连接文件回归覆盖网关账号、域与认证来源的 XML 和 CSV 迁移、独立凭据继承、受保护网关密码标记，以及 JSON 导入后的重新绑定。Headless MCP 复验了独立网关账户编辑、密码遮蔽、模拟 Windows Hello 验证后查看和移除密码。截图覆盖宽、窄窗口。
 - NativeAOT 回环联调中，「不使用网关」成功连接 xrdp，切换到 OpenSSH 时保持 RDP 在线。网关试验中，旧构建在 Windows 凭据对话框打开时销毁了会话和主窗口，诊断栈确认主线程仍阻塞在系统凭据调用。网关的路由选择需在完成系统验证后复验。
 - 修复后，NativeAOT 回环试验在「始终使用」和「直连失败时使用」两种模式下都观察到 Windows 凭据对话框禁用主窗口。发送关闭请求后，主窗口保持存在并提示关闭已排队。应用等待凭据对话框结束，再关闭会话。锁屏环境下等待 150 秒，系统仍在等待输入，并拒绝了自动化关闭对话框的请求。需要在解锁的桌面验证取消对话框后的进程退出。
 - 配置独立的合成网关凭据后，NativeAOT 在「始终使用」和「直连失败时使用」模式下均向 `127.0.0.2:443` 发送 TLS ClientHello。测试监听器只接收握手，所测场景中 Windows 对回环 xrdp 端点选择了网关。真实网关 TLS、认证结果及端到端转发仍需用受信任的 RD Gateway 复验。
-- 当前用户无法枚举 Hyper-V 虚拟机。隔离 Windows Sandbox 的启动测试返回超时 `0x800705b4`，未启动可供连接的 Windows 来宾。真实 Windows RDP 和 RD Gateway 登录，以及远端能否访问重定向设备，仍需在自有测试端点验收。
+- 当前用户无法枚举 Hyper-V 虚拟机。隔离 Windows Sandbox 的启动测试返回超时 `0x800705b4`，未启动可供连接的 Windows 来宾。后续现场验收使用用户自己的 Windows RDP 端点，未接入 RD Gateway。
 
 [Microsoft ActiveX 网关模式](https://learn.microsoft.com/en-us/windows/win32/termserv/imsrdpclienttransportsettings-gatewayusagemethod) · [显式网关配置](https://learn.microsoft.com/en-us/windows/win32/termserv/imsrdpclienttransportsettings-gatewayprofileusagemethod)
 
@@ -218,8 +226,9 @@ pwsh -NoProfile -File validation/Test-RdpGatewayShutdown.ps1 -Executable artifac
 
 - `dotnet run --project validation/WindowsCredentialProbe` 直接执行应用使用的 Windows 凭据管理器适配器。实测合成 Unicode 密码回读、保留前后空格、超长写入拒绝、删除和删除后重新输入。当前会话的 `UserConsentVerifier.CheckAvailabilityAsync()` 返回 `Available`。
 - 在 Windows x64 NativeAOT 应用中用独立连接文件通过 UI Automation 勾选「记住新密码」、输入一次性合成密码并保存。核对系统凭据条目存在，改名后引用保持，使用「不使用保存的密码」后系统条目删除，重新输入会创建新条目。主连接文件及备份均未保存密码，测试结束清理了合成凭据。
-- Headless 用内存凭据和模拟的验证结果，覆盖取消、不可用、成功查看、成功复制、超时遮蔽及关闭后重开属性页。普通无障碍树中不显示正在输入的密码。原生 Windows Hello 弹窗的成功及取消，以及 Windows 剪贴板历史和云同步行为，仍需使用解锁的桌面和合成密码端到端验证。
-- 在锁屏的 Windows 11 x64 桌面用 NativeAOT 验收包调用真实 Windows Hello 路径。查看和复制均返回「当前无法使用 Windows Hello 验证」，属性页保持遮蔽。关闭并重新打开属性页后，两项操作恢复可用。源码 `5a9d209` 的包以 `-WhileLocked` 得到相同结果，日志为 `artifacts/modernremote-5a9d209-hello-locked.log`。锁屏测试覆盖门禁和界面恢复，PIN 批准、用户取消和剪贴板内容仍需在解锁的桌面确认。
+- Headless 用内存凭据和模拟的验证结果，覆盖取消、不可用、成功查看、成功复制、超时遮蔽及关闭后重开属性页。普通无障碍树中不显示正在输入的密码。
+- 旧版 `5a9d209` 在锁屏路径报告不可用，在解锁桌面输入 PIN 后也报告不可用。加入诊断后复现 `0x80131515`，独立 NativeAOT 探针定位到 C#/WinRT 的泛型结果投影。应用改用具体的 WinRT ABI 和源生成 COM 完成回调读取结果。 [C#/WinRT 投影实现](https://github.com/microsoft/CsWinRT/blob/master/src/WinRT.Runtime/TypeExtensions.cs) · [Windows Hello 桌面 ABI](https://learn.microsoft.com/en-us/windows/win32/api/userconsentverifierinterop/nf-userconsentverifierinterop-iuserconsentverifierinterop-requestverificationforwindowasync)
+- 在解锁的 Windows 11 x64 桌面用修复后的 NativeAOT 应用运行 `Test-WindowsHello.ps1 -IncludeClipboard`。用户在系统弹窗分别取消及使用 PIN 批准查看和复制。查看显示了正确的合成密码，并在约 15 秒后遮蔽。取消复制时剪贴板序号未改变，批准时读回的文本匹配并且存在历史／云同步排除标记。本轮核对标记，未逐台检查云同步设备。
 
 用下面的命令复验真实 Windows Hello。将验收包解压到 `artifacts/hello-package`，然后在解锁的桌面运行。脚本使用应用创建测试连接及合成密码，依次提示操作者在系统窗口取消查看、以 PIN 批准查看，并核对自动遮蔽。它只输出结果，结束后删除合成凭据。
 

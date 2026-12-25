@@ -15,7 +15,7 @@ internal interface ICredentials
 
 internal enum CredentialVerification
 {
-    Unavailable, Verified, Canceled, Busy, NotConfigured, DisabledByPolicy, RetriesExhausted,
+    Unavailable, Verified, Canceled, Busy, NotConfigured, DisabledByPolicy, RetriesExhausted, DeviceNotPresent,
 }
 
 internal sealed class WindowsCredentials(Func<nint> owner) : ICredentials
@@ -66,8 +66,7 @@ internal sealed class WindowsCredentials(Func<nint> owner) : ICredentials
         var window = owner();
         if (window == 0)
             return CredentialVerification.Unavailable;
-        var operation = UserConsentVerifierInterop.RequestVerificationForWindowAsync(window, message);
-        return await operation.AsTask(cancellation).ConfigureAwait(false) switch
+        return await WindowsConsent.VerifyAsync(window, message, cancellation).ConfigureAwait(false) switch
         {
             UserConsentVerificationResult.Verified => CredentialVerification.Verified,
             UserConsentVerificationResult.Canceled => CredentialVerification.Canceled,
@@ -75,7 +74,8 @@ internal sealed class WindowsCredentials(Func<nint> owner) : ICredentials
             UserConsentVerificationResult.NotConfiguredForUser => CredentialVerification.NotConfigured,
             UserConsentVerificationResult.DisabledByPolicy => CredentialVerification.DisabledByPolicy,
             UserConsentVerificationResult.RetriesExhausted => CredentialVerification.RetriesExhausted,
-            _ => CredentialVerification.Unavailable,
+            UserConsentVerificationResult.DeviceNotPresent => CredentialVerification.DeviceNotPresent,
+            var unexpected => throw new InvalidOperationException($"未知的 Windows Hello 验证结果（{(int)unexpected}）。"),
         };
     }
 

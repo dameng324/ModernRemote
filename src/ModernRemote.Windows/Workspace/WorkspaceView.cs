@@ -12,6 +12,7 @@ public sealed partial class WorkspacePage
     private static readonly KeyGesture NextSessionGesture = KeyGesture.Parse("Mod+PageDown");
     private static readonly KeyGesture DuplicateConnectionGesture = KeyGesture.Parse("Mod+D");
     private readonly Ref<Element> _sessionTabs = new();
+    private Guid? _treeMenu;
     private (Guid? Active, float ViewportWidth, float ContentWidth) _tabLayout;
 
     protected override void OnMount()
@@ -66,7 +67,7 @@ public sealed partial class WorkspacePage
             var protocol = entry.Protocol ?? inheritedProtocol;
             var closed = entry.Collapsed && _search.Length == 0;
             var tag = entry.Folder ? (closed ? "›" : "⌄") : (ConnectionTarget.UsesPutty(protocol) ? ">_" : "▣");
-            rows.Add(new(entry, $"padding-left: {Math.Min(depth, 8) * 13}px", $"{tag}  {entry.Name}", _selected == entry.Id,
+            rows.Add(new(entry, $"padding-left: {Math.Min(depth, 8) * 13}px", tag, _selected == entry.Id,
                 entry.Folder && _search.Length == 0 ? (closed ? "false" : "true") : null));
             if (entry.Folder && !closed)
                 foreach (var child in children[entry.Id])
@@ -76,6 +77,29 @@ public sealed partial class WorkspacePage
         foreach (var root in children[null])
             AddRow(root, 0, new("", "", ""), "RDP");
         return rows;
+    }
+
+    private string TreeMenuItemClass(string action) => $"tree-menu-item {action}{(_data.Dark ? " tree-menu-dark" : "")}";
+
+    private void SetTreeMenu(Guid id, bool open)
+    {
+        if (open)
+        {
+            _treeMenu = id;
+            _selected = id;
+        }
+        else if (_treeMenu == id)
+            _treeMenu = null;
+        Refresh();
+    }
+
+    private void OnTreePointerDown(ConnectionEntry entry, PointerEvent pointer)
+    {
+        if (pointer.Button == PointerButtons.Right && !pointer.DefaultPrevented)
+        {
+            pointer.PreventDefault();
+            SetTreeMenu(entry.Id, true);
+        }
     }
 
     private void OnTreeClick(ConnectionEntry entry, PointerEvent click)
@@ -94,6 +118,13 @@ public sealed partial class WorkspacePage
     {
         if (key.DefaultPrevented || key.IsComposing)
             return;
+        if (key.Key == "ContextMenu" || (key.Key == "F10" && key.Modifiers == KeyModifiers.Shift))
+        {
+            key.PreventDefault();
+            if (!key.IsRepeat)
+                SetTreeMenu(entry.Id, true);
+            return;
+        }
         if (key.Matches(DuplicateConnectionGesture))
         {
             key.PreventDefault();
@@ -155,7 +186,7 @@ public sealed partial class WorkspacePage
         if (key.PhysicalKey == PhysicalKey.Escape && key.Modifiers == KeyModifiers.None && (DialogOpen || _full))
         {
             key.PreventDefault();
-            Perform(DialogOpen ? CloseDialog : ToggleFullScreen);
+            Perform(_deletion is not null ? CancelDelete : DialogOpen ? CloseDialog : ToggleFullScreen);
         }
         else if (!DialogOpen && key.Matches(OpenQuickGesture))
         {
@@ -529,7 +560,7 @@ public sealed partial class WorkspacePage
         SessionPhase.Failed => "连接失败", _ => "正在连接",
     };
 
-    private sealed record TreeRow(ConnectionEntry Entry, string Style, string Caption, bool Selected, string? Expanded);
+    private sealed record TreeRow(ConnectionEntry Entry, string Style, string Icon, bool Selected, string? Expanded);
     private readonly record struct SearchFields(string Host, string Description, string UserField)
     {
         internal SearchFields For(ConnectionEntry entry)

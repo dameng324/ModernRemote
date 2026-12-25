@@ -321,6 +321,14 @@ public static class PackageTestWindows
         return PostMessageW(window, mouseDown, (IntPtr)1, position) && PostMessageW(window, mouseUp, IntPtr.Zero, position)
             && PostMessageW(window, mouseDown, (IntPtr)1, position) && PostMessageW(window, mouseUp, IntPtr.Zero, position);
     }
+
+    public static bool RightClick(IntPtr window, int x, int y)
+    {
+        var point = new Point { X = x, Y = y };
+        if (!ScreenToClient(window, ref point)) return false;
+        var position = (IntPtr)((point.Y << 16) | (point.X & 0xffff));
+        return PostMessageW(window, 0x0204, (IntPtr)2, position) && PostMessageW(window, 0x0205, IntPtr.Zero, position);
+    }
 }
 '@
 
@@ -368,7 +376,24 @@ function Find-TreeConnection([string]$name) {
     $root = [Windows.Automation.AutomationElement]::FromHandle($window)
     $root.FindAll('Descendants', [Windows.Automation.Condition]::TrueCondition) |
         Where-Object { $_.Current.ControlType -eq [Windows.Automation.ControlType]::Button -and
-            ([string]$_.Current.Name).EndsWith($name, [StringComparison]::Ordinal) } | Select-Object -First 1
+            $_.Current.Name -ceq $name } | Select-Object -First 1
+}
+
+function Invoke-TreeAction([string]$name, [string]$action, [switch]$RightClick) {
+    if ($RightClick) {
+        $box = (Find-TreeConnection $name).Current.BoundingRectangle
+        if ($box.IsEmpty -or -not [PackageTestWindows]::RightClick($window, [int]($box.Left + $box.Width / 2), [int]($box.Top + $box.Height / 2))) {
+            throw "Could not right-click the connection row for $name."
+        }
+    } else {
+        Invoke-Button "${name}的更多操作"
+    }
+    $filter = [Windows.Automation.AndCondition]::new(
+        [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, $action),
+        [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::MenuItem))
+    $element = [Windows.Automation.AutomationElement]::FromHandle($window)
+    Wait-For { $element.FindFirst('Descendants', $filter) } "the $action menu item for $name"
+    $element.FindFirst('Descendants', $filter).GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
 }
 
 function Open-TreeConnection([string]$name) {
@@ -659,11 +684,7 @@ function Test-SshCredentialRecovery {
     if (-not [PackageTestWindows]::CredentialExists($rejectedCredentialName)) {
         throw 'The original fixture credential is missing before the recovery test.'
     }
-    $row = Find-TreeConnection 'Rejected SSH'
-    $rowTop = $row.Current.BoundingRectangle.Top
-    $edit = Find-Buttons '编辑' | Where-Object { [Math]::Abs($_.Current.BoundingRectangle.Top - $rowTop) -le 2 } | Select-Object -First 1
-    if (-not $edit) { throw 'The rejected connection has no edit button.' }
-    $edit.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+    Invoke-TreeAction 'Rejected SSH' '编辑'
 
     Wait-For { Has-Label '记住新密码' } 'the connection password controls'
     $rememberName = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, '记住新密码')
@@ -947,7 +968,7 @@ try {
             Write-Host '如 Windows 显示证书提示，请核对本轮回环测试端点的证书指纹。只需确认这一次测试连接。'
         }
     }
-    Invoke-Button '打开' 0
+    Invoke-TreeAction 'Fixture RDP' '打开'
     if ($RejectUntrustedRdp) {
         $rejection = 'You cannot proceed because authentication is required|因为需要身份验证|因为要求身份验证'
         Wait-For { Find-CertificateDialog $rejection } 'the Windows certificate rejection dialog'
@@ -977,7 +998,7 @@ try {
         Write-Output "PASS untrusted RDP refused before login ($reason)"
         Write-Output $protocol
         Invoke-Button '关闭会话'
-        Invoke-Button '打开' 3
+        Invoke-TreeAction 'Default RDP' '打开'
         $warning = 'Do you want to connect|是否仍要连接|仍然连接'
         Wait-For { Find-CertificateDialog $warning } 'the default policy to warn about the untrusted certificate'
         $notice = Find-CertificateDialog $warning
@@ -1031,7 +1052,7 @@ try {
     }
     $windowSize = [PackageTestWindows]::WindowSize($window)
     if (-not [PackageTestWindows]::Resize($window, 820, 590)) { throw 'Could not resize the test workspace.' }
-    Invoke-Button '编辑' 0
+    Invoke-TreeAction 'Fixture RDP' '编辑' -RightClick
     Wait-For { (Has-Label '连接属性') -and -not [PackageTestWindows]::HasVisibleChild($window, $ssh.Id) } 'the connection editor above the terminal'
     Invoke-Button '备注'
     Wait-For { Has-Label '收起备注' } 'the expanded connection notes'
@@ -1060,7 +1081,7 @@ try {
     if ($savedRdp.Description -cne $updatedNote) { throw 'The multiline description did not survive a package UI save.' }
     Write-Output 'PASS NativeAOT connection note read and save'
     if (-not [PackageTestWindows]::Resize($window, $windowSize[0], $windowSize[1])) { throw 'Could not restore the test workspace dimensions.' }
-    Write-Output 'PASS compact connection editor actions remain visible above an embedded terminal'
+    Write-Output 'PASS native sidebar right-click opened the compact connection editor above an embedded terminal'
 
     foreach ($entry in $terminalListeners.GetEnumerator()) {
         Test-LegacyTerminal $entry.Key $entry.Value
@@ -1071,9 +1092,7 @@ try {
         Write-MemorySample 'ssh'
         Write-Output 'PASS SSH after RDP authentication failure, saved terminal settings and app-local Visual C++ runtime'
         if (-not [PackageTestWindows]::Resize($window, 700, 520)) { throw 'Could not narrow the workspace for the session strip.' }
-        $sourceRow = Find-TreeConnection $longSshName
-        $sourceRow.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
-        Invoke-Button '创建所选连接或目录的副本'
+        Invoke-TreeAction $longSshName '创建副本'
         $copyName = "$longSshName（副本）"
         Wait-For { Find-TreeConnection $copyName } 'the duplicate SSH connection row'
         $entries = (Get-Content -LiteralPath (Join-Path $config 'connections.json') -Raw | ConvertFrom-Json).Entries
@@ -1140,7 +1159,7 @@ try {
     Write-Output 'PASS fullscreen, dialog and three tab round trips without reconnecting'
     if ($VerifyRdpDisplay) { Test-RdpDisplayUpdate }
 
-    Invoke-Button '打开' 2
+    Invoke-TreeAction 'Refused RDP' '打开'
     Wait-For { Has-Label "127.0.0.1:$refusedPort · 连接失败" } 'connection failure against a closed loopback port'
     Wait-For { Has-Label 'RDP 连接已断开（' } 'the failed session diagnostics'
     Invoke-Button '关闭会话' 2

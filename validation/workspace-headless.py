@@ -59,6 +59,35 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
             path.write_bytes(base64.b64decode(image))
             assert path.read_bytes().startswith(b'\x89PNG\r\n\x1a\n')
 
+        def row_control(name, control):
+            nodes = json.loads(read())['nodes']
+            by_ref = {node['ref']: node for node in nodes}
+            row = next(node for node in nodes if 'tree-label' in node.get('classes', '').split() and node.get('text') == name)
+            while 'tree-row' not in row.get('classes', '').split():
+                row = by_ref[row['parent']]
+            def belongs(node):
+                parent = node.get('parent')
+                while parent in by_ref:
+                    if parent == row['ref']:
+                        return True
+                    parent = by_ref[parent].get('parent')
+                return False
+            return next(node['ref'] for node in nodes if control in node.get('classes', '').split() and belongs(node))
+
+        def connection_action(name, action='tree-edit'):
+            if action == 'tree-select':
+                control = row_control(name, action)
+                tool('click', target=control)
+                return control
+            tool('click', target=row_control(name, 'tree-menu-trigger'))
+            wait_for(action)
+            tool('click', target=f'.{action}')
+
+        def folder_is_expanded(name):
+            nodes = json.loads(tool('get_accessibility_tree')['content'][0]['text'])['a11yNodes']
+            button = next(node for node in nodes if node['role'] == 'button' and node.get('name') == name)
+            return 'Expanded' in (button.get('states') or '')
+
         tree = read()
         assert '部署服务器' in tree and 'Windows 工作站' in tree and 'window-titlebar' in tree and 'command-bar' not in tree, tree[:1600]
         assert '临时连接' in json.dumps(json.loads(tool('get_accessibility_tree')['content'][0]['text']), ensure_ascii=False)
@@ -75,6 +104,11 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         tool('type_text', target='.connection-search', text='部署')
         tree = read()
         assert '部署服务器' in tree and 'Windows 工作站' not in tree, tree[:1600]
+        tool('click', target=row_control('部署服务器', 'tree-menu-trigger'))
+        wait_for('tree-open')
+        dark_menu = json.loads(tool('get_computed_style', target='.tree-edit')['content'][0]['text'])['styles']
+        assert dark_menu['color'] == 'rgb(227, 235, 243)', dark_menu
+        shot('workspace-sidebar-menu-wide.png')
         tool('click', target='.tree-open')
         assert 'SSH · 部署服务器' in read()
         assert 'send-ctrl-alt-del' not in read()
@@ -95,6 +129,15 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         style = json.loads(tool('get_computed_style', target='.window-close')['content'][0]['text'])['styles']
         assert style['background-color'] == 'rgb(196, 43, 28)' and style['color'] == 'rgb(255, 255, 255)'
         shot('workspace-light-compact.png')
+        tool('click', target=row_control('部署服务器', 'tree-select'))
+        tool('press_key', key='Shift+F10')
+        wait_for('tree-duplicate')
+        light_menu = json.loads(tool('get_computed_style', target='.tree-edit')['content'][0]['text'])['styles']
+        assert light_menu['color'] == 'rgb(24, 39, 56)', light_menu
+        shot('workspace-sidebar-menu-compact.png')
+        tool('press_key', key='Escape')
+        tool('wait_frames', frames=3)
+        assert 'tree-duplicate' not in read()
         tool('click', target='.add-connection')
         tool('click', target='.editor-name')
         tool('type_text', target='.editor-name', text='新测试服务器')
@@ -132,7 +175,7 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         tool('press_key', key='Ctrl+A')
         tool('press_key', key='Backspace')
         tree = read()
-        assert 'Migrated folder' in tree and '>_  Migrated; server' in tree and 'fixture-only' not in tree
+        assert 'Migrated folder' in tree and 'Migrated; server' in tree and 'fixture-only' not in tree
         tool('resize', width=1100, height=860)
 
         xml = root / 'artifacts' / 'workspace-mremoteng-test.xml'
@@ -153,7 +196,7 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         assert 'protected-fixture' not in state
         shot('workspace-import-result-wide.png')
         tool('click', target='.close-import-result')
-        assert '›  Protected folder' in read() and 'Build desktop' not in read()
+        assert not folder_is_expanded('Protected folder') and 'Build desktop' not in read()
         shot('workspace-folders-collapsed-wide.png')
 
         invalid_json = root / 'artifacts' / 'workspace-import-invalid.json'
@@ -210,22 +253,6 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
                 button = element_box(selector)
                 assert footer['y'] <= button['y'] < button['y'] + button['height'] <= footer['y'] + footer['height']
             return (header['y'], footer['y'])
-
-        def connection_action(name, action='tree-edit'):
-            nodes = json.loads(read())['nodes']
-            by_ref = {node['ref']: node for node in nodes}
-            text = next(node for node in nodes if node.get('text', '').endswith(name))
-            row = text
-            while 'tree-row' not in row.get('classes', '').split():
-                row = by_ref[row['parent']]
-            control = next(node['ref'] for node in nodes if node.get('parent') == row['ref'] and action in node.get('classes', '').split())
-            tool('click', target=control)
-            return control
-
-        def folder_is_expanded(name):
-            nodes = json.loads(tool('get_accessibility_tree')['content'][0]['text'])['a11yNodes']
-            button = next(node for node in nodes if node['role'] == 'button' and (node.get('name') or '').endswith(name))
-            return 'Expanded' in (button.get('states') or '')
 
         def exported_entries():
             path = root / 'artifacts' / 'workspace-connections-export.json'
@@ -545,7 +572,7 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         tool('click', target='.connection-search')
         tool('press_key', key='Ctrl+A')
         tool('type_text', target='.connection-search', text='Build desktop')
-        assert '⌄  Protected folder' in read() and 'Build desktop' in read()
+        assert 'Build desktop' in read()
         connection_action('Protected folder', 'tree-select')
         assert exported_entry('Protected folder')['Collapsed'] is True
         tool('click', target='.connection-search')
@@ -618,7 +645,7 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         copied_entry = next(entry for entry in copies if entry['Name'] == 'Migrated; server' and entry['Parent'] == copied_folder['Id'])
         assert copied_folder['Id'] != source_folder['Id'] and moved_copy['Id'] != copied_entry['Id']
         assert copied_entry['Id'] != source_entry['Id'] and copied_entry['Credential'] == source_entry['Credential']
-        assert any(node.get('name') == '创建所选连接或目录的副本' and node['role'] == 'button'
+        assert any(node.get('name') == 'Migrated folder的更多操作' and node['role'] == 'button'
                    for node in json.loads(tool('get_accessibility_tree')['content'][0]['text'])['a11yNodes'])
         shot('workspace-duplicate-compact.png')
 
@@ -627,7 +654,7 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         tool('press_key', key='Ctrl+A')
         tool('type_text', target='.connection-search', text='Migrated; server')
         connection_action('Migrated; server', 'tree-select')
-        tool('click', target='.duplicate-connection')
+        connection_action('Migrated; server', 'tree-duplicate')
         assert '已复制连接' in read()
         single_copy = exported_entry('Migrated; server（副本）')
         assert single_copy['Parent'] == source_folder['Id'] and single_copy['Credential'] == source_entry['Credential']
@@ -818,6 +845,25 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         tool('click', target='.save-connection')
         drive_child = exported_entry('Build desktop')
         assert drive_child['RedirectDrives'] is False and 'RedirectDriveLetters' not in drive_child
+
+        search_rows('Protected folder')
+        connection_action('Protected folder', 'tree-delete')
+        assert '确定删除「Protected folder」？' in read()
+        tool('click', target='.confirm-delete')
+        assert '请先移走目录中的连接或子目录' in read()
+        tool('press_key', key='Escape')
+        assert 'confirm-delete' not in read() and row_control('Protected folder', 'tree-select')
+
+        search_rows('Raw console')
+        connection_action('Raw console', 'tree-delete')
+        wait_for('确定删除「Raw console」？')
+        shot('workspace-sidebar-delete-compact.png')
+        tool('click', target='.cancel-delete')
+        assert row_control('Raw console', 'tree-select')
+        connection_action('Raw console', 'tree-delete')
+        tool('click', target='.confirm-delete')
+        wait_for('没有匹配的连接')
+        assert 'RAW · Raw console' in read()
         logs = tool('get_console_logs')['content']
         (root / 'artifacts' / 'workspace-console-logs.json').write_text(json.dumps(logs, ensure_ascii=False), encoding='utf-8')
         print('PASS workspace, quick and saved terminal protocols, settings inheritance, and credential consent lifecycle')

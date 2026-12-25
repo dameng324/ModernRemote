@@ -3,7 +3,7 @@
 @import "tailwindcss/utilities.css" layer(utilities) source(none);
 @source "./";
 
-.workspace {
+.workspace, .aw-menu-flyout-content:has(.tree-menu-item) {
     --canvas: #f5f7fa;
     --sidebar: #ffffff;
     --surface: #edf2f7;
@@ -13,11 +13,12 @@
     --accent: #07695f;
     --accent-ink: #ffffff;
     --hover: #dce5ee;
+    --danger: #a2271c;
     background: var(--canvas);
     color: var(--ink);
 }
 
-.workspace[data-theme="dark"] {
+.workspace[data-theme="dark"], .aw-menu-flyout-content:has(.tree-menu-dark) {
     --canvas: #11161e;
     --sidebar: #171e28;
     --surface: #1b2430;
@@ -27,6 +28,7 @@
     --accent: #71ded1;
     --accent-ink: #142b2a;
     --hover: #2b3948;
+    --danger: #ff9f97;
 }
 
 .window-titlebar {
@@ -67,6 +69,10 @@
 }
 
 .tree-row[data-selected="true"] {
+    background: var(--surface);
+}
+
+.tree-row:hover {
     background: var(--surface);
 }
 
@@ -143,11 +149,50 @@
     border-color: var(--accent);
 }
 
-.tree-select {
-    justify-content: flex-start;
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
+.command.tree-select, .command.tree-menu-trigger {
+    border-color: transparent;
+    background: transparent;
+}
+
+.command.tree-select {
+    @apply justify-start text-[13px];
+}
+
+.command.tree-menu-trigger {
+    @apply w-[27px] px-0 text-base;
+    color: var(--muted);
+}
+
+.tree-row:hover .tree-menu-trigger, .tree-menu-trigger[aria-expanded="true"] {
+    color: var(--ink);
+}
+
+.command.tree-menu-trigger:hover, .command.tree-menu-trigger[aria-expanded="true"] {
+    background: var(--hover);
+}
+
+.command.tree-select:focus-visible, .command.tree-menu-trigger:focus-visible {
+    border-color: var(--accent);
+}
+
+.tree-icon {
+    color: var(--accent);
+}
+
+.aw-menu-flyout-content:has(.tree-menu-item) {
+    background: var(--sidebar);
+    border-color: var(--border);
+    color: var(--ink);
+    --aw-control-hover: var(--hover);
+}
+
+.tree-menu-item {
+    @apply justify-start text-[13px];
+    color: var(--ink);
+}
+
+.tree-menu-item.tree-delete, .command.command-danger {
+    color: var(--danger);
 }
 
 .workspace-input {

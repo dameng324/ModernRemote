@@ -69,6 +69,9 @@ try {
     Wait-For { $app.Refresh(); $app.MainWindowHandle -ne 0 } 'the test application'
     $window = $app.MainWindowHandle
     $element = [Windows.Automation.AutomationElement]::FromHandle($window)
+    $trigger = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, 'Gateway shutdown fixture的更多操作')
+    Wait-For { $element.FindFirst('Descendants', $trigger) } 'the test connection menu'
+    $element.FindFirst('Descendants', $trigger).GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
     $name = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, '打开')
     Wait-For { $element.FindFirst('Descendants', $name) } 'the test connection'
     $element.FindFirst('Descendants', $name).GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()

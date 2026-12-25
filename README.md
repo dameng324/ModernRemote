@@ -4,7 +4,7 @@ ModernRemote 是面向 Windows 11 x64 的远程连接管理器。正式应用使
 
 界面用 `.awaui` 声明原生控件，布局用 Tailwind CSS 工具类。按钮、输入框和表单行通过 `@apply` 复用样式，深浅主题和悬停状态在工作区样式表维护。Tailwind 由 AwAUI 随 .NET 项目一起编译，界面在桌面原生渲染。 [.awaui 工作区](src/ModernRemote.Windows/Workspace/WorkspacePage.awaui) · [样式表](src/ModernRemote.Windows/Workspace/workspace.css)
 
-当前应用可从源码运行。Windows x64 NativeAOT 构建已在测试环境连接 xrdp 和 OpenSSH。Windows RDP 服务端、RD Gateway、完整凭据和会话操作仍按首版规格验收。
+当前应用可从源码运行。Windows x64 NativeAOT 构建已经过 xrdp、OpenSSH、Windows RDP 直连和 Windows Hello PIN 测试。RD Gateway 和部分设备重定向仍按首版规格验收。
 
 ## 从这里开始
 
@@ -50,7 +50,7 @@ RDP 默认在 Windows 无法验证服务器身份时询问。可在高级选项�
 
 在连接树中双击连接，或将焦点移到连接后按 `Enter`，即可打开会话。还可以用目录继承的主机地址搜索连接。
 
-选中连接或目录后点击「副本」，也可以在连接树中按 `Ctrl+D`。复制目录会带上子目录和连接，副本继续使用已有的 Windows 凭据引用。
+点击连接或目录右侧的「…」，或右键单击该行，即可编辑、创建副本或删除。键盘可用 `Shift+F10` 打开菜单，`Ctrl+D` 创建副本。双击连接、按 `Enter` 或用菜单中的「打开」可开始会话。删除前会确认，目录须为空。复制目录会带上子目录和连接，副本沿用已有的 Windows 凭据引用。
 
 需要补填密码、继续用 mRemoteNG 打开其他协议，或有已识别的设置无法迁移时，应用会显示导入结果。导入失败会在文件选择页显示原因。
 
