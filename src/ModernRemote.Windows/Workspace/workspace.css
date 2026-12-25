@@ -99,17 +99,37 @@
     border-bottom: 1px solid var(--border);
 }
 
-.session-tab-frame {
-    border-bottom: 2px solid transparent;
+.session-tabs {
+    scrollbar-width: none;
 }
 
-.session-tab-frame[data-active="true"] {
-    border-bottom-color: var(--accent);
+.session-tab-frame {
+    border: 1px solid transparent;
+    color: var(--muted);
+}
+
+.session-tab-frame:hover {
     background: var(--surface);
 }
 
-.command.session-tab {
-    @apply justify-start;
+.session-tab-frame[data-active="true"] {
+    border-color: var(--border);
+    background: var(--sidebar);
+    color: var(--ink);
+}
+
+.session-tab, .session-menu-trigger {
+    border: 0;
+    background: transparent;
+    color: inherit;
+}
+
+.session-tab-frame[data-active="true"] .session-tab-label {
+    font-weight: 600;
+}
+
+.session-tab-frame[data-active="true"] .session-tab-icon {
+    color: var(--accent);
 }
 
 .command.add-menu-trigger {
@@ -117,20 +137,36 @@
     color: var(--accent);
 }
 
-.command.session-menu-trigger {
-    @apply w-[25px] min-w-0 px-0 text-base;
-    border-color: transparent;
-    background: transparent;
+.session-menu-trigger {
+    padding: 0;
     color: var(--muted);
 }
 
-.command.session-menu-trigger:hover, .command.session-menu-trigger[aria-expanded="true"] {
+.session-menu-trigger:hover, .session-menu-trigger[aria-expanded="true"] {
     background: var(--hover);
     color: var(--ink);
 }
 
-.command.session-menu-trigger:focus-visible, .icon-preset[aria-pressed="true"] {
+.session-tab:focus-visible, .session-menu-trigger:focus-visible {
+    outline: 1px solid var(--accent);
+    outline-offset: -1px;
+}
+
+.icon-preset[aria-pressed="true"] {
     border-color: var(--accent);
+}
+
+.session-state-dot {
+    background: var(--muted);
+}
+
+.session-state[data-phase="Connected"] .session-state-dot,
+.session-state[data-phase="LoggedOn"] .session-state-dot {
+    background: var(--accent);
+}
+
+.session-state[data-phase="Failed"] .session-state-dot {
+    background: var(--danger);
 }
 
 .tree-chevron {

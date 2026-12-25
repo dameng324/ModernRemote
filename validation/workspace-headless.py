@@ -104,6 +104,15 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
             button = next(node for node in nodes if node['role'] == 'button' and node.get('name') == name)
             return 'Expanded' in (button.get('states') or '')
 
+        def tab_names():
+            nodes = json.loads(tool('get_accessibility_tree')['content'][0]['text'])['a11yNodes']
+            return [node['name'] for node in nodes if node.get('name', '').startswith(('RDP · ', 'SSH · '))
+                    and not node['name'].endswith('的会话操作') and node['role'] == 'button']
+
+        def visible_tab(name):
+            return next(node['parent'] for node in json.loads(read())['nodes']
+                        if node.get('text') == name and 'session-tab-label' in node.get('classes', '').split())
+
         tree = read()
         assert '部署服务器' in tree and 'Windows 工作站' in tree and 'window-titlebar' in tree and 'command-bar' not in tree, tree[:1600]
         assert '临时连接' in json.dumps(json.loads(tool('get_accessibility_tree')['content'][0]['text']), ensure_ascii=False)
@@ -130,7 +139,7 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         assert dark_menu['color'] == 'rgb(227, 235, 243)', dark_menu
         shot('workspace-sidebar-menu-wide.png')
         tool('click', target='.tree-open')
-        assert 'SSH · 部署服务器' in read()
+        assert 'SSH · 部署服务器' in tab_names()
         assert 'send-ctrl-alt-del' not in read()
         add_action('open-quick-connect')
         tool('click', target='.quick-protocol')
@@ -138,7 +147,8 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         tool('click', target='.quick-host')
         tool('type_text', target='.quick-host', text='temp.example.test:2200')
         tool('click', target='.quick-connect')
-        assert 'SSH · temp.example.test' in read()
+        assert 'SSH · temp.example.test' in tab_names()
+        shot('workspace-tabs-dark-wide.png')
         tool('click', target='.toggle-theme')
         tool('resize', width=820, height=590)
         tool('wait_frames', frames=2)
@@ -149,6 +159,8 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         style = json.loads(tool('get_computed_style', target='.window-close')['content'][0]['text'])['styles']
         assert style['background-color'] == 'rgb(196, 43, 28)' and style['color'] == 'rgb(255, 255, 255)'
         shot('workspace-light-compact.png')
+        tool('hover', target='.session-surface')
+        shot('workspace-tabs-light-compact.png')
         tool('click', target=row_control('部署服务器', 'tree-select'))
         tool('press_key', key='Shift+F10')
         wait_for('tree-duplicate')
@@ -252,7 +264,7 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         def active_tab_frame(name):
             frame = '.session-tab-frame[data-active="true"]'
             label = element_box(frame + ' .session-tab-label')
-            assert label['text'] == name, label
+            assert name in tab_names() and label['text'] == name.split(' · ', 1)[1], label
             return element_box(frame)
 
         def assert_tab_visible(name):
@@ -414,12 +426,10 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         tool('press_key', key='Ctrl+A')
         tool('type_text', target='.editor-name', text='部署服务器 (更新)')
         tool('click', target='.save-connection')
-        original = next(node['parent'] for node in json.loads(read())['nodes']
-                        if node.get('text') == 'SSH · 部署服务器' and 'session-tab-label' in node.get('classes', '').split())
-        tool('click', target=original)
+        tool('click', target=visible_tab('部署服务器'))
         session_action('reconnect-session')
-        assert 'SSH · 部署服务器 (更新)' in read()
-        assert '2 个会话' in read() and 'SSH · temp.example.test' in read()
+        assert tab_names() == ['SSH · 部署服务器 (更新)', 'SSH · temp.example.test']
+        assert '2 个会话' in read()
 
         tool('press_key', key='Ctrl+PageDown')
         assert '已连接 · temp.example.test:2200' in read()
@@ -436,7 +446,7 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         tool('press_key', key='Ctrl+A')
         tool('type_text', target='.connection-search', text='Windows')
         connection_action('Windows 工作站', 'tree-select')
-        assert 'RDP · Windows 工作站' not in read()
+        assert 'RDP · Windows 工作站' not in tab_names()
         tool('press_key', key='Enter')
         assert '已连接 · 已登录 · desktop.example.test:3389' in read()
         tool('resize', width=700, height=520)
@@ -450,6 +460,9 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         assert_tab_visible('SSH · 部署服务器 (更新)')
         tool('press_key', key='Ctrl+PageUp')
         assert_tab_visible(rdp_name)
+        status = element_box('.session-state text')
+        assert status['y'] > 480 and status['text'] == '已连接 · 已登录 · desktop.example.test:3389', status
+        shot('workspace-tabs-overflow-compact.png')
         session_menu()
         assert '发送 Ctrl+Alt+Del 到远程会话' in json.dumps(
             json.loads(tool('get_accessibility_tree')['content'][0]['text']), ensure_ascii=False)
@@ -559,7 +572,7 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         assert '连接时全屏' in read()
         tool('click', target='.save-connection')
         connection_action('Windows 工作站', 'tree-open')
-        wait_for('RDP · Windows 工作站')
+        assert 'RDP · Windows 工作站' in tab_names()
         assert 'add-menu-trigger' in read()
         session_action('reconnect-session')
         assert 'add-menu-trigger' not in read()
@@ -630,16 +643,16 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         state = read()
         assert 'Build desktop' in state and 'QA desktop' not in state and 'Open desktop' not in state
         row = connection_action('Build desktop', 'tree-select')
-        assert 'RDP · Build desktop' not in read()
+        assert 'RDP · Build desktop' not in tab_names()
         tool('click', target=row)
         state = read()
-        assert state.count('RDP · Build desktop') == 1 and '已连接 · 已登录 · inherited.example.test:3389' in state
+        assert tab_names().count('RDP · Build desktop') == 1 and '已连接 · 已登录 · inherited.example.test:3389' in state
         assert_tab_visible('RDP · Build desktop')
         shot('workspace-inherited-host-compact.png')
 
         session_action('focus-session')
         connection_action('Build desktop', 'tree-open')
-        assert read().count('RDP · Build desktop') == 1
+        assert tab_names().count('RDP · Build desktop') == 1
         assert_tab_visible('RDP · Build desktop')
 
         tool('resize', width=700, height=520)
@@ -868,7 +881,7 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         connection_action('SSH console', 'tree-delete')
         tool('click', target='.confirm-delete')
         wait_for('没有匹配的连接')
-        assert 'SSH · SSH console' in read()
+        assert 'SSH · SSH console' in tab_names()
 
         search_rows('Windows 工作站')
         connection_action('Windows 工作站')

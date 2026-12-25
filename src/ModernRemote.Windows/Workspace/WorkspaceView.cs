@@ -34,6 +34,7 @@ public sealed partial class WorkspacePage
 
     private string SidebarWidthStyle => $"width: {_data.SidebarWidth}px";
     private static Node CreateMenuIcon => new AwAUI.UI.Svg(LucideIcons.Plus) { Class = "h-4 w-4" };
+    private static Node SessionMenuIcon => new AwAUI.UI.Svg(LucideIcons.Ellipsis) { Class = "h-4 w-4" };
     private ConnectionEntry? SelectedEntry => _data.Entries.Find(entry => entry.Id == _selected);
     private string PlaceholderTitle => Active?.Session.Target.Name ?? SelectedEntry?.Name ?? "打开远程连接";
     private string PlaceholderDetails => Active is { } active

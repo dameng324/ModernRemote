@@ -694,10 +694,13 @@ function Test-RdpShortcut([string]$stage) {
     Invoke-SessionAction 'RDP · Fixture RDP' '将焦点移入会话'
     Wait-For { [PackageTestWindows]::FindFocusedRdpInput($window) -ne [IntPtr]::Zero } 'focus in the RDP input child'
     $start = @(Get-RdpKeyEvents).Count
-    if (-not [PackageTestWindows]::SendFocusedRdpProbeKey($window)) { throw 'The focused RDP window did not accept the test key.' }
     Wait-For {
-        ((Get-RdpKeyEvents | Select-Object -Skip $start) -join ' ') -match '(?<!\S)Press38 Release38(?!\S)'
-    } "ordinary key press and release in the focused RDP session ($stage)"
+        $keys = Get-RdpKeyEvents | Select-Object -Skip $start | Where-Object { $_ -match '^(?:Press|Release)38$' }
+        if (($keys -join ' ') -match '(?<!\S)Press38 Release38(?!\S)') { return $true }
+        # The ActiveX input channel can take longer to resume than the Windows focus change.
+        [void][PackageTestWindows]::SendFocusedRdpProbeKey($window)
+        return $false
+    } "ordinary key press and release in the focused RDP session ($stage)" 10
     Write-Output "PASS the focused RDP input window forwarded an ordinary key to xorgxrdp ($stage)"
 
     if ($stage -eq 'initial') {

@@ -93,44 +93,38 @@
             }
 
             <div @key="@("session-workspace")" class="flex min-h-0 min-w-0 flex-1 flex-col">
-                <div class="session-strip flex h-[46px] shrink-0 items-end gap-1 px-2">
-                    <div class="session-tabs flex h-full min-w-0 flex-1 items-end gap-1 overflow-x-auto overflow-y-hidden scroll-auto" @ref="_sessionTabs" @onwheel="ScrollSessionTabs">
-                        @foreach (var tab in _sessions)
-                        {
-                            <div @key="@(tab.Id.ToString())" class="session-tab-frame flex h-[38px] max-w-full shrink-0 items-center rounded-t-md pr-[3px]" data-active="@(tab.Id == _active ? "true" : "false")"
-                                @onpointerdown="pointer => OnSessionPointerDown(tab, pointer)">
-                                @{ var tabTitle = $"{tab.Session.Target.Protocol} · {tab.Session.Target.Name}"; }
-                                <AwAUI.UI.Button class="command session-tab min-w-0 max-w-[240px]" title="@tabTitle" aria-label="@tabTitle"
-                                    @onclick="_ => Perform(() => ActivateTab(tab))" @onkeydown="key => OnSessionKey(tab, key)">
-                                    <text class="session-tab-label min-w-0 truncate">@tabTitle</text>
-                                </AwAUI.UI.Button>
-                                <MenuFlyout class="shrink-0" Trigger="@("…")" TriggerClass="command session-menu-trigger" TriggerAriaLabel="@($"{tabTitle}的会话操作")"
-                                    Placement="@AwAUI.Controls.Primitives.Placement.BottomEnd" MenuAriaLabel="会话操作" IsOpen="@(_sessionMenu == tab.Id)"
-                                    IsOpenChanged="@(open => SetSessionMenu(tab.Id, open))">
-                                    <MenuFlyoutItem class="@(TreeMenuItemClass("reconnect-session"))" OnClick="_ => Perform(() => { ActivateTab(tab); Reconnect(tab); })">重连</MenuFlyoutItem>
-                                    <MenuFlyoutItem class="@(TreeMenuItemClass("focus-session"))" OnClick="_ => Perform(() => AfterSessionMenu(tab, tab.Session.Focus))">将焦点移入会话</MenuFlyoutItem>
-                                    <MenuFlyoutItem class="@(TreeMenuItemClass("fullscreen-session"))" OnClick="_ => Perform(() => { ActivateTab(tab); ToggleFullScreen(); })">@(_full ? "退出全屏" : "全屏")</MenuFlyoutItem>
-                                    @if (tab.Session.SupportsCtrlAltDelete)
-                                    {
-                                        <MenuFlyoutItem class="@(TreeMenuItemClass("send-ctrl-alt-del"))" aria-label="发送 Ctrl+Alt+Del 到远程会话"
-                                            IsEnabled="@tab.Session.CanSendCtrlAltDelete" OnClick="_ => Perform(() => SendCtrlAltDeleteFromMenu(tab))">发送 Ctrl+Alt+Del</MenuFlyoutItem>
-                                    }
-                                    <MenuFlyoutItem class="@(TreeMenuItemClass("close-session"))" OnClick="_ => Perform(() => CloseTab(tab))">关闭会话</MenuFlyoutItem>
-                                </MenuFlyout>
-                            </div>
-                        }
-                        @if (_sessions.Count == 0)
-                        {
-                            <text class="workspace-muted p-2 text-sm">会话</text>
-                        }
+                @if (_sessions.Count > 0)
+                {
+                    <div class="session-strip flex h-[43px] shrink-0 px-2" aria-label="已打开的会话">
+                        <div class="session-tabs flex h-full min-w-0 flex-1 items-center gap-1 overflow-x-auto overflow-y-hidden scroll-auto" @ref="_sessionTabs" @onwheel="ScrollSessionTabs">
+                            @foreach (var tab in _sessions)
+                            {
+                                @{ var target = tab.Session.Target; var tabTitle = $"{target.Protocol} · {target.Name}"; var selected = tab.Id == _active ? "true" : "false"; }
+                                <div @key="@(tab.Id.ToString())" class="session-tab-frame flex h-8 min-w-[144px] max-w-[224px] shrink-0 items-center rounded-md pr-[3px]" data-active="@selected"
+                                    @onpointerdown="pointer => OnSessionPointerDown(tab, pointer)">
+                                    <AwAUI.UI.Button class="session-tab flex h-full min-w-0 flex-1 items-center gap-2 rounded-md pl-2 pr-1 text-[12px]" title="@tabTitle" aria-label="@tabTitle" aria-pressed="@selected"
+                                        @onclick="_ => Perform(() => ActivateTab(tab))" @onkeydown="key => OnSessionKey(tab, key)">
+                                        <AwAUI.UI.Svg Document="@(ConnectionIcons.Preset(null, false, target.Protocol == "SSH"))" class="session-tab-icon h-[15px] w-[15px] shrink-0" aria-hidden="true" />
+                                        <text class="session-tab-label min-w-0 truncate">@target.Name</text>
+                                    </AwAUI.UI.Button>
+                                    <MenuFlyout class="shrink-0" Trigger="@SessionMenuIcon" TriggerClass="session-menu-trigger flex h-6 w-6 items-center justify-center rounded" TriggerAriaLabel="@($"{tabTitle}的会话操作")"
+                                        Placement="@AwAUI.Controls.Primitives.Placement.BottomEnd" MenuAriaLabel="会话操作" IsOpen="@(_sessionMenu == tab.Id)"
+                                        IsOpenChanged="@(open => SetSessionMenu(tab.Id, open))">
+                                        <MenuFlyoutItem class="@(TreeMenuItemClass("reconnect-session"))" OnClick="_ => Perform(() => { ActivateTab(tab); Reconnect(tab); })">重连</MenuFlyoutItem>
+                                        <MenuFlyoutItem class="@(TreeMenuItemClass("focus-session"))" OnClick="_ => Perform(() => AfterSessionMenu(tab, tab.Session.Focus))">将焦点移入会话</MenuFlyoutItem>
+                                        <MenuFlyoutItem class="@(TreeMenuItemClass("fullscreen-session"))" OnClick="_ => Perform(() => { ActivateTab(tab); ToggleFullScreen(); })">@(_full ? "退出全屏" : "全屏")</MenuFlyoutItem>
+                                        @if (tab.Session.SupportsCtrlAltDelete)
+                                        {
+                                            <MenuFlyoutItem class="@(TreeMenuItemClass("send-ctrl-alt-del"))" aria-label="发送 Ctrl+Alt+Del 到远程会话"
+                                                IsEnabled="@tab.Session.CanSendCtrlAltDelete" OnClick="_ => Perform(() => SendCtrlAltDeleteFromMenu(tab))">发送 Ctrl+Alt+Del</MenuFlyoutItem>
+                                        }
+                                        <MenuFlyoutItem class="@(TreeMenuItemClass("close-session"))" OnClick="_ => Perform(() => CloseTab(tab))">关闭会话</MenuFlyoutItem>
+                                    </MenuFlyout>
+                                </div>
+                            }
+                        </div>
                     </div>
-                    @if (Active is { } active)
-                    {
-                        @{ var address = $"{active.Session.Target.Host}:{active.Session.Target.Port}"; var status = Status(active.Session.Phase); }
-                        <text class="workspace-muted session-state my-auto min-w-0 max-w-[39%] shrink-0 truncate text-xs" title="@($"{status} · {address}")"
-                            aria-label="@($"{address} · {status}")">@($"{status} · {address}")</text>
-                    }
-                </div>
+                }
                 <div class="session-surface relative m-2 min-h-0 flex-1">
                     @foreach (var tab in _sessions)
                     {
@@ -165,6 +159,14 @@
             @if (_availableUpdate is { } availableUpdate)
             {
                 <AwAUI.UI.Button class="command update-available shrink-0" @onclick="_ => Perform(OpenSettings)">@($"可更新至 v{availableUpdate.Version}")</AwAUI.UI.Button>
+            }
+            @if (Active is { } active)
+            {
+                @{ var address = $"{active.Session.Target.Host}:{active.Session.Target.Port}"; var phase = active.Session.Phase; var status = Status(phase); }
+                <div class="session-state flex min-w-0 max-w-[48%] items-center gap-1.5" data-phase="@phase.ToString()">
+                    <div class="session-state-dot h-1.5 w-1.5 shrink-0 rounded-full" aria-hidden="true"></div>
+                    <text class="min-w-0 truncate" title="@($"{status} · {address}")" aria-label="@($"{address} · {status}")">@($"{status} · {address}")</text>
+                </div>
             }
             <text class="shrink-0">@($"{_sessions.Count} 个会话")</text>
         </div>

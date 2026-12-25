@@ -11,6 +11,12 @@
 - Headless MCP 复跑紧凑和宽窗口，检查临时连接仅列出 RDP、SSH，旧协议条目仍可打开属性并改选支持的协议。
 - 本机 `OpenSSH_for_Windows_9.5p2` 通过 `ssh -G` 核对用户、主机、端口、密钥路径和 `BatchMode` 参数。当前应用仍由 PuTTYNG 承载 SSH。后续可用 Windows `ssh.exe` 与 ConPTY 建立输入输出通道，由 AwAUI 终端呈现和处理 VT、滚动、选择、窗口尺寸与输入法。 [Windows ConPTY](https://learn.microsoft.com/en-us/windows/console/creating-a-pseudoconsole-session) · [OpenSSH 客户端配置](https://man.openbsd.org/ssh_config)
 
+### 会话标签样式
+
+- Headless MCP 在 `1180 × 760` 深色窗口和 `820 × 590`、`700 × 520` 浅色窗口验证标签图标、名称和选中状态。紧凑窗口核对手动滚动和键盘切换、三点菜单、底部会话状态和地址。截图为 `artifacts/workspace-tabs-dark-wide.png`、`artifacts/workspace-tabs-light-compact.png` 和 `artifacts/workspace-tabs-overflow-compact.png`。
+
+### 其他界面及会话验证
+
 - `.awaui` 工作区接入 AwAUI 构建期 Tailwind 后，Headless MCP 检查了标题栏三键的悬停、无障碍树、连接搜索、临时连接、SSH 标签、属性保存和取消、CSV 导入、左下角主题切换、目录移动及继承。截图覆盖 `1180 × 760` 的深色工作区、`820 × 590` 的浅色工作区与编辑器。
 - 在 NativeAOT 产物中通过 Windows 窗口命中测试确认标题栏拖动区与最大化按钮区，实测最小化、最大化、还原和关闭。实现使用 AwAUI 的 `ExtendClientArea` 和 `data-window-region`。 [AwAUI 官方标题栏示例](https://github.com/AwAUI/AwAUI/blob/v0.3.16/samples/TitleBarDemo/README.md)
 - 自绘标题栏改用 Tailwind 尺寸类后，复跑了同一组 Windows 命中测试和按钮操作。在 `1180 × 760` 深色与 `820 × 590` 浅色工作区复验了按钮悬停。截图为 `artifacts/workspace-caption-hover.png` 与 `artifacts/workspace-light-compact.png`。
