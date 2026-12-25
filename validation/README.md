@@ -4,6 +4,10 @@
 
 目标项目为 `src/ModernRemote.Windows/ModernRemote.Windows.csproj`，使用 .NET 11 和 AwAUI `0.3.16`。在 Windows 11 x64 上完成 Debug 构建与 NativeAOT 发布。
 
+### 通用终端可行性
+
+- Windows x64 独立 ConPTY 探针启动 CMD、Windows PowerShell 和 PowerShell 7。为每个子进程指定包含空格和中文的测试工作目录，通过 PTY 输入读取工作目录与退出命令。输出管道返回正确的 UTF-8 路径，CMD 和两种 PowerShell 分别返回预期退出码 `7`、`9`、`9`。重定向探针自身标准输出时，使用 `STARTF_USESTDHANDLES` 配合三个空标准句柄，使子进程使用伪控制台的输入输出。探针及日志位于 `artifacts/conpty-local-shell-probe.py` 和 `artifacts/conpty-local-shell-probe.log`。AwAUI 视图、完整会话生命周期和 SSH 联调按 [通用原生终端规格](../specs/native-ssh-terminal.md) 验收。 [Windows Terminal 标准句柄处理](https://github.com/microsoft/terminal/discussions/15814)
+
 ### 任务栏图标、会话菜单和目录拖动
 
 - Windows x64 验证脚本通过 `WM_GETICON` 检查窗口图标。可执行文件和 Inno Setup 使用同一份内含多种尺寸的 ICO。
