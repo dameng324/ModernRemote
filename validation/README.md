@@ -166,7 +166,7 @@ pwsh -NoProfile -File validation/Test-RdpRoutingToken.ps1 -Executable artifacts/
 
 - Windows 11 上的 ActiveX 控件初始值为 `AuthenticationLevel=0` 且 CredSSP 关闭。普通 .NET 和 NativeAOT 选项探针读取了应用实际生效的两个策略，默认警告为 `2`，要求验证成功为 `1`，两者都启用 CredSSP。存储回归覆盖 XML、CSV、继承、旧版跳过验证提示以及 JSON 保存回读。Headless MCP 复验了宽窄窗口中的配置及导出回读。 [ActiveX 服务器身份验证](https://learn.microsoft.com/en-us/windows/win32/termserv/imsrdpclientadvancedsettings4-authenticationlevel)
 - 在 Windows 11 x64 上，NativeAOT 连接使用临时自签名证书的回环 xrdp。严格模式显示不可继续的证书拒绝对话框，关闭提示后显示断开代码 `263`。默认模式显示证书警告，取消后结束连接。两轮 xrdp 均未登录。服务端日志显示客户端提供 `HYBRID` 和 `HYBRID_EX`，所测端点选择 TLS。验证过程中保持系统信任存储原样，并完成 OpenSSH 实际登录和退出清理。
-- 使用 `Test-WindowsPackage.ps1 -RejectUntrustedRdp` 可复跑上述检查。用 `-ConfirmLoopbackCertificate` 复跑本机 xrdp 与 OpenSSH 的正向用例。Windows 服务端的 NLA 登录仍需在解锁的测试桌面验收。
+- 使用 `Test-WindowsPackage.ps1 -RejectUntrustedRdp` 可复跑上述检查。源码 `5a9d209` 的 NativeAOT 包复跑时，严格模式拒绝证书并返回 `263`，默认模式取消后结束，两次均在登录前停止。同一轮通过两条 SSH 会话、窄窗口切换和进程清理。日志为 `artifacts/modernremote-5a9d209-untrusted-rdp.log`。用 `-ConfirmLoopbackCertificate` 复跑本机 xrdp 与 OpenSSH 的正向用例。Windows 服务端的 NLA 登录仍需在解锁的测试桌面验收。
 - 用故意不匹配的预期指纹运行同一确认流程时，脚本在指纹对比处停止，xrdp 记录零次登录。正向试验逐次确认了三个回环连接，并在点击确认前检查「不再询问」处于未勾选状态。
 - 在普通 .NET 和 NativeAOT 的 `RdpOptionsProbe` 中，经由源生成 COM 包装器的 `IDispatch::Invoke` 分别发送 DISPID `2` 和 `3`。只有无入参的 DISPID `3` 到达登录完成处理。Headless 验证模拟 RDP 登录后显示「已连接 · 已登录」，切回 SSH 后不显示 RDP 登录状态。在 `700 × 520` 的会话工具栏中，登录状态显示在可截断的主机地址之前。截图为 `artifacts/workspace-rdp-keyboard-compact.png`。真实 Windows 服务端发出的登录事件仍待复验。 [Microsoft ActiveX 事件分派 ID](https://learn.microsoft.com/en-us/windows/win32/termserv/imstscaxevents-interface)
 
@@ -219,7 +219,7 @@ pwsh -NoProfile -File validation/Test-RdpGatewayShutdown.ps1 -Executable artifac
 - `dotnet run --project validation/WindowsCredentialProbe` 直接执行应用使用的 Windows 凭据管理器适配器。实测合成 Unicode 密码回读、保留前后空格、超长写入拒绝、删除和删除后重新输入。当前会话的 `UserConsentVerifier.CheckAvailabilityAsync()` 返回 `Available`。
 - 在 Windows x64 NativeAOT 应用中用独立连接文件通过 UI Automation 勾选「记住新密码」、输入一次性合成密码并保存。核对系统凭据条目存在，改名后引用保持，使用「不使用保存的密码」后系统条目删除，重新输入会创建新条目。主连接文件及备份均未保存密码，测试结束清理了合成凭据。
 - Headless 用内存凭据和模拟的验证结果，覆盖取消、不可用、成功查看、成功复制、超时遮蔽及关闭后重开属性页。普通无障碍树中不显示正在输入的密码。原生 Windows Hello 弹窗的成功及取消，以及 Windows 剪贴板历史和云同步行为，仍需使用解锁的桌面和合成密码端到端验证。
-- 在锁屏的 Windows 11 x64 桌面用 NativeAOT 验收包调用真实 Windows Hello 路径。查看和复制均返回「当前无法使用 Windows Hello 验证」，属性页保持遮蔽。关闭并重新打开属性页后，两项操作恢复可用。当前 Windows 会话拒绝打开剪贴板，因此锁屏测试只验证门禁和界面恢复。
+- 在锁屏的 Windows 11 x64 桌面用 NativeAOT 验收包调用真实 Windows Hello 路径。查看和复制均返回「当前无法使用 Windows Hello 验证」，属性页保持遮蔽。关闭并重新打开属性页后，两项操作恢复可用。源码 `5a9d209` 的包以 `-WhileLocked` 得到相同结果，日志为 `artifacts/modernremote-5a9d209-hello-locked.log`。锁屏测试覆盖门禁和界面恢复，PIN 批准、用户取消和剪贴板内容仍需在解锁的桌面确认。
 
 用下面的命令复验真实 Windows Hello。将验收包解压到 `artifacts/hello-package`，然后在解锁的桌面运行。脚本使用应用创建测试连接及合成密码，依次提示操作者在系统窗口取消查看、以 PIN 批准查看，并核对自动遮蔽。它只输出结果，结束后删除合成凭据。
 
