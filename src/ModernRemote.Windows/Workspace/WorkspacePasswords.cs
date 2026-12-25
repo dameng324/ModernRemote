@@ -62,7 +62,7 @@ public sealed partial class WorkspacePage
 
     private Guid? EffectivePasswordId(ConnectionDraft draft, bool gateway)
     {
-        var target = ConnectionStore.Resolve(draft.Preview(), _data.Entries);
+        var target = ConnectionStore.ResolveDirect(draft.Preview());
         if (!gateway)
             return target.Credential;
         return draft.Advanced && target.GatewayAuthentication == RdpGatewayAuthentication.Separate ? target.GatewayCredential : null;
@@ -81,19 +81,8 @@ public sealed partial class WorkspacePage
         _passwordNotice = VerificationPending;
         _passwordNoticeGateway = gateway;
         Refresh();
-        CredentialVerification result;
-        string? failure = null;
-        try
-        {
-            var label = gateway ? "RD Gateway 密码" : "远程连接密码";
-            result = await _credentials.VerifyAsync((copy ? "复制" : "查看") + label, request.Token).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException) { result = CredentialVerification.Canceled; }
-        catch (Exception e)
-        {
-            result = CredentialVerification.Unavailable;
-            failure = $"Windows Hello 验证失败（0x{e.HResult:X8}）。";
-        }
+        var label = gateway ? "RD Gateway 密码" : "远程连接密码";
+        var (result, failure) = await RequestCredentialVerification((copy ? "复制" : "查看") + label, request.Token).ConfigureAwait(false);
 
         OnUi(() =>
         {
@@ -145,6 +134,13 @@ public sealed partial class WorkspacePage
                 _ = HidePasswordAsync(_passwordDisplay);
             });
         });
+    }
+
+    private async Task<(CredentialVerification Result, string? Error)> RequestCredentialVerification(string label, CancellationToken cancellation)
+    {
+        try { return (await _credentials.VerifyAsync(label, cancellation).ConfigureAwait(false), null); }
+        catch (OperationCanceledException) { return (CredentialVerification.Canceled, null); }
+        catch (Exception e) { return (CredentialVerification.Unavailable, $"Windows Hello 验证失败（0x{e.HResult:X8}）。"); }
     }
 
     private async Task HidePasswordAsync(long display)

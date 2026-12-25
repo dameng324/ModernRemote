@@ -1,5 +1,6 @@
 @namespace ModernRemote.Workspace
 @using AwAUI.Controls
+@using AwAUI.Icons.Lucide
 @using AwAUI.Platform
 @using ModernRemote.Storage
 
@@ -20,13 +21,14 @@
             @if (!_full)
             {
                 <div @key="@("connection-sidebar")" class="connection-sidebar flex min-h-0 shrink-0 flex-col" style="@SidebarWidthStyle">
-                    <div class="flex flex-col gap-2 px-3 pb-1 pt-3">
-                        <div class="flex items-center justify-between gap-1">
-                            <text class="font-bold">连接</text>
-                            <AwAUI.UI.Button class="command add-folder" @onclick="_ => Perform(() => Add(true))">新建目录</AwAUI.UI.Button>
-                            <AwAUI.UI.Button class="command command-primary add-connection" @onclick="_ => Perform(() => Add(false))">新建连接</AwAUI.UI.Button>
-                        </div>
+                    <div class="flex items-center gap-1.5 px-3 pb-1 pt-3">
                         <WorkspaceField Selector="connection-search" Value="@_search" Hint="搜索连接、主机或备注" Change="@(value => { _treeMenu = null; _search = value; Refresh(); })" />
+                        <MenuFlyout class="shrink-0" Trigger="@CreateMenuIcon" TriggerClass="command add-menu-trigger" TriggerAriaLabel="添加连接、目录或临时连接"
+                            Placement="@AwAUI.Controls.Primitives.Placement.BottomEnd">
+                            <MenuFlyoutItem class="@(TreeMenuItemClass("add-connection"))" OnClick="_ => Perform(() => Add(false))">新建连接</MenuFlyoutItem>
+                            <MenuFlyoutItem class="@(TreeMenuItemClass("add-folder"))" OnClick="_ => Perform(() => Add(true))">新建目录</MenuFlyoutItem>
+                            <MenuFlyoutItem class="@(TreeMenuItemClass("open-quick-connect"))" OnClick="_ => Perform(OpenQuickDialog)">临时连接</MenuFlyoutItem>
+                        </MenuFlyout>
                     </div>
                     <div class="connection-tree min-h-0 flex-1 overflow-auto px-2 py-1">
                         @{ var rows = GetVisibleRows(); }
@@ -34,9 +36,22 @@
                         {
                             <div @key="@(row.Entry.Id.ToString())" class="tree-row flex items-center gap-0.5 rounded pr-0.5" data-selected="@(row.Selected ? "true" : "false")" style="@row.Style"
                                 @onpointerdown="pointer => OnTreePointerDown(row.Entry, pointer)">
-                                <AwAUI.UI.Button class="command tree-select min-w-0 flex-1 gap-2" aria-expanded="@row.Expanded" aria-label="@row.Entry.Name" title="@row.Entry.Name"
+                                <AwAUI.UI.Button class="command tree-select min-w-0 flex-1 gap-1.5" aria-expanded="@row.Expanded" aria-label="@row.Entry.Name" title="@row.Entry.Name"
                                     @onclick="click => OnTreeClick(row.Entry, click)" @onkeydown="key => OnTreeKey(row.Entry, key)">
-                                    <text class="tree-icon w-4 shrink-0 text-center" aria-hidden="true">@row.Icon</text>
+                                    <div class="tree-chevron flex h-3 w-3 shrink-0 items-center" aria-hidden="true">
+                                        @if (row.Chevron is { } chevron)
+                                        {
+                                            <AwAUI.UI.Svg Document="@chevron" class="h-3 w-3" />
+                                        }
+                                    </div>
+                                    @if (row.CustomIcon is { } custom)
+                                    {
+                                        <img src="@custom" alt="" class="tree-custom-icon h-4 w-4 shrink-0 object-contain" aria-hidden="true" />
+                                    }
+                                    else
+                                    {
+                                        <AwAUI.UI.Svg Document="@row.Icon" class="tree-icon h-4 w-4 shrink-0" aria-hidden="true" />
+                                    }
                                     <text class="tree-label min-w-0 truncate">@row.Entry.Name</text>
                                 </AwAUI.UI.Button>
                                 <MenuFlyout class="shrink-0" Trigger="@("…")" TriggerClass="command tree-menu-trigger" TriggerAriaLabel="@($"{row.Entry.Name}的更多操作")"
@@ -72,13 +87,26 @@
                     <div class="session-tabs flex h-full min-w-0 flex-1 items-end gap-1 overflow-x-auto overflow-y-hidden scroll-auto" @ref="_sessionTabs" @onwheel="ScrollSessionTabs">
                         @foreach (var tab in _sessions)
                         {
-                            <div @key="@(tab.Id.ToString())" class="session-tab-frame flex h-[38px] max-w-full shrink-0 items-center rounded-t-md pr-[3px]" data-active="@(tab.Id == _active ? "true" : "false")">
+                            <div @key="@(tab.Id.ToString())" class="session-tab-frame flex h-[38px] max-w-full shrink-0 items-center rounded-t-md pr-[3px]" data-active="@(tab.Id == _active ? "true" : "false")"
+                                @onpointerdown="pointer => OnSessionPointerDown(tab, pointer)">
                                 @{ var tabTitle = $"{tab.Session.Target.Protocol} · {tab.Session.Target.Name}"; }
                                 <AwAUI.UI.Button class="command session-tab min-w-0 max-w-[240px]" title="@tabTitle" aria-label="@tabTitle"
-                                    @onclick="_ => Perform(() => ActivateTab(tab))">
+                                    @onclick="_ => Perform(() => ActivateTab(tab))" @onkeydown="key => OnSessionKey(tab, key)">
                                     <text class="session-tab-label min-w-0 truncate">@tabTitle</text>
                                 </AwAUI.UI.Button>
-                                <AwAUI.UI.Button class="command close-session shrink-0" aria-label="关闭会话" @onclick="_ => Perform(() => CloseTab(tab))">×</AwAUI.UI.Button>
+                                <MenuFlyout class="shrink-0" Trigger="@("…")" TriggerClass="command session-menu-trigger" TriggerAriaLabel="@($"{tabTitle}的会话操作")"
+                                    Placement="@AwAUI.Controls.Primitives.Placement.BottomEnd" IsOpen="@(_sessionMenu == tab.Id)"
+                                    IsOpenChanged="@(open => SetSessionMenu(tab.Id, open))">
+                                    <MenuFlyoutItem class="@(TreeMenuItemClass("reconnect-session"))" OnClick="_ => Perform(() => { ActivateTab(tab); Reconnect(tab); })">重连</MenuFlyoutItem>
+                                    <MenuFlyoutItem class="@(TreeMenuItemClass("focus-session"))" OnClick="_ => Perform(() => AfterSessionMenu(tab, tab.Session.Focus))">将焦点移入会话</MenuFlyoutItem>
+                                    <MenuFlyoutItem class="@(TreeMenuItemClass("fullscreen-session"))" OnClick="_ => Perform(() => { ActivateTab(tab); ToggleFullScreen(); })">@(_full ? "退出全屏" : "全屏")</MenuFlyoutItem>
+                                    @if (tab.Session.SupportsCtrlAltDelete)
+                                    {
+                                        <MenuFlyoutItem class="@(TreeMenuItemClass("send-ctrl-alt-del"))" aria-label="发送 Ctrl+Alt+Del 到远程会话"
+                                            IsEnabled="@tab.Session.CanSendCtrlAltDelete" OnClick="_ => Perform(() => SendCtrlAltDeleteFromMenu(tab))">发送 Ctrl+Alt+Del</MenuFlyoutItem>
+                                    }
+                                    <MenuFlyoutItem class="@(TreeMenuItemClass("close-session"))" OnClick="_ => Perform(() => CloseTab(tab))">关闭会话</MenuFlyoutItem>
+                                </MenuFlyout>
                             </div>
                         }
                         @if (_sessions.Count == 0)
@@ -86,31 +114,20 @@
                             <text class="workspace-muted p-2 text-sm">会话</text>
                         }
                     </div>
-                    <AwAUI.UI.Button class="command open-quick-connect mb-1 shrink-0" title="临时连接 (Ctrl+T)" @onclick="_ => Perform(OpenQuickDialog)">＋ 临时连接</AwAUI.UI.Button>
-                </div>
-                @if (Active is { } active)
-                {
-                    <div class="session-toolbar flex h-[42px] shrink-0 items-center gap-1 px-2">
+                    @if (Active is { } active)
+                    {
                         @{ var address = $"{active.Session.Target.Host}:{active.Session.Target.Port}"; var status = Status(active.Session.Phase); }
-                        <text class="workspace-muted min-w-0 truncate text-xs session-state" aria-label="@($"{address} · {status}")">@($"{status} · {address}")</text>
-                        <div class="flex-1"></div>
-                        @if (active.Session.SupportsCtrlAltDelete)
-                        {
-                            <AwAUI.UI.Button class="command send-ctrl-alt-del shrink-0" aria-label="发送 Ctrl+Alt+Del 到远程会话"
-                                Disabled="@(!active.Session.CanSendCtrlAltDelete)" @onclick="_ => Perform(() => SendCtrlAltDelete(active))">Ctrl+Alt+Del</AwAUI.UI.Button>
-                        }
-                        <AwAUI.UI.Button class="command focus-session" @onclick="_ => active.Session.Focus()">焦点</AwAUI.UI.Button>
-                        <AwAUI.UI.Button class="command reconnect-session" @onclick="_ => Perform(() => Reconnect(active))">重连</AwAUI.UI.Button>
-                        <AwAUI.UI.Button class="command fullscreen-session" @onclick="_ => Perform(ToggleFullScreen)">@(_full ? "退出全屏" : "全屏")</AwAUI.UI.Button>
-                    </div>
-                }
+                        <text class="workspace-muted session-state my-auto min-w-0 max-w-[39%] shrink-0 truncate text-xs" title="@($"{status} · {address}")"
+                            aria-label="@($"{address} · {status}")">@($"{status} · {address}")</text>
+                    }
+                </div>
                 <div class="session-surface relative m-2 min-h-0 flex-1">
                     @foreach (var tab in _sessions)
                     {
                         @if (tab.Session.Handle != 0)
                         {
                             <NativeViewHost @key="@(NativeSessionKey(tab))" Class="@("absolute inset-0 h-full w-full")"
-                                Handle="@(new NativeViewHandle(tab.Session.Handle))" SuppressNativeView="@(DialogOpen || _active != tab.Id)" />
+                                Handle="@(new NativeViewHandle(tab.Session.Handle))" SuppressNativeView="@(DialogOpen || _sessionMenu is not null || _active != tab.Id)" />
                         }
                     }
                     @if (Active?.Session.Handle is null or 0)
@@ -180,25 +197,21 @@
                                     }
                                 </div>
                             }
-                            @if (!draft.Entry.Folder || draft.Advanced)
+                            @if (!draft.Entry.Folder)
                             {
                                 <div class="dialog-actions">
                                     <text class="field-label">协议</text>
                                     <AwAUI.UI.Button class="command editor-protocol" aria-expanded="@(draft.ChoosingProtocol ? "true" : "false")"
-                                        @onclick="_ => Perform(() => draft.ChoosingProtocol = !draft.ChoosingProtocol)">@editor.Protocol</AwAUI.UI.Button>
+                                        @onclick="_ => Perform(() => draft.ChoosingProtocol = !draft.ChoosingProtocol)">@editor.Effective.Protocol</AwAUI.UI.Button>
                                 </div>
                                 @if (draft.ChoosingProtocol)
                                 {
-                                    <WorkspaceProtocolChoices Selected="@draft.Protocol" AllowInheritance="true" Choose="@(protocol => Perform(() => ChooseProtocol(draft, protocol)))" />
+                                    <WorkspaceProtocolChoices Selected="@editor.Effective.Protocol" Choose="@(protocol => Perform(() => ChooseProtocol(draft, protocol)))" />
                                 }
-                                <WorkspaceField Selector="editor-host" Label="主机" Value="@draft.Host" Hint="@editor.Host.Hint" OverrideLabel="@editor.Host.Label"
-                                    Change="@(value => UpdateText(() => draft.Host, next => draft.Host = next, value))"
-                                    ChangeOverride="@(() => OverrideText(() => draft.Host, next => draft.Host = next, editor.Host.Effective))" />
+                                <WorkspaceField Selector="editor-host" Label="主机" AccessibleName="主机" Value="@draft.Host" Hint="主机名或地址" Change="@(value => draft.Host = value)" />
                                 <div class="dialog-actions">
-                                    <WorkspaceField Selector="editor-port" Label="端口" Value="@draft.Port" Hint="@editor.PortHint" Change="@(value => draft.Port = value)" />
-                                    <WorkspaceField Selector="editor-user" Label="用户名" Value="@draft.User" Hint="@editor.User.Hint" OverrideLabel="@editor.User.Label"
-                                        Change="@(value => UpdateText(() => draft.User, next => draft.User = next, value))"
-                                        ChangeOverride="@(() => OverrideText(() => draft.User, next => draft.User = next, editor.User.Effective))" />
+                                    <WorkspaceField Selector="editor-port" Label="端口" Value="@draft.Port" Hint="@($"{editor.Effective.Port}")" Change="@(value => draft.Port = value)" />
+                                    <WorkspaceField Selector="editor-user" Label="用户名" AccessibleName="用户名" Value="@draft.User" Hint="用户名" Change="@(value => draft.User = value)" />
                                 </div>
                                 @if (ConnectionTarget.IsPlaintextTerminal(editor.Effective.Protocol))
                                 {
@@ -220,13 +233,9 @@
                                         <AwAUI.UI.Button class="command show-password" Disabled="@(_passwordVerification is not null)" @onclick="() => _ = RevealAsync(false)">查看</AwAUI.UI.Button>
                                         <AwAUI.UI.Button class="command copy-password" Disabled="@(_passwordVerification is not null)" @onclick="() => _ = RevealAsync(true)">复制</AwAUI.UI.Button>
                                     }
-                                    @if (editor.Entry.HasPasswordRule)
+                                    @if (editor.Effective.Credential.HasValue || editor.Effective.RequiresPassword)
                                     {
-                                        <AwAUI.UI.Button class="command inherit-password" @onclick="_ => Perform(() => SetPasswordSource(draft, PasswordChoice.Inherit))">继承密码</AwAUI.UI.Button>
-                                    }
-                                    @if (!editor.Entry.IgnoreInheritedPassword)
-                                    {
-                                        <AwAUI.UI.Button class="command remove-password" @onclick="_ => Perform(() => SetPasswordSource(draft, PasswordChoice.Ignore))">不使用保存的密码</AwAUI.UI.Button>
+                                        <AwAUI.UI.Button class="command remove-password" @onclick="_ => Perform(() => SetPasswordSource(draft, PasswordChoice.Remove))">不使用保存的密码</AwAUI.UI.Button>
                                     }
                                 </div>
                                 @if (_revealed is not null && !_revealedGateway)
@@ -241,32 +250,48 @@
                             <div class="flex gap-2">
                                 <AwAUI.UI.Button class="command editor-metadata flex-1" aria-expanded="@(draft.EditingMetadata ? "true" : "false")"
                                     @onclick="_ => Perform(() => draft.EditingMetadata = !draft.EditingMetadata)">@(draft.EditingMetadata ? "收起备注" : "备注")</AwAUI.UI.Button>
-                                <AwAUI.UI.Button class="command advanced-options flex-1" aria-expanded="@(draft.Advanced ? "true" : "false")"
-                                    @onclick="_ => Perform(() => ToggleAdvancedOptions(draft))">@(draft.Advanced ? "收起高级选项" : "高级选项")</AwAUI.UI.Button>
+                                @if (!draft.Entry.Folder)
+                                {
+                                    <AwAUI.UI.Button class="command editor-icon flex-1" aria-expanded="@(draft.EditingIcon ? "true" : "false")"
+                                        @onclick="_ => Perform(() => draft.EditingIcon = !draft.EditingIcon)">图标</AwAUI.UI.Button>
+                                    <AwAUI.UI.Button class="command advanced-options flex-1" aria-expanded="@(draft.Advanced ? "true" : "false")"
+                                        @onclick="_ => Perform(() => ToggleAdvancedOptions(draft))">@(draft.Advanced ? "收起高级选项" : "高级选项")</AwAUI.UI.Button>
+                                }
                             </div>
+                            @if (draft.EditingIcon && !draft.Entry.Folder)
+                            {
+                                <div class="flex flex-wrap gap-1.5">
+                                    <AwAUI.UI.Button class="command icon-preset" data-icon="auto" aria-pressed="@(draft.Icon is null ? "true" : "false")"
+                                        @onclick="_ => Perform(() => { draft.Icon = null; draft.LoadCustomIcon = false; })">随协议</AwAUI.UI.Button>
+                                    @foreach (var preset in ConnectionIcons.Presets)
+                                    {
+                                        <AwAUI.UI.Button @key="@preset.Id" class="command icon-preset gap-1" data-icon="@preset.Id" aria-pressed="@(draft.Icon == preset.Id ? "true" : "false")"
+                                            @onclick="_ => Perform(() => { draft.Icon = preset.Id; draft.LoadCustomIcon = false; })">
+                                            <AwAUI.UI.Svg Document="@(ConnectionIcons.Preset(preset.Id, false, false))" class="h-4 w-4" aria-hidden="true" />
+                                            <text>@preset.Label</text>
+                                        </AwAUI.UI.Button>
+                                    }
+                                </div>
+                                <WorkspaceField Selector="custom-icon" Label="自定义图片" Hint="本地完整路径或 HTTP / HTTPS 地址" Value="@(ConnectionIcons.IsPreset(draft.Icon) ? null : draft.Icon)"
+                                    Change="@(value => { draft.Icon = value; draft.LoadCustomIcon = true; })" />
+                                @if (draft.Icon is { Length: > 0 } && !ConnectionIcons.IsPreset(draft.Icon) && !draft.LoadCustomIcon)
+                                {
+                                    <AwAUI.UI.Button class="command activate-custom-icon self-start" @onclick="_ => Perform(() => draft.LoadCustomIcon = true)">保存后加载此图标</AwAUI.UI.Button>
+                                }
+                            }
                             @if (draft.EditingMetadata)
                             {
-                                <WorkspaceField Selector="editor-description" Multiline="true" Label="@editor.Description.Hint" AccessibleName="@editor.Description.Hint"
-                                    Value="@editor.Description.Effective" ReadOnly="@(draft.Description is null)" OverrideLabel="@editor.Description.Label"
-                                    Change="@(value => draft.Description = value)"
-                                    ChangeOverride="@(() => OverrideText(() => draft.Description, value => draft.Description = value, editor.Description.Effective))" />
-                                <WorkspaceField Selector="editor-user-field" Label="@editor.UserField.Hint" AccessibleName="@editor.UserField.Hint"
-                                    Value="@editor.UserField.Effective" ReadOnly="@(draft.UserField is null)" OverrideLabel="@editor.UserField.Label"
-                                    Change="@(value => draft.UserField = value)"
-                                    ChangeOverride="@(() => OverrideText(() => draft.UserField, value => draft.UserField = value, editor.UserField.Effective))" />
+                                <WorkspaceField Selector="editor-description" Multiline="true" Label="备注" AccessibleName="备注" Value="@draft.Description" Hint="备注" Change="@(value => draft.Description = value)" />
+                                <WorkspaceField Selector="editor-user-field" Label="自定义字段" AccessibleName="自定义字段" Value="@draft.UserField" Hint="自定义字段" Change="@(value => draft.UserField = value)" />
                             }
                             @if (draft.Advanced)
                             {
-                                @if (editor.Effective.Protocol == "RDP" || draft.Entry.Folder)
+                                @if (editor.Effective.Protocol == "RDP")
                                 {
                                     <text class="field-label">RDP</text>
                                     <div class="dialog-actions">
-                                        <WorkspaceField Selector="editor-domain" Label="域" Value="@draft.Domain" Hint="@editor.Domain.Hint" OverrideLabel="@editor.Domain.Label"
-                                            Change="@(value => UpdateText(() => draft.Domain, next => draft.Domain = next, value))"
-                                            ChangeOverride="@(() => OverrideText(() => draft.Domain, next => draft.Domain = next, editor.Domain.Effective))" />
-                                        <WorkspaceField Selector="editor-gateway" Label="RD Gateway" Value="@draft.Gateway" Hint="@editor.Gateway.Hint" OverrideLabel="@editor.Gateway.Label"
-                                            Change="@(value => UpdateText(() => draft.Gateway, next => draft.Gateway = next, value))"
-                                            ChangeOverride="@(() => OverrideText(() => draft.Gateway, next => draft.Gateway = next, editor.Gateway.Effective))" />
+                                        <WorkspaceField Selector="editor-domain" Label="域" AccessibleName="域" Value="@draft.Domain" Hint="域" Change="@(value => draft.Domain = value)" />
+                                        <WorkspaceField Selector="editor-gateway" Label="RD Gateway" AccessibleName="RD Gateway" Value="@draft.Gateway" Hint="网关地址" Change="@(value => draft.Gateway = value)" />
                                     </div>
                                     @{ var showRoutingToken = draft.EditingRdpLoadBalanceInfo || draft.RdpLoadBalanceInfo != draft.Entry.RdpLoadBalanceInfo || editor.Effective.RdpLoadBalanceInfo.Length != 0; }
                                     <div class="dialog-actions">
@@ -279,16 +304,13 @@
                                     </div>
                                     @if (showRoutingToken)
                                     {
-                                        <WorkspaceField Selector="editor-rdp-route" Label="RDP 负载均衡令牌" AccessibleName="RDP 负载均衡令牌"
-                                            Value="@draft.RdpLoadBalanceInfo" Hint="@editor.RdpLoadBalanceInfo.Hint" OverrideLabel="@editor.RdpLoadBalanceInfo.Label"
-                                            Change="@(value => UpdateText(() => draft.RdpLoadBalanceInfo, next => draft.RdpLoadBalanceInfo = next, value))"
-                                            ChangeOverride="@(() => OverrideText(() => draft.RdpLoadBalanceInfo, next => draft.RdpLoadBalanceInfo = next, editor.RdpLoadBalanceInfo.Effective))" />
+                                        <WorkspaceField Selector="editor-rdp-route" Label="RDP 负载均衡令牌" AccessibleName="RDP 负载均衡令牌" Value="@draft.RdpLoadBalanceInfo" Hint="单行路由令牌" Change="@(value => draft.RdpLoadBalanceInfo = value)" />
                                     }
                                     <div class="dialog-actions">
                                         <text class="field-label">网关模式</text>
                                         <AwAUI.UI.Button class="command editor-gateway-mode" @onclick="_ => Perform(() => CycleGatewayMode(draft))">@editor.GatewayMode</AwAUI.UI.Button>
                                     </div>
-                                    @if (editor.Effective.GatewayMode != RdpGatewayMode.Never || draft.Entry.Folder)
+                                    @if (editor.Effective.GatewayMode != RdpGatewayMode.Never)
                                     {
                                         <div class="dialog-actions">
                                             <text class="field-label">网关认证</text>
@@ -297,12 +319,8 @@
                                         @if (editor.Effective.GatewayAuthentication == RdpGatewayAuthentication.Separate)
                                         {
                                             <div class="dialog-actions">
-                                                <WorkspaceField Selector="editor-gateway-user" Label="网关用户名" AccessibleName="网关用户名" Value="@draft.GatewayUser" Hint="@editor.GatewayUser.Hint" OverrideLabel="@editor.GatewayUser.Label"
-                                                    Change="@(value => UpdateText(() => draft.GatewayUser, next => draft.GatewayUser = next, value))"
-                                                    ChangeOverride="@(() => OverrideText(() => draft.GatewayUser, next => draft.GatewayUser = next, editor.GatewayUser.Effective))" />
-                                                <WorkspaceField Selector="editor-gateway-domain" Label="网关域" AccessibleName="网关域" Value="@draft.GatewayDomain" Hint="@editor.GatewayDomain.Hint" OverrideLabel="@editor.GatewayDomain.Label"
-                                                    Change="@(value => UpdateText(() => draft.GatewayDomain, next => draft.GatewayDomain = next, value))"
-                                                    ChangeOverride="@(() => OverrideText(() => draft.GatewayDomain, next => draft.GatewayDomain = next, editor.GatewayDomain.Effective))" />
+                                                <WorkspaceField Selector="editor-gateway-user" Label="网关用户名" AccessibleName="网关用户名" Value="@draft.GatewayUser" Hint="网关用户名" Change="@(value => draft.GatewayUser = value)" />
+                                                <WorkspaceField Selector="editor-gateway-domain" Label="网关域" AccessibleName="网关域" Value="@draft.GatewayDomain" Hint="网关域" Change="@(value => draft.GatewayDomain = value)" />
                                             </div>
                                             <text class="field-label">@editor.GatewayPasswordLabel</text>
                                             <div class="dialog-actions">
@@ -315,13 +333,9 @@
                                                     <AwAUI.UI.Button class="command show-gateway-password" Disabled="@(_passwordVerification is not null)" @onclick="() => _ = RevealAsync(false, true)">查看网关密码</AwAUI.UI.Button>
                                                     <AwAUI.UI.Button class="command copy-gateway-password" Disabled="@(_passwordVerification is not null)" @onclick="() => _ = RevealAsync(true, true)">复制网关密码</AwAUI.UI.Button>
                                                 }
-                                                @if (editor.Entry.HasGatewayPasswordRule)
+                                                @if (editor.Effective.GatewayCredential.HasValue || editor.Effective.GatewayRequiresPassword)
                                                 {
-                                                    <AwAUI.UI.Button class="command inherit-gateway-password" @onclick="_ => Perform(() => SetGatewayPasswordSource(draft, PasswordChoice.Inherit))">继承网关密码</AwAUI.UI.Button>
-                                                }
-                                                @if (!editor.Entry.IgnoreInheritedGatewayPassword)
-                                                {
-                                                    <AwAUI.UI.Button class="command remove-gateway-password" @onclick="_ => Perform(() => SetGatewayPasswordSource(draft, PasswordChoice.Ignore))">不使用保存的网关密码</AwAUI.UI.Button>
+                                                    <AwAUI.UI.Button class="command remove-gateway-password" @onclick="_ => Perform(() => SetGatewayPasswordSource(draft, PasswordChoice.Remove))">不使用保存的网关密码</AwAUI.UI.Button>
                                                 }
                                             </div>
                                             @if (draft.RememberGatewayPassword)
@@ -340,31 +354,30 @@
                                         }
                                     }
                                     <div class="dialog-actions">
-                                        <AwAUI.UI.Button class="command editor-clipboard" @onclick="_ => Perform(() => draft.Clipboard = Next(draft.Clipboard))">@editor.Clipboard</AwAUI.UI.Button>
+                                        <AwAUI.UI.Button class="command editor-clipboard" @onclick="_ => Perform(() => draft.Clipboard = !(draft.Clipboard ?? true))">@editor.Clipboard</AwAUI.UI.Button>
                                         <AwAUI.UI.Button class="command editor-drives" @onclick="_ => Perform(() => CycleDriveRedirection(draft))">@editor.Drives</AwAUI.UI.Button>
                                         @if (draft.DriveLetters is null)
                                         {
-                                            <AwAUI.UI.Button class="command editor-select-drives" @onclick="_ => Perform(() => SelectDriveLetters(draft, editor.Effective.RedirectDriveLetters))">指定盘符</AwAUI.UI.Button>
+                                            <AwAUI.UI.Button class="command editor-select-drives" @onclick="_ => Perform(() => SelectDriveLetters(draft))">指定盘符</AwAUI.UI.Button>
                                         }
-                                        <AwAUI.UI.Button class="command editor-printers" @onclick="_ => Perform(() => draft.Printers = Next(draft.Printers))">@editor.Printers</AwAUI.UI.Button>
-                                        <AwAUI.UI.Button class="command editor-ports" @onclick="_ => Perform(() => draft.Ports = Next(draft.Ports))">@editor.Ports</AwAUI.UI.Button>
-                                        <AwAUI.UI.Button class="command editor-smart-cards" @onclick="_ => Perform(() => draft.SmartCards = Next(draft.SmartCards))">@editor.SmartCards</AwAUI.UI.Button>
-                                        <AwAUI.UI.Button class="command editor-redirect-keys" @onclick="_ => Perform(() => draft.Keys = Next(draft.Keys))">@editor.Keys</AwAUI.UI.Button>
+                                        <AwAUI.UI.Button class="command editor-printers" @onclick="_ => Perform(() => draft.Printers = !(draft.Printers ?? false))">@editor.Printers</AwAUI.UI.Button>
+                                        <AwAUI.UI.Button class="command editor-ports" @onclick="_ => Perform(() => draft.Ports = !(draft.Ports ?? false))">@editor.Ports</AwAUI.UI.Button>
+                                        <AwAUI.UI.Button class="command editor-smart-cards" @onclick="_ => Perform(() => draft.SmartCards = !(draft.SmartCards ?? false))">@editor.SmartCards</AwAUI.UI.Button>
+                                        <AwAUI.UI.Button class="command editor-redirect-keys" @onclick="_ => Perform(() => draft.Keys = !(draft.Keys ?? false))">@editor.Keys</AwAUI.UI.Button>
                                     </div>
                                     @if (draft.DriveLetters is not null)
                                     {
                                         <WorkspaceField Selector="editor-drive-letters" Label="重定向盘符" AccessibleName="RDP 重定向盘符"
-                                            Value="@draft.DriveLetters" Hint="例如 D:、E:" Change="@(value => ChangeDriveLetters(draft, value))"
-                                            OverrideLabel="使用继承" ChangeOverride="@(() => Perform(() => CycleDriveRedirection(draft)))" />
+                                            Value="@draft.DriveLetters" Hint="例如 D:、E:" Change="@(value => ChangeDriveLetters(draft, value))" />
                                     }
                                     <div class="flex flex-wrap items-center gap-1">
                                         <text class="field-label">远程桌面</text>
                                         <AwAUI.UI.Button class="command editor-display-mode" @onclick="_ => Perform(() => CycleDisplayMode(draft))">@editor.DisplayMode</AwAUI.UI.Button>
-                                        @if (draft.Entry.Folder || (draft.DisplayMode ?? editor.Effective.RdpDisplay.Mode) is RdpDisplayMode.FitToWindow or RdpDisplayMode.Fullscreen)
+                                        @if ((draft.DisplayMode ?? editor.Effective.RdpDisplay.Mode) is RdpDisplayMode.FitToWindow or RdpDisplayMode.Fullscreen)
                                         {
-                                            <AwAUI.UI.Button class="command editor-auto-resize" @onclick="_ => Perform(() => draft.AutomaticResize = Next(draft.AutomaticResize))">@editor.AutomaticResize</AwAUI.UI.Button>
+                                            <AwAUI.UI.Button class="command editor-auto-resize" @onclick="_ => Perform(() => draft.AutomaticResize = !(draft.AutomaticResize ?? true))">@editor.AutomaticResize</AwAUI.UI.Button>
                                         }
-                                        <AwAUI.UI.Button class="command editor-admin-session" @onclick="_ => Perform(() => draft.AdminSession = Next(draft.AdminSession))">@editor.AdminSession</AwAUI.UI.Button>
+                                        <AwAUI.UI.Button class="command editor-admin-session" @onclick="_ => Perform(() => draft.AdminSession = !(draft.AdminSession ?? false))">@editor.AdminSession</AwAUI.UI.Button>
                                     </div>
                                     @if (draft.DisplayMode == RdpDisplayMode.Fixed)
                                     {
@@ -376,12 +389,8 @@
                                         <AwAUI.UI.Button class="command editor-audio-quality" @onclick="_ => Perform(() => draft.AudioQuality = NextAudioQuality(draft.AudioQuality))">@editor.AudioQuality</AwAUI.UI.Button>
                                     </div>
                                     <div class="flex flex-wrap items-end gap-2">
-                                        <WorkspaceField Selector="editor-idle-minutes" Label="空闲断开（0 分钟关闭）"
-                                            AccessibleName="@(draft.IdleMinutes is null ? $"空闲断开分钟数 · {editor.IdleTimeout.Hint}" : "空闲断开分钟数")"
-                                            Value="@draft.IdleMinutes" Hint="@editor.IdleTimeout.Hint" OverrideLabel="@editor.IdleTimeout.Label"
-                                            ChangeOverride="@(() => ChangeIdleMinutes(draft, draft.IdleMinutes is null ? editor.IdleTimeout.Effective : null))"
-                                            Change="@(value => ChangeIdleMinutes(draft, value))" />
-                                        <AwAUI.UI.Button class="command editor-idle-alert" @onclick="_ => Perform(() => draft.AlertOnIdle = Next(draft.AlertOnIdle))">@editor.AlertOnIdle</AwAUI.UI.Button>
+                                        <WorkspaceField Selector="editor-idle-minutes" Label="空闲断开（0 分钟关闭）" AccessibleName="空闲断开分钟数" Value="@draft.IdleMinutes" Hint="0 至 240 分钟" Change="@(value => ChangeIdleMinutes(draft, value))" />
+                                        <AwAUI.UI.Button class="command editor-idle-alert" @onclick="_ => Perform(() => draft.AlertOnIdle = !(draft.AlertOnIdle ?? false))">@editor.AlertOnIdle</AwAUI.UI.Button>
                                     </div>
                                     <AwAUI.UI.Button class="command editor-performance" aria-expanded="@(draft.EditingRdpPerformance ? "true" : "false")"
                                         @onclick="_ => Perform(() => draft.EditingRdpPerformance = !draft.EditingRdpPerformance)">@(draft.EditingRdpPerformance ? "收起画质与性能" : "画质与性能")</AwAUI.UI.Button>
@@ -389,25 +398,21 @@
                                     {
                                         <div class="dialog-actions">
                                             <AwAUI.UI.Button class="command editor-color-depth" @onclick="_ => Perform(() => draft.Performance = draft.Performance with { ColorDepth = NextColorDepth(draft.Performance.ColorDepth) })">@($"颜色深度 · {performance.ColorDepth}")</AwAUI.UI.Button>
-                                            <AwAUI.UI.Button class="command editor-cache-bitmaps" @onclick="_ => Perform(() => draft.Performance = draft.Performance with { CacheBitmaps = Next(draft.Performance.CacheBitmaps) })">@($"位图缓存 · {performance.CacheBitmaps}")</AwAUI.UI.Button>
-                                            <AwAUI.UI.Button class="command editor-wallpaper" @onclick="_ => Perform(() => draft.Performance = draft.Performance with { Wallpaper = Next(draft.Performance.Wallpaper) })">@($"桌面壁纸 · {performance.Wallpaper}")</AwAUI.UI.Button>
-                                            <AwAUI.UI.Button class="command editor-visual-themes" @onclick="_ => Perform(() => draft.Performance = draft.Performance with { Themes = Next(draft.Performance.Themes) })">@($"视觉主题 · {performance.Themes}")</AwAUI.UI.Button>
-                                            <AwAUI.UI.Button class="command editor-font-smoothing" @onclick="_ => Perform(() => draft.Performance = draft.Performance with { FontSmoothing = Next(draft.Performance.FontSmoothing) })">@($"字体平滑 · {performance.FontSmoothing}")</AwAUI.UI.Button>
-                                            <AwAUI.UI.Button class="command editor-desktop-composition" @onclick="_ => Perform(() => draft.Performance = draft.Performance with { DesktopComposition = Next(draft.Performance.DesktopComposition) })">@($"桌面合成 · {performance.DesktopComposition}")</AwAUI.UI.Button>
+                                            <AwAUI.UI.Button class="command editor-cache-bitmaps" @onclick="_ => Perform(() => draft.Performance = draft.Performance with { CacheBitmaps = NextPerformanceFlag(draft.Performance.CacheBitmaps) })">@($"位图缓存 · {performance.CacheBitmaps}")</AwAUI.UI.Button>
+                                            <AwAUI.UI.Button class="command editor-wallpaper" @onclick="_ => Perform(() => draft.Performance = draft.Performance with { Wallpaper = NextPerformanceFlag(draft.Performance.Wallpaper) })">@($"桌面壁纸 · {performance.Wallpaper}")</AwAUI.UI.Button>
+                                            <AwAUI.UI.Button class="command editor-visual-themes" @onclick="_ => Perform(() => draft.Performance = draft.Performance with { Themes = NextPerformanceFlag(draft.Performance.Themes) })">@($"视觉主题 · {performance.Themes}")</AwAUI.UI.Button>
+                                            <AwAUI.UI.Button class="command editor-font-smoothing" @onclick="_ => Perform(() => draft.Performance = draft.Performance with { FontSmoothing = NextPerformanceFlag(draft.Performance.FontSmoothing) })">@($"字体平滑 · {performance.FontSmoothing}")</AwAUI.UI.Button>
+                                            <AwAUI.UI.Button class="command editor-desktop-composition" @onclick="_ => Perform(() => draft.Performance = draft.Performance with { DesktopComposition = NextPerformanceFlag(draft.Performance.DesktopComposition) })">@($"桌面合成 · {performance.DesktopComposition}")</AwAUI.UI.Button>
                                         </div>
                                     }
                                 }
-                                @if (ConnectionTarget.UsesPutty(editor.Effective.Protocol) || draft.Entry.Folder)
+                                @if (ConnectionTarget.UsesPutty(editor.Effective.Protocol))
                                 {
-                                    <WorkspaceField Selector="editor-putty-session" Label="PuTTY 会话名称" AccessibleName="PuTTY 会话名称" Value="@draft.PuttySession" Hint="@editor.PuttySession.Hint" OverrideLabel="@editor.PuttySession.Label"
-                                        Change="@(value => UpdateText(() => draft.PuttySession, next => draft.PuttySession = next, value))"
-                                        ChangeOverride="@(() => OverrideText(() => draft.PuttySession, next => draft.PuttySession = next, editor.PuttySession.Effective))" />
+                                    <WorkspaceField Selector="editor-putty-session" Label="PuTTY 会话名称" AccessibleName="PuTTY 会话名称" Value="@draft.PuttySession" Hint="留空时使用默认会话" Change="@(value => draft.PuttySession = value)" />
                                 }
-                                @if (editor.Effective.Protocol == "SSH" || draft.Entry.Folder)
+                                @if (editor.Effective.Protocol == "SSH")
                                 {
-                                    <WorkspaceField Selector="editor-ssh-host-key" Label="SSH 主机密钥指纹" Value="@draft.SshHostKey" Hint="@editor.SshHostKey.Hint" OverrideLabel="@editor.SshHostKey.Label"
-                                        Change="@(value => UpdateText(() => draft.SshHostKey, next => draft.SshHostKey = next, value))"
-                                        ChangeOverride="@(() => OverrideText(() => draft.SshHostKey, next => draft.SshHostKey = next, editor.SshHostKey.Effective))" />
+                                    <WorkspaceField Selector="editor-ssh-host-key" Label="SSH 主机密钥指纹" AccessibleName="SSH 主机密钥指纹" Value="@draft.SshHostKey" Hint="SSH 主机密钥指纹" Change="@(value => draft.SshHostKey = value)" />
                                 }
                             }
                         </div>
@@ -421,7 +426,7 @@
                             <div class="flex items-center gap-2">
                                 @if (editor.Known)
                                 {
-                                    <AwAUI.UI.Button class="command delete-connection" @onclick="_ => Perform(() => RequestDelete(editor.Entry))">删除</AwAUI.UI.Button>
+                                    <AwAUI.UI.Button class="command delete-connection" @onclick="_ => Perform(() => RequestDelete(draft.Entry))">删除</AwAUI.UI.Button>
                                 }
                                 <div class="flex-1"></div>
                                 <AwAUI.UI.Button class="command cancel-dialog" @onclick="_ => Perform(CloseDialog)">取消</AwAUI.UI.Button>
@@ -449,11 +454,20 @@
                             else if (_fileAction is { } fileAction)
                             {
                                 <text id="workspace-dialog-title" class="dialog-title">@(fileAction == "导入" ? "导入连接" : "导出连接")</text>
-                                <WorkspaceField Selector="connection-file-path" Value="@_filePath" Hint="@(fileAction == "导入" ? "选择 XML、CSV 或 JSON 连接文件" : "JSON 文件的完整路径")" Change="@(value => _filePath = value)" />
+                                <WorkspaceField Selector="connection-file-path" Value="@_filePath" Hint="@(fileAction == "导入" ? "选择 XML、CSV 或 JSON 连接文件" : "JSON 文件的完整路径")" ReadOnly="@(_exportVerification is not null)" Change="@(value => _filePath = value)" />
+                                @if (fileAction == "导出")
+                                {
+                                    <AwAUI.UI.Button class="command export-passwords self-start" role="checkbox" aria-label="包含明文密码" aria-checked="@(_plaintextExport ? "true" : "false")"
+                                        Disabled="@(_exportVerification is not null)" @onclick="_ => Perform(TogglePlaintextExport)">@(_plaintextExport ? "☑ 包含明文密码" : "☐ 包含明文密码")</AwAUI.UI.Button>
+                                    @if (_plaintextExport)
+                                    {
+                                        <text class="export-password-hint text-sm">通过一次 Windows Hello 后，JSON 将包含已保存的连接和网关密码。任何能读取该文件的人都能看到密码。</text>
+                                    }
+                                }
                                 <div class="dialog-actions">
-                                    <AwAUI.UI.Button class="command browse-connection-file" @onclick="() => _ = ChooseFileAsync()">浏览</AwAUI.UI.Button>
+                                    <AwAUI.UI.Button class="command browse-connection-file" Disabled="@(_exportVerification is not null)" @onclick="() => _ = ChooseFileAsync()">浏览</AwAUI.UI.Button>
                                     <AwAUI.UI.Button class="command cancel-dialog" @onclick="_ => Perform(CloseDialog)">取消</AwAUI.UI.Button>
-                                    <AwAUI.UI.Button class="command command-primary confirm-file-action" @onclick="_ => Perform(RunFileAction)">@fileAction</AwAUI.UI.Button>
+                                    <AwAUI.UI.Button class="command command-primary confirm-file-action" Disabled="@(_exportVerification is not null)" @onclick="_ => ConfirmFileAction()">@(_plaintextExport ? "验证并导出" : fileAction)</AwAUI.UI.Button>
                                 </div>
                             }
                             else if (_quickDialog)

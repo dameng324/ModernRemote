@@ -101,6 +101,10 @@ internal sealed record ConnectionEntry(Guid Id, Guid? Parent, bool Folder, strin
     public string? Description { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? UserField { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Icon { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool LoadCustomIcon { get; init; }
     public string? Protocol { get; init; }
     public string? Host { get; init; }
     public int? Port { get; init; }
@@ -183,28 +187,46 @@ internal sealed record ConnectionTarget(string Name, string Protocol, string Hos
     };
 }
 
-internal sealed record WorkspaceData(List<ConnectionEntry> Entries, bool Dark = true, int SidebarWidth = 270, string? PuttyPath = null);
+internal sealed record WorkspaceData(List<ConnectionEntry> Entries, bool Dark = true, int SidebarWidth = 270, string? PuttyPath = null)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool IndependentConnections { get; init; }
+}
+internal sealed record ExportedPassword(Guid EntryId, string? Password, string? GatewayPassword);
+internal sealed record PasswordBackup(string Format, WorkspaceData Data, List<ExportedPassword> Passwords)
+{
+    internal const string FormatName = "ModernRemote.PlaintextBackup.v1";
+}
 
 [JsonSerializable(typeof(WorkspaceData))]
+[JsonSerializable(typeof(PasswordBackup))]
 internal sealed partial class WorkspaceJson : JsonSerializerContext;
 
-internal sealed class ConnectionStore(string directory)
+internal sealed class ConnectionStore(string directory, bool independent = false)
 {
     private readonly string _path = Path.GetFullPath(Path.Combine(directory, "connections.json"));
     private bool _recovered;
+    private bool _migrating;
 
     internal WorkspaceData Load(out bool recovered)
     {
         recovered = _recovered = false;
         if (!File.Exists(_path) && !File.Exists(_path + ".bak"))
-            return new([]);
-        try { return Read(_path); }
+            return new([]) { IndependentConnections = independent };
+        try { return ReadWorkspace(_path); }
         catch (Exception error) when ((error is IOException or InvalidDataException or UnauthorizedAccessException or JsonException) && File.Exists(_path + ".bak"))
         {
-            var data = Read(_path + ".bak");
+            var data = ReadWorkspace(_path + ".bak");
             recovered = _recovered = true;
             return data;
         }
+    }
+
+    private WorkspaceData ReadWorkspace(string path)
+    {
+        var data = Read(path);
+        _migrating = independent && !data.IndependentConnections;
+        return _migrating ? data with { Entries = Materialize(data.Entries), IndependentConnections = true } : data;
     }
 
     internal static WorkspaceData Read(string path)
@@ -261,13 +283,46 @@ internal sealed class ConnectionStore(string directory)
 
     private void SaveCore(WorkspaceData data, bool preserveBackup)
     {
-        var backup = _recovered ? _path + $".invalid.{Guid.NewGuid():N}" : preserveBackup ? null : _path + ".bak";
+        var backup = _recovered ? _path + $".invalid.{Guid.NewGuid():N}" : preserveBackup && !_migrating ? null : _path + ".bak";
         Write(_path, data, backup);
-        _recovered = false;
+        _recovered = _migrating = false;
     }
 
     internal void Export(string path, WorkspaceData data)
+        => Write(ExportDestination(path), data);
+
+    internal void ExportWithPasswords(string path, WorkspaceData data, Func<Guid, string?> readPassword)
     {
+        var destination = ExportDestination(path);
+        EntryLookup.Validate(data.Entries);
+        var passwords = new List<ExportedPassword>();
+        var cached = new Dictionary<Guid, string>();
+        string? Read(Guid? credential)
+        {
+            if (credential is not { } id)
+                return null;
+            if (!cached.TryGetValue(id, out var value))
+            {
+                value = readPassword(id) ?? throw new InvalidOperationException("有已保存的凭据无法读取，请重新输入该密码后再导出。");
+                cached.Add(id, value);
+            }
+            return value;
+        }
+
+        var entries = data.Entries.Select(entry =>
+        {
+            if (entry.Credential.HasValue || entry.GatewayCredential.HasValue)
+                passwords.Add(new(entry.Id, Read(entry.Credential), Read(entry.GatewayCredential)));
+            return entry with { Credential = null, GatewayCredential = null, LoadCustomIcon = false };
+        }).ToList();
+        var backup = new PasswordBackup(PasswordBackup.FormatName, data with { Entries = entries }, passwords);
+        WriteAtomic(destination, null, file => JsonSerializer.Serialize(file, backup, WorkspaceJson.Default.PasswordBackup));
+    }
+
+    internal string ExportDestination(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+            throw new ArgumentException("请选择导出文件路径。");
         var destination = Path.GetFullPath(path);
         var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
         var connectionFile = ComparisonPath(_path);
@@ -275,7 +330,7 @@ internal sealed class ConnectionStore(string directory)
         if (exportFile.Equals(connectionFile, comparison) || exportFile.Equals(connectionFile + ".bak", comparison))
             throw new InvalidOperationException("请选择新路径，导出文件不能覆盖当前连接文件或其备份。");
 
-        Write(destination, data);
+        return destination;
     }
 
     private static string ComparisonPath(string path)
@@ -294,6 +349,11 @@ internal sealed class ConnectionStore(string directory)
     private static void Write(string path, WorkspaceData data, string? backup)
     {
         EntryLookup.Validate(data.Entries);
+        WriteAtomic(path, backup, file => JsonSerializer.Serialize(file, data, WorkspaceJson.Default.WorkspaceData));
+    }
+
+    private static void WriteAtomic(string path, string? backup, Action<Stream> serialize)
+    {
         path = Path.GetFullPath(path);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         var temporary = path + $".{Guid.NewGuid():N}.tmp";
@@ -301,7 +361,7 @@ internal sealed class ConnectionStore(string directory)
         {
             using (var file = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             {
-                JsonSerializer.Serialize(file, data, WorkspaceJson.Default.WorkspaceData);
+                serialize(file);
                 file.Flush(flushToDisk: true);
             }
             if (backup is not null && File.Exists(path))
@@ -363,6 +423,46 @@ internal sealed class ConnectionStore(string directory)
         };
     }
 
+    internal static ConnectionTarget ResolveDirect(ConnectionEntry entry) => Resolve(entry with { Parent = null }, []);
+
+    internal static List<ConnectionEntry> Materialize(IReadOnlyList<ConnectionEntry> entries)
+    {
+        return entries.Select(entry =>
+        {
+            if (entry.Folder)
+                return entry;
+            var chain = entries.Lineage(entry).ToList();
+            T Value<T>(Func<ConnectionEntry, T> read) => chain.Select(read).FirstOrDefault(value => value is not null)!;
+            var password = chain.Find(item => item.HasPasswordRule);
+            var gatewayPassword = chain.Find(item => item.HasGatewayPasswordRule);
+            var drives = chain.Find(item => item.RedirectDrives.HasValue || item.RedirectDriveLetters is not null);
+            var performance = new RdpPerformance();
+            foreach (var item in chain)
+                performance = performance.WithDefaults(item.RdpPerformance);
+            return entry with
+            {
+                Description = Value(item => item.Description), UserField = Value(item => item.UserField),
+                Protocol = Value(item => item.Protocol), Host = Value(item => item.Host), Port = Value(item => item.Port),
+                User = Value(item => item.User), Domain = Value(item => item.Domain),
+                Credential = password?.Credential, RequiresPassword = password?.RequiresPassword ?? false, IgnoreInheritedPassword = false,
+                Gateway = Value(item => item.Gateway), GatewayMode = chain.Find(DefinesGatewayMode)?.GatewayMode,
+                GatewayAuthentication = Value(item => item.GatewayAuthentication), GatewayUser = Value(item => item.GatewayUser),
+                GatewayDomain = Value(item => item.GatewayDomain), GatewayCredential = gatewayPassword?.GatewayCredential,
+                GatewayRequiresPassword = gatewayPassword?.GatewayRequiresPassword ?? false, IgnoreInheritedGatewayPassword = false,
+                SshHostKey = Value(item => item.SshHostKey), PuttySession = Value(item => item.PuttySession),
+                RdpDisplay = Value(item => item.RdpDisplay), RdpAutomaticResize = Value(item => item.RdpAutomaticResize),
+                RdpAdminSession = Value(item => item.RdpAdminSession), RdpLoadBalanceInfo = Value(item => item.RdpLoadBalanceInfo),
+                RdpServerAuthentication = Value(item => item.RdpServerAuthentication), RdpAudioPlayback = Value(item => item.RdpAudioPlayback),
+                RdpAudioQuality = Value(item => item.RdpAudioQuality), RdpIdleMinutes = Value(item => item.RdpIdleMinutes),
+                RdpAlertOnIdle = Value(item => item.RdpAlertOnIdle), RdpPerformance = performance,
+                RedirectClipboard = Value(item => item.RedirectClipboard), RedirectDrives = drives?.RedirectDrives,
+                RedirectDriveLetters = drives?.RedirectDriveLetters, RedirectPrinters = Value(item => item.RedirectPrinters),
+                RedirectPorts = Value(item => item.RedirectPorts), RedirectSmartCards = Value(item => item.RedirectSmartCards),
+                RedirectKeys = Value(item => item.RedirectKeys),
+            };
+        }).ToList();
+    }
+
     // An explicit empty host in older profiles disabled the gateway for that branch.
     internal static bool DefinesGatewayMode(ConnectionEntry entry) => entry.GatewayMode.HasValue || entry.Gateway == "";
 }
@@ -370,9 +470,39 @@ internal sealed class ConnectionStore(string directory)
 internal static class ConnectionImport
 {
     internal static List<ConnectionEntry> ReadModern(string path, IEnumerable<Guid> existing)
+        => ReadModernWithPasswords(path, existing, out _).Select(item => item.Entry).ToList();
+
+    internal static List<ImportedConnection> ReadModernWithPasswords(string path, IEnumerable<Guid> existing, out bool independent)
     {
         List<ConnectionEntry> entries;
-        try { entries = ConnectionStore.Read(path).Entries; }
+        var passwords = new Dictionary<Guid, ExportedPassword>();
+        try
+        {
+            using var file = File.OpenRead(path);
+            using var json = JsonDocument.Parse(file);
+            var root = json.RootElement;
+            if (root.ValueKind == JsonValueKind.Object && root.TryGetProperty("Format", out var format))
+            {
+                if (format.ValueKind != JsonValueKind.String || format.GetString() != PasswordBackup.FormatName)
+                    throw new InvalidDataException("此 ModernRemote 备份格式不受支持。");
+                var backup = root.Deserialize(WorkspaceJson.Default.PasswordBackup);
+                if (backup?.Data?.Entries is not { } saved || backup.Passwords is null)
+                    throw new InvalidDataException("ModernRemote 密码备份不完整。");
+                entries = saved;
+                independent = backup.Data.IndependentConnections;
+                var entryIds = entries.Select(item => item.Id).ToHashSet();
+                foreach (var password in backup.Passwords)
+                    if (password is null || !entryIds.Contains(password.EntryId) || !passwords.TryAdd(password.EntryId, password))
+                        throw new InvalidDataException("密码备份包含无效或重复的连接引用。");
+            }
+            else
+            {
+                var data = root.Deserialize(WorkspaceJson.Default.WorkspaceData);
+                entries = data?.Entries ?? throw new InvalidDataException("连接文件为空。");
+                independent = data!.IndependentConnections;
+            }
+            EntryLookup.Validate(entries);
+        }
         catch (JsonException)
         {
             throw new InvalidDataException("JSON 无法作为 ModernRemote 连接文件读取。请检查或重新导出该文件。");
@@ -386,14 +516,20 @@ internal static class ConnectionImport
                 id = Guid.NewGuid();
             ids.Add(entry.Id, id);
         }
-        return entries.Select(entry => entry with
+        return entries.Select(entry =>
         {
-            Id = ids[entry.Id],
-            Parent = entry.Parent is { } parent && ids.TryGetValue(parent, out var mapped) ? mapped : null,
-            Credential = null,
-            RequiresPassword = entry.Credential.HasValue || entry.RequiresPassword,
-            GatewayCredential = null,
-            GatewayRequiresPassword = entry.GatewayCredential.HasValue || entry.GatewayRequiresPassword,
+            var password = passwords.GetValueOrDefault(entry.Id);
+            var imported = entry with
+            {
+                Id = ids[entry.Id],
+                Parent = entry.Parent is { } parent && ids.TryGetValue(parent, out var mapped) ? mapped : null,
+                Credential = null,
+                RequiresPassword = entry.Credential.HasValue || entry.RequiresPassword || password?.Password is not null,
+                GatewayCredential = null,
+                GatewayRequiresPassword = entry.GatewayCredential.HasValue || entry.GatewayRequiresPassword || password?.GatewayPassword is not null,
+                LoadCustomIcon = false,
+            };
+            return new ImportedConnection(imported, password?.Password, password?.GatewayPassword);
         }).ToList();
     }
 

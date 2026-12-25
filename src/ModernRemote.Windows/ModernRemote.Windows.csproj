@@ -15,6 +15,7 @@
   <ItemGroup>
     <PackageReference Include="AwAUI.Desktop.Windows" Version="0.3.16" />
     <PackageReference Include="AwAUI.Controls" Version="0.3.16" />
+    <PackageReference Include="AwAUI.Icons.Lucide" Version="0.3.16" />
     <PackageReference Include="AwAUI.Markup" Version="0.3.16" />
     <AwAUITailwindStylesheet Include="Workspace/workspace.css" />
   </ItemGroup>

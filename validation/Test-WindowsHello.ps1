@@ -7,7 +7,9 @@ param(
     [Parameter(ParameterSetName = 'Locked', Mandatory)]
     [switch]$WhileLocked,
     [Parameter(ParameterSetName = 'Interactive')]
-    [switch]$IncludeClipboard
+    [switch]$IncludeClipboard,
+    [Parameter(ParameterSetName = 'Export', Mandatory)]
+    [switch]$ExportOnly
 )
 
 $ErrorActionPreference = 'Stop'
@@ -93,6 +95,7 @@ $id = [Guid]::NewGuid()
 $synthetic = 'Fixture 口令 ' + [Guid]::NewGuid().ToString('N') + ' '
 $profile = (New-Item -ItemType Directory -Path (Join-Path $PSScriptRoot "../artifacts/hello-test-$($id.ToString('N'))")).FullName
 $config = Join-Path $profile 'connections.json'
+$export = Join-Path $profile 'connections-with-passwords.json'
 $dataDirectory = $env:MODERNREMOTE_DATA_DIR
 $platform = $env:AWAUI_PLATFORM
 $app = $null
@@ -179,6 +182,7 @@ try {
     $app = Start-Process -FilePath $exe -PassThru
     Wait-For { $app.Refresh(); $app.MainWindowHandle -ne 0 } 'the credential test app'
     $window = $app.MainWindowHandle
+    Invoke-Button '添加连接、目录或临时连接'
     Invoke-Button '新建连接'
     Set-Field '显示名称' 'Windows Hello Fixture'
     Invoke-Button '记住新密码'
@@ -188,6 +192,28 @@ try {
     $settings = Get-Content -LiteralPath $config -Raw | ConvertFrom-Json
     if (-not $settings.Entries[0].Credential -or ($settings | ConvertTo-Json -Depth 10).Contains($synthetic)) {
         throw 'The connection did not store the expected Windows credential reference.'
+    }
+    if ($ExportOnly) {
+        $storedConfig = [IO.File]::ReadAllText($config)
+        Invoke-Button '导出'
+        Set-Field 'JSON 文件的完整路径' $export
+        Invoke-Button '包含明文密码'
+        Write-Host '请取消这次明文导出的 Windows Hello 弹窗。'
+        Invoke-Button '验证并导出'
+        Wait-ForGateOutcome { Get-Element '已取消 Windows Hello 验证。' } 'canceled plaintext export'
+        if (Test-Path -LiteralPath $export) { throw 'Canceled export created a file.' }
+
+        Write-Host '请在第二次系统弹窗中输入 PIN 批准导出。'
+        Invoke-Button '验证并导出'
+        Wait-ForGateOutcome { (Test-Path -LiteralPath $export) -and (Get-Element '已导出连接及明文密码。') } 'approved plaintext export'
+        $contents = Get-Content -LiteralPath $export -Raw | ConvertFrom-Json
+        if ($contents.Format -ne 'ModernRemote.PlaintextBackup.v1' -or $contents.Passwords.Count -ne 1 -or
+            $contents.Passwords[0].EntryId -ne $settings.Entries[0].Id -or $contents.Passwords[0].Password -cne $synthetic) {
+            throw 'The approved backup did not contain the matching fixture password.'
+        }
+        if ([IO.File]::ReadAllText($config) -cne $storedConfig) { throw 'The plaintext export modified the active workspace profile.' }
+        Write-Output 'PASS Windows Hello cancellation wrote no file; one PIN approval exported the exact synthetic password'
+        return
     }
     Invoke-Button 'Windows Hello Fixture的更多操作'
     Invoke-Button '编辑'
@@ -229,6 +255,7 @@ try {
     Invoke-Button '关闭窗口'
     if (-not $app.WaitForExit(10000)) { throw 'The credential test app did not close.' }
 } finally {
+    if (Test-Path -LiteralPath $export) { Remove-Item -LiteralPath $export }
     if ($app -and -not $app.HasExited) { Stop-Process -Id $app.Id -ErrorAction SilentlyContinue }
     $env:MODERNREMOTE_DATA_DIR = $dataDirectory
     $env:AWAUI_PLATFORM = $platform

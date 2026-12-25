@@ -14,6 +14,7 @@ internal abstract class RemoteSession(ConnectionTarget target) : IDisposable
 {
     internal ConnectionTarget Target { get; } = target;
     internal abstract nint Handle { get; }
+    internal bool IsViewVisible => Handle != 0 && Native.IsWindowVisible(Handle);
     internal SessionPhase Phase { get; private protected set; }
     internal string? Message { get; private protected set; }
     internal virtual bool AuthenticationPending => false;

@@ -29,6 +29,13 @@
 - 用户的工作流不使用 RD Gateway，未执行网关登录验收。打印机、串口和智能卡没有单独报告结果。
 - 旧包可弹出 Windows Hello PIN，但批准后无法查看或复制。已在同一台解锁的 Windows 桌面复现并验证修复，结果见 [Windows 凭据 API 验证](#windows-凭据-api-验证)。
 
+### 紧凑工作区、独立连接和明文备份
+
+- `ConnectionStoreProbe` 对比迁移前后的有效主机、账号、RDP 选项和凭据引用，验证原配置备份、移动目录后的独立配置，以及明文备份的 ID 重映射、共用凭据读取及凭据缺失时保留原文件。
+- Headless MCP 在 `1180 × 760` 深色工作区核对加号菜单，在 `700 × 520` 浅色工作区核对会话菜单和状态，同一批回归检查 SVG 预设、本地 SVG、回环 HTTP SVG、密码备份取消和重新导入。截图包括 `artifacts/workspace-add-menu-wide.png`、`artifacts/workspace-session-menu-compact.png` 和 `artifacts/workspace-icon-http-compact.png`。
+- 在 NativeAOT 验收包上用回环 xrdp 和 OpenSSH 驱动会话菜单。重新打开已登录的 RDP 和 SSH 时，激活原标签且远端没有新增登录。RDP 初连和重连后，xrdp 均收到标签菜单发送的 `Ctrl+Alt+Del`，使用「将焦点移入会话」后普通按键进入远端。通过会话菜单关闭后，核对了独立关闭及进程清理。日志为 `artifacts/modernremote-independent-followup-native.log`。
+- 在解锁 Windows 11 x64 桌面用 `Test-WindowsHello.ps1 -ExportOnly` 操作合成密码。用户取消第一次 Windows Hello，未生成文件。第二次用 PIN 批准后，JSON 只写到选定的独立路径，脚本读回的合成密码与原值一致，活动配置文件字节相同。脚本清理了备份文件和合成凭据。
+
 ## Windows x64 验证包
 
 在 Windows 11 x64 上用 .NET SDK `11.0.101` 运行 `pwsh -NoProfile -File build/Build-WindowsPackage.ps1`。生成的 `artifacts/ModernRemote-win-x64-validation.zip` 包含 .NET NativeAOT 主程序、上游签名的 PuTTYNG `v0.85.0.1x64`、构建信息和第三方许可。通过发布资产的 SHA-256 固定终端版本。PuTTYNG 导入 `vcruntime140.dll`，包内从 Visual Studio 的可再分发目录随附该 x64 DLL。另用错误的二进制复验，打包器拒绝输入且已生成的 ZIP 摘要保持一致。 [PuTTYNG 上游发布](https://github.com/mRemoteNG/PuTTYNG/releases/tag/v0.85.0.1x64) · [.NET NativeAOT 发布](https://learn.microsoft.com/en-us/dotnet/core/deploying/native-aot/index) · [Visual C++ 应用本地部署](https://learn.microsoft.com/en-us/cpp/windows/redistributing-visual-cpp-files)

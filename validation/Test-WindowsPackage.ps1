@@ -368,8 +368,14 @@ function Test-WindowCaption {
     Invoke-Button '最小化'
     Wait-For { [PackageTestWindows]::IsIconic($window) } 'minimization via the title bar button'
     if (-not [PackageTestWindows]::RestoreWindow($window)) { throw 'Could not restore the minimized package window.' }
-    Wait-For { -not [PackageTestWindows]::IsIconic($window) -and (Has-Label '新建连接') } 'the workspace after minimizing'
+    Wait-For { -not [PackageTestWindows]::IsIconic($window) -and (Has-Label '添加连接、目录或临时连接') } 'the workspace after minimizing'
     Write-Output "PASS native caption and resize hits, double-click maximize and restore, and caption buttons at $([PackageTestWindows]::GetDpiForWindow($window)) DPI"
+}
+
+function Get-SessionCount {
+    $root = [Windows.Automation.AutomationElement]::FromHandle($window)
+    @($root.FindAll('Descendants', [Windows.Automation.Condition]::TrueCondition) |
+        Where-Object { $_.Current.ControlType -eq [Windows.Automation.ControlType]::Button -and $_.Current.Name -like '*的会话操作' }).Count
 }
 
 function Find-TreeConnection([string]$name) {
@@ -388,12 +394,34 @@ function Invoke-TreeAction([string]$name, [string]$action, [switch]$RightClick) 
     } else {
         Invoke-Button "${name}的更多操作"
     }
+    Invoke-MenuItem $action
+}
+
+function Find-MenuItem([string]$action) {
     $filter = [Windows.Automation.AndCondition]::new(
         [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, $action),
         [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::MenuItem))
     $element = [Windows.Automation.AutomationElement]::FromHandle($window)
-    Wait-For { $element.FindFirst('Descendants', $filter) } "the $action menu item for $name"
-    $element.FindFirst('Descendants', $filter).GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+    $element.FindFirst('Descendants', $filter)
+}
+
+function Invoke-MenuItem([string]$action) {
+    Wait-For { ($item = Find-MenuItem $action) -and $item.Current.IsEnabled } "the $action menu item"
+    (Find-MenuItem $action).GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+}
+
+function Invoke-SessionAction([string]$tab, [string]$action, [switch]$RightClick) {
+    if ($RightClick) {
+        $element = Find-Buttons $tab | Select-Object -First 1
+        if (-not $element) { throw "Missing session tab $tab." }
+        $box = $element.Current.BoundingRectangle
+        if ($box.IsEmpty -or -not [PackageTestWindows]::RightClick($window, [int]($box.Left + $box.Width / 2), [int]($box.Top + $box.Height / 2))) {
+            throw "Could not right-click the session tab for $tab."
+        }
+    } else {
+        Invoke-Button "${tab}的会话操作"
+    }
+    Invoke-MenuItem $action
 }
 
 function Open-TreeConnection([string]$name) {
@@ -590,17 +618,25 @@ function Get-RdpKeyEvents {
 function Test-RdpShortcut([string]$stage) {
     $shortcut = '发送 Ctrl+Alt+Del 到远程会话'
     if ($stage -eq 'initial') {
-        if (Find-Buttons $shortcut) { throw 'The SSH tab exposed the RDP-only shortcut.' }
+        Invoke-Button 'SSH · Fixture SSH的会话操作'
+        Wait-For { Find-MenuItem '重连' } 'the SSH session menu'
+        if (Find-MenuItem $shortcut) { throw 'The SSH tab exposed the RDP-only shortcut.' }
         Invoke-Button 'RDP · Fixture RDP'
     }
-    Wait-For {
-        (Find-Buttons $shortcut | Where-Object { $_.Current.IsEnabled }) -and -not [PackageTestWindows]::HasVisibleChild($window, $ssh.Id)
-    } 'the active RDP tab and enabled shortcut'
     Wait-For { (Read-RdpKeyLog) -match 'Virtual core keyboard' } 'the Xorg keyboard recorder'
 
     $start = @(Get-RdpKeyEvents).Count
-    Invoke-Button $shortcut
-    Wait-For { Has-Label '已向当前会话发送 Ctrl+Alt+Del' } 'the workspace shortcut feedback'
+    Invoke-SessionAction 'RDP · Fixture RDP' $shortcut -RightClick:($stage -eq 'initial')
+    try {
+        Wait-For {
+            $errorNotice = Has-Label 'RDP 控件无法发送'
+            if ($errorNotice) { throw $errorNotice }
+            Has-Label '已向当前会话发送 Ctrl+Alt+Del'
+        } 'the workspace shortcut feedback' 8
+    } catch {
+        Write-Output "RDP shortcut state · viewport $([PackageTestWindows]::RdpViewportSize($window)) · status $(Has-Label "127.0.0.1:$rdpPort ·") · menu open $([bool](Find-MenuItem $shortcut))"
+        throw
+    }
     $expected = '(?<!\S)Press37 Press64 (?:Release107 )?Press107 Release107 Release64 Release37(?!\S)'
     Wait-For {
         $shortcutEvents = Get-RdpKeyEvents | Select-Object -Skip $start | Where-Object { $_ -match '^(?:Press|Release)(?:37|64|107)$' }
@@ -608,7 +644,7 @@ function Test-RdpShortcut([string]$stage) {
     } "Ctrl+Alt+Delete press and release in the RDP session ($stage)"
     Write-Output "PASS xorgxrdp received Ctrl+Alt+Delete on the active tab ($stage)"
 
-    Invoke-Button '焦点'
+    Invoke-SessionAction 'RDP · Fixture RDP' '将焦点移入会话'
     Wait-For { [PackageTestWindows]::FindFocusedRdpInput($window) -ne [IntPtr]::Zero } 'focus in the RDP input child'
     $start = @(Get-RdpKeyEvents).Count
     if (-not [PackageTestWindows]::SendFocusedRdpProbeKey($window)) { throw 'The focused RDP window did not accept the test key.' }
@@ -618,7 +654,7 @@ function Test-RdpShortcut([string]$stage) {
     Write-Output "PASS the focused RDP input window forwarded an ordinary key to xorgxrdp ($stage)"
 
     Invoke-Button 'SSH · Fixture SSH'
-    Wait-For { [PackageTestWindows]::HasVisibleChild($window, $ssh.Id) -and -not (Find-Buttons $shortcut) } 'the original SSH tab without the RDP shortcut'
+    Wait-For { [PackageTestWindows]::HasVisibleChild($window, $ssh.Id) } 'the original SSH tab'
     if ((Get-SshCount) -ne 1) { throw 'The RDP keyboard test reconnected the original SSH session.' }
 }
 function Get-SshCount { [int](Use-Docker exec $fixture sh -c 'wc -l < /home/probe/shell.log') }
@@ -672,7 +708,7 @@ function Open-InactiveSshTab([string]$name, [int]$port) {
 
 function Test-SshFailure([string]$name, [int]$port) {
     $failed = Open-InactiveSshTab $name $port
-    Invoke-Button '关闭会话' (@(Find-Buttons '关闭会话').Count - 1)
+    Invoke-SessionAction "SSH · $name" '关闭会话'
     Wait-For { $failed.HasExited -and [PackageTestWindows]::HasVisibleChild($window, $ssh.Id) } "the original terminal after closing $name"
     if ((Get-SshCount) -ne 1) { throw "$name established another shell or restarted the original session." }
     Write-Output "PASS $name retained its terminal for error details and left the existing SSH session running"
@@ -680,7 +716,7 @@ function Test-SshFailure([string]$name, [int]$port) {
 
 function Test-SshCredentialRecovery {
     $failed = Open-InactiveSshTab 'Rejected SSH' $sshPort
-    $tabCount = @(Find-Buttons '关闭会话').Count
+    $tabCount = (Get-SessionCount)
     if (-not [PackageTestWindows]::CredentialExists($rejectedCredentialName)) {
         throw 'The original fixture credential is missing before the recovery test.'
     }
@@ -709,16 +745,16 @@ function Test-SshCredentialRecovery {
         throw 'Credential Manager did not replace the synthetic password entry.'
     }
 
-    Invoke-Button '重连'
+    Invoke-SessionAction 'SSH · Rejected SSH' '重连'
     Wait-For { $failed.HasExited -and (Has-Label "127.0.0.1:$sshPort · 终端已打开") -and (Get-SshCount) -eq 2 } 'a successful SSH login from the existing tab'
-    if (@(Find-Buttons '关闭会话').Count -ne $tabCount -or @(Find-Buttons 'SSH · Rejected SSH').Count -ne 1) {
+    if ((Get-SessionCount) -ne $tabCount -or @(Find-Buttons 'SSH · Rejected SSH').Count -ne 1) {
         throw 'SSH credential recovery replaced or duplicated the tab.'
     }
     $recovered = Get-OtherSshProcess
     $recoveredPty = Get-SshPtys | Select-Object -Last 1
     if (-not $recovered -or $recoveredPty -eq $initialPty) { throw 'The recovered SSH session did not get an independent terminal.' }
     Test-TerminalText $recovered $recoveredPty 'recovered-credential'
-    Invoke-Button '关闭会话' ($tabCount - 1)
+    Invoke-SessionAction 'SSH · Rejected SSH' '关闭会话'
     Wait-For { $recovered.HasExited -and [PackageTestWindows]::HasVisibleChild($window, $ssh.Id) } 'the original SSH session after closing the recovered tab'
     Test-TerminalText $ssh $initialPty 'after-credential-recovery'
     Invoke-Button 'RDP · Fixture RDP'
@@ -817,7 +853,7 @@ function Test-LegacyTerminal([string]$protocol, [Net.Sockets.TcpListener]$listen
             throw 'The raw connection sent framing before the typed text.'
         }
         $nativeTerminal = Get-Process -Id $terminalChild.ProcessId
-        Invoke-Button '关闭会话' (@(Find-Buttons '关闭会话').Count - 1)
+        Invoke-SessionAction "$protocol · $name" '关闭会话'
         Wait-For { $nativeTerminal.HasExited } "$protocol window and process cleanup"
         Wait-For { [PackageTestWindows]::HasVisibleChild($window, $ssh.Id) } 'the same SSH terminal after closing the legacy tab'
         Write-Output "PASS $protocol wire protocol, embedded terminal input, and independent cleanup"
@@ -953,7 +989,7 @@ try {
     Wait-For { $app.Refresh(); $app.MainWindowHandle -ne 0 } 'the unpacked ModernRemote window'
     $window = $app.MainWindowHandle
     $root = [Windows.Automation.AutomationElement]::FromHandle($window)
-    Wait-For { Has-Label '新建连接' } 'the workspace'
+    Wait-For { Has-Label '添加连接、目录或临时连接' } 'the workspace'
     $clock.Stop()
     Write-MemorySample 'empty'
     Test-WindowCaption
@@ -997,7 +1033,7 @@ try {
         if (-not $reason -or -not $protocol) { throw 'Missing RDP disconnect or TLS/NLA negotiation diagnostics.' }
         Write-Output "PASS untrusted RDP refused before login ($reason)"
         Write-Output $protocol
-        Invoke-Button '关闭会话'
+        Invoke-SessionAction 'RDP · Fixture RDP' '关闭会话'
         Invoke-TreeAction 'Default RDP' '打开'
         $warning = 'Do you want to connect|是否仍要连接|仍然连接'
         Wait-For { Find-CertificateDialog $warning } 'the default policy to warn about the untrusted certificate'
@@ -1008,7 +1044,7 @@ try {
         Wait-For { Has-Label "127.0.0.1:$rdpPort · 连接失败" } 'the canceled connection under the default policy'
         if ((Get-RdpCount) -ne 0) { throw 'RDP reached the server login without certificate approval.' }
         Write-Output 'PASS default RDP prompts for an untrusted certificate and does not log in when canceled'
-        Invoke-Button '关闭会话'
+        Invoke-SessionAction 'RDP · Default RDP' '关闭会话'
     } else {
         Wait-ForFixtureRdpLogin 'the xrdp session' 1
         Write-MemorySample 'rdp'
@@ -1045,7 +1081,7 @@ try {
         }
         Open-TreeConnection 'Exiting SSH'
         Wait-For { (Has-Label "127.0.0.1:$refusedPort · 连接失败") -and (Has-Label 'SSH 终端异常退出（1）。') } 'the failing PuTTY process and its exit code'
-        Invoke-Button '关闭会话' (@(Find-Buttons '关闭会话').Count - 1)
+        Invoke-SessionAction 'SSH · Exiting SSH' '关闭会话'
         Wait-For { [PackageTestWindows]::HasVisibleChild($window, $ssh.Id) } 'the original terminal after the other process exits'
         Write-Output 'PASS a failing PuTTY process with CloseOnExit enabled exposed exit code 1'
         Test-TerminalText $ssh $initialPty 'after-ssh-failures'
@@ -1112,21 +1148,11 @@ try {
         Test-TerminalText $secondSsh $secondPty 'second'
         Write-Output 'PASS duplicated SSH connection authenticated with its existing credential reference'
 
-        function Find-ActiveCloseButton {
-            $tab = Find-Buttons "SSH · $copyName" | Select-Object -First 1
-            $quick = Find-Buttons '＋ 临时连接' | Select-Object -First 1
-            if (-not $tab -or -not $quick -or $tab.Current.IsOffscreen) { return }
-            $tabBounds = $tab.Current.BoundingRectangle
-            $right = $quick.Current.BoundingRectangle.Left
-            Find-Buttons '关闭会话' | Where-Object {
-                $bounds = $_.Current.BoundingRectangle
-                -not $_.Current.IsOffscreen -and $bounds.Left -ge ($tabBounds.Right - 1) -and $bounds.Right -lt $right
-            } | Select-Object -First 1
-        }
-
-        Wait-For { Find-ActiveCloseButton } 'the active session and its close button inside the narrow strip'
-        $close = Find-ActiveCloseButton
-        $close.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+        Wait-For {
+            $button = Find-Buttons "SSH · ${copyName}的会话操作" | Select-Object -First 1
+            $button -and -not $button.Current.IsOffscreen
+        } 'the active tab menu inside the narrow strip'
+        Invoke-SessionAction "SSH · $copyName" '关闭会话'
         Wait-For { $secondSsh.HasExited -and [PackageTestWindows]::HasVisibleChild($window, $ssh.Id) } 'the original SSH terminal to return'
         if ((Get-SshCount) -ne 2) { throw 'Restoring the original terminal restarted an SSH session.' }
         Test-TerminalText $ssh $initialPty 'restored'
@@ -1137,15 +1163,22 @@ try {
         if ($VerifyTerminalCrashCleanup) { Test-TerminalCrashCleanup }
         return
     }
+    Invoke-TreeAction 'Fixture RDP' '打开'
+    Wait-For { (Has-Label "127.0.0.1:$rdpPort · 已连接") -and [PackageTestWindows]::RdpViewportSize($window) } 'reopening the saved RDP activates the same tab'
+    Invoke-TreeAction 'Fixture SSH' '打开'
+    Wait-For { [PackageTestWindows]::HasVisibleChild($window, $ssh.Id) } 'reopening saved SSH restores its original terminal'
+    if ((Get-SessionCount) -ne 2 -or (Get-RdpCount) -ne 1 -or (Get-SshCount) -ne 1) { throw 'Reopening a saved entry duplicated its session.' }
+    Write-Output 'PASS opening already connected RDP and SSH entries activated their original tabs without new logins'
     Write-MemorySample 'rdp+ssh'
     Write-Output 'PASS native dual session, saved terminal settings, app-local PuTTYNG and Visual C++ runtime'
     if ($VerifyRdpKeyboard) { Test-RdpShortcut 'initial' }
 
-    Invoke-Button '全屏'
-    Wait-For { Has-Label '退出全屏' } 'fullscreen'
-    Invoke-Button '退出全屏'
-    Wait-For { (Has-Label '新建连接') -and [PackageTestWindows]::HasVisibleChild($window, $ssh.Id) } 'the restored terminal'
-    Invoke-Button '＋ 临时连接'
+    Invoke-SessionAction 'SSH · Fixture SSH' '全屏'
+    Wait-For { -not (Has-Label '添加连接、目录或临时连接') } 'fullscreen'
+    Invoke-SessionAction 'SSH · Fixture SSH' '退出全屏'
+    Wait-For { (Has-Label '添加连接、目录或临时连接') -and [PackageTestWindows]::HasVisibleChild($window, $ssh.Id) } 'the restored terminal'
+    Invoke-Button '添加连接、目录或临时连接'
+    Invoke-MenuItem '临时连接'
     Wait-For { (Has-Label '主机地址，可附加端口') -and -not [PackageTestWindows]::HasVisibleChild($window, $ssh.Id) } 'the dialog above the terminal'
     Invoke-Button '取消'
     Wait-For { [PackageTestWindows]::HasVisibleChild($window, $ssh.Id) } 'the terminal after canceling the dialog'
@@ -1162,11 +1195,11 @@ try {
     Invoke-TreeAction 'Refused RDP' '打开'
     Wait-For { Has-Label "127.0.0.1:$refusedPort · 连接失败" } 'connection failure against a closed loopback port'
     Wait-For { Has-Label 'RDP 连接已断开（' } 'the failed session diagnostics'
-    Invoke-Button '关闭会话' 2
+    Invoke-SessionAction 'RDP · Refused RDP' '关闭会话'
     Invoke-Button 'RDP · Fixture RDP'
     Use-Docker exec $fixture pkill -TERM -x -P 1 xrdp
     Wait-For { Has-Label "127.0.0.1:$rdpPort · 已关闭" } 'the server-initiated RDP disconnect'
-    Invoke-Button '重连'
+    Invoke-SessionAction 'RDP · Fixture RDP' '重连'
     Wait-ForFixtureRdpLogin 'the RDP reconnect' 2
     if ($ssh.HasExited -or (Get-SshCount) -ne 1) { throw 'RDP reconnection disrupted SSH.' }
     if ($VerifyRdpDrives) { Test-RdpDriveRedirection 'reconnect' }
@@ -1175,7 +1208,7 @@ try {
         Read-RdpKeyLog | Set-Content -LiteralPath (Join-Path $work 'rdp-key-events.log') -Encoding utf8
     }
     if ($VerifySshFailure) { Test-SshCredentialRecovery }
-    Invoke-Button '关闭会话' 0
+    Invoke-SessionAction 'RDP · Fixture RDP' '关闭会话'
     Wait-For { -not (Has-Label 'RDP · Fixture RDP') } 'RDP tab cleanup'
     Wait-For { Use-Docker exec $fixture sh -c 'pgrep -x -P 1 xrdp > /dev/null || echo closed' } 'the RDP server connection to close'
     if ($VerifyRdpIdle) {

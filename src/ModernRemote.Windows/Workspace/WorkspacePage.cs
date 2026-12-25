@@ -31,6 +31,8 @@ public sealed partial class WorkspacePage
     private string _notice = "";
     private string? _fileAction;
     private string _filePath = "";
+    private bool _plaintextExport;
+    private CancellationTokenSource? _exportVerification;
     private ImportResult? _importResult;
     private string _putty;
     private bool _settings;
@@ -40,7 +42,7 @@ public sealed partial class WorkspacePage
         _window = window;
         _preview = preview;
         _store = new(Environment.GetEnvironmentVariable("MODERNREMOTE_DATA_DIR")
-            ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ModernRemote"));
+            ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ModernRemote"), independent: true);
         _credentials = preview ? new PreviewCredentials() : new WindowsCredentials(() => Owner);
         _putty = "";
         if (preview)
@@ -48,7 +50,7 @@ public sealed partial class WorkspacePage
             var group = new ConnectionEntry(Guid.NewGuid(), null, true, "开发环境");
             _data = new([group,
                 new(Guid.NewGuid(), group.Id, false, "Windows 工作站") { Protocol = "RDP", Host = "desktop.example.test" },
-                new(Guid.NewGuid(), group.Id, false, "部署服务器") { Protocol = "SSH", Host = "ssh.example.test", User = "deploy" }]);
+                new(Guid.NewGuid(), group.Id, false, "部署服务器") { Protocol = "SSH", Host = "ssh.example.test", User = "deploy" }]) { IndependentConnections = true };
             return;
         }
 
@@ -60,10 +62,10 @@ public sealed partial class WorkspacePage
         }
         catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or System.Text.Json.JsonException)
         {
-            _data = new([]);
+            _data = new([]) { IndependentConnections = true };
             var recovery = Path.Combine(Path.GetTempPath(), $"ModernRemote-recovery-{Guid.NewGuid():N}");
             _notice = $"连接文件读取失败。{e.Message} 本次修改会保存到 {recovery}。";
-            _store = new(recovery);
+            _store = new(recovery, independent: true);
         }
         _putty = Environment.GetEnvironmentVariable("MODERNREMOTE_PUTTYNG") ?? _data.PuttyPath ?? "";
     }
@@ -160,6 +162,10 @@ public sealed partial class WorkspacePage
         _draft = null;
         _deletion = null;
         _fileAction = null;
+        if (_exportVerification is not null && _notice == VerificationPending)
+            _notice = "";
+        _exportVerification?.Cancel();
+        _plaintextExport = false;
         _importResult = null;
         _settings = false;
         _quickDialog = false;
@@ -271,7 +277,7 @@ public sealed partial class WorkspacePage
             var fileType = new FilePickerFileType(import ? "连接文件" : "ModernRemote 连接文件");
             foreach (var pattern in import ? new[] { "*.xml", "*.csv", "*.json" } : new[] { "*.json" })
                 fileType.Patterns.Add(pattern);
-            var options = new FilePickerOptions { Title = action + "连接", SuggestedFileName = import ? null : "connections.json" };
+            var options = new FilePickerOptions { Title = action + "连接", SuggestedFileName = import ? null : _plaintextExport ? "connections-with-passwords.json" : "connections.json" };
             options.FileTypes.Add(fileType);
             var file = import ? await storage.OpenFileAsync(options) : await storage.SaveFileAsync(options);
             OnUi(() =>
@@ -301,6 +307,62 @@ public sealed partial class WorkspacePage
         CloseDialog();
     }
 
+    private void ConfirmFileAction()
+    {
+        if (_exportVerification is not null)
+            return;
+        if (_fileAction == "导出" && _plaintextExport)
+            _ = ExportPasswordsAsync();
+        else
+            Perform(RunFileAction);
+    }
+
+    private void TogglePlaintextExport()
+    {
+        _plaintextExport = !_plaintextExport;
+        _notice = "";
+    }
+
+    private async Task ExportPasswordsAsync()
+    {
+        string? path = null;
+        Perform(() => path = _store.ExportDestination(_filePath.Trim()));
+        if (path is null)
+            return;
+        var request = new CancellationTokenSource();
+        _exportVerification = request;
+        _notice = VerificationPending;
+        Refresh();
+        var (result, failure) = await RequestCredentialVerification("导出连接及明文密码", request.Token).ConfigureAwait(false);
+
+        OnUi(() =>
+        {
+            var canceled = request.IsCancellationRequested;
+            _exportVerification = null;
+            request.Dispose();
+            if (_closed)
+                return;
+            Perform(() =>
+            {
+                if (canceled || _fileAction != "导出" || !_plaintextExport)
+                    return;
+                if (result != CredentialVerification.Verified)
+                {
+                    _notice = failure ?? VerificationMessage(result);
+                    return;
+                }
+                if (_window.WindowState == WindowState.Minimized)
+                {
+                    _notice = "请还原窗口，再操作一次。";
+                    return;
+                }
+                _store.ExportWithPasswords(path, _data, _credentials.Read);
+                CloseDialog();
+                _notice = "已导出连接及明文密码。";
+            });
+        });
+    }
+
     private void ImportConnections(string path)
     {
         var ids = _data.Entries.Select(item => item.Id);
@@ -308,16 +370,17 @@ public sealed partial class WorkspacePage
         var extension = Path.GetExtension(path).ToLowerInvariant();
         int migratedPasswords = 0;
         List<ConnectionEntry> entries;
-        if (extension == ".csv")
+        if (extension is ".csv" or ".json")
         {
-            (entries, migratedPasswords) = ImportCsv(ConnectionCsv.Read(path, ids, diagnostics));
+            var independent = false;
+            var imported = extension == ".csv" ? ConnectionCsv.Read(path, ids, diagnostics) : ConnectionImport.ReadModernWithPasswords(path, ids, out independent);
+            (entries, migratedPasswords) = ImportSavedConnections(imported, independent);
         }
         else
         {
             entries = extension switch
             {
-                ".xml" => ConnectionImport.Read(path, ids, diagnostics),
-                ".json" => ConnectionImport.ReadModern(path, ids),
+                ".xml" => ConnectionStore.Materialize(ConnectionImport.Read(path, ids, diagnostics)),
                 _ => throw new InvalidDataException("请选择 XML、CSV 或 JSON 连接文件。"),
             };
             Commit(_data with { Entries = [.. _data.Entries, .. entries] });
@@ -330,7 +393,7 @@ public sealed partial class WorkspacePage
             _importResult = result;
     }
 
-    private (List<ConnectionEntry> Entries, int MigratedPasswords) ImportCsv(List<CsvConnection> imported)
+    private (List<ConnectionEntry> Entries, int MigratedPasswords) ImportSavedConnections(List<ImportedConnection> imported, bool independent)
     {
         var stored = new List<Guid>();
         var items = new List<ConnectionEntry>();
@@ -359,6 +422,8 @@ public sealed partial class WorkspacePage
                 }
                 items.Add(entry);
             }
+            if (!independent)
+                items = ConnectionStore.Materialize(items);
             Commit(_data with { Entries = [.. _data.Entries, .. items] });
         }
         catch
@@ -375,7 +440,7 @@ public sealed partial class WorkspacePage
         var summary = $"导入 {entries.Count} 项。";
         if (migratedPasswords != 0)
             summary += $"已迁移 {migratedPasswords} 个密码。";
-        var connections = entries.Where(entry => !entry.Folder).Select(entry => ConnectionStore.Resolve(entry, entries)).ToList();
+        var connections = entries.Where(entry => !entry.Folder).Select(ConnectionStore.ResolveDirect).ToList();
         var details = new List<string>();
         var needsPassword = connections.Where(target => target.RequiresPassword && !ConnectionTarget.IsPlaintextTerminal(target.Protocol)).ToList();
         if (needsPassword.Count != 0)
@@ -418,6 +483,12 @@ public sealed partial class WorkspacePage
 
     private void Connect(ConnectionTarget target, Guid? entryId = null)
     {
+        if (entryId is { } saved && _sessions.Find(tab => tab.EntryId == saved) is { } existing)
+        {
+            ActivateTab(existing);
+            _notice = "";
+            return;
+        }
         var session = CreateSession(target);
         var tab = new OpenSession(Guid.NewGuid(), session, entryId);
         _sessions.Add(tab);
@@ -474,6 +545,8 @@ public sealed partial class WorkspacePage
         var index = _sessions.IndexOf(tab);
         if (index < 0)
             return;
+        if (_sessionMenu == tab.Id)
+            _sessionMenu = null;
         _sessions.RemoveAt(index);
         if (_active == tab.Id)
             _active = _sessions.Count == 0 ? null : _sessions[Math.Min(index, _sessions.Count - 1)].Id;
@@ -498,6 +571,7 @@ public sealed partial class WorkspacePage
     {
         if (_closed)
             return;
+        CompleteSessionMenuAction();
         var changed = false;
         foreach (var tab in _sessions.ToArray())
         {
@@ -521,7 +595,7 @@ public sealed partial class WorkspacePage
 
     private sealed record OpenSession(Guid Id, RemoteSession Session, Guid? EntryId);
 
-    private enum PasswordChoice { Original, Inherit, Ignore }
+    private enum PasswordChoice { Original, Remove }
 
     private sealed class ConnectionDraft(ConnectionEntry entry)
     {
@@ -529,6 +603,8 @@ public sealed partial class WorkspacePage
         internal Guid? Parent = entry.Parent;
         internal string Name = entry.Name, Port = entry.Port?.ToString() ?? "", Password = "";
         internal string? Description = entry.Description, UserField = entry.UserField;
+        internal string? Icon = entry.Icon;
+        internal bool LoadCustomIcon = entry.LoadCustomIcon;
         internal string? Protocol = entry.Protocol, Host = entry.Host, User = entry.User, Domain = entry.Domain,
             Gateway = entry.Gateway, SshHostKey = entry.SshHostKey, GatewayUser = entry.GatewayUser, GatewayDomain = entry.GatewayDomain;
         internal string? PuttySession = entry.PuttySession;
@@ -549,6 +625,7 @@ public sealed partial class WorkspacePage
         internal string? DriveLetters = entry.RedirectDriveLetters;
         internal bool Advanced, ChoosingParent, EditingRdpLoadBalanceInfo, EditingRdpPerformance;
         internal bool EditingMetadata;
+        internal bool EditingIcon;
         internal bool ChoosingProtocol;
         internal bool RememberPassword;
         internal PasswordChoice PasswordSource;
@@ -571,6 +648,8 @@ public sealed partial class WorkspacePage
                 throw new ArgumentException($"请输入单行 RDP 负载均衡令牌，最多 {RdpRoutingToken.MaxBytes} 个 UTF-8 字节。");
             if (DriveLetters is not null && entry.RedirectDriveLetters is null)
                 throw new ArgumentException(InvalidRdpDriveLetters);
+            if (entry.LoadCustomIcon && entry.Icon is { } custom && !ConnectionIcons.IsCustomLocation(custom))
+                throw new ArgumentException("请输入本地图片的完整路径或 HTTP / HTTPS 图片地址。");
             return entry;
         }
 
@@ -578,6 +657,8 @@ public sealed partial class WorkspacePage
             {
                 Name = Name.Trim(), Parent = Parent, Protocol = Protocol, Host = Host?.Trim(), Port = ParsePort(),
                 Description = Description, UserField = UserField,
+                Icon = Entry.Folder || string.IsNullOrWhiteSpace(Icon) ? null : Icon.Trim(),
+                LoadCustomIcon = !Entry.Folder && LoadCustomIcon && !string.IsNullOrWhiteSpace(Icon) && !ConnectionIcons.IsPreset(Icon),
                 User = User?.Trim(), Domain = Domain?.Trim(), Gateway = Gateway?.Trim(), GatewayMode = GatewayMode,
                 RdpDisplay = DisplayMode switch
                 {
@@ -596,8 +677,7 @@ public sealed partial class WorkspacePage
                 GatewayAuthentication = GatewayAuthentication, GatewayUser = GatewayUser?.Trim(), GatewayDomain = GatewayDomain?.Trim(),
                 GatewayCredential = GatewayPasswordSource == PasswordChoice.Original ? Entry.GatewayCredential : null,
                 GatewayRequiresPassword = GatewayPasswordSource == PasswordChoice.Original && Entry.GatewayRequiresPassword,
-                IgnoreInheritedGatewayPassword = GatewayPasswordSource == PasswordChoice.Ignore
-                    || GatewayPasswordSource == PasswordChoice.Original && Entry.IgnoreInheritedGatewayPassword,
+                IgnoreInheritedGatewayPassword = false,
                 SshHostKey = SshHostKey?.Trim(), PuttySession = ConnectionImport.ReadPuttySession(PuttySession),
                 RedirectClipboard = Clipboard, RedirectDrives = Drives,
                 RedirectDriveLetters = DriveLetters is { } letters ? RdpDriveSelection.Normalize(letters) : null,
@@ -605,7 +685,7 @@ public sealed partial class WorkspacePage
                 RedirectKeys = Keys,
                 Credential = PasswordSource == PasswordChoice.Original ? Entry.Credential : null,
                 RequiresPassword = PasswordSource == PasswordChoice.Original && Entry.RequiresPassword,
-                IgnoreInheritedPassword = PasswordSource == PasswordChoice.Ignore || PasswordSource == PasswordChoice.Original && Entry.IgnoreInheritedPassword,
+                IgnoreInheritedPassword = false,
             };
 
         private int? ParsePort() => int.TryParse(Port, out var number) && number is > 0 and <= 65535 ? number : null;

@@ -2,11 +2,11 @@ using Microsoft.VisualBasic.FileIO;
 
 namespace ModernRemote.Storage;
 
-internal sealed record CsvConnection(ConnectionEntry Entry, string? Password, string? GatewayPassword);
+internal sealed record ImportedConnection(ConnectionEntry Entry, string? Password, string? GatewayPassword);
 
 internal static class ConnectionCsv
 {
-    internal static List<CsvConnection> Read(string path, IEnumerable<Guid> existing, ImportDiagnostics? diagnostics = null)
+    internal static List<ImportedConnection> Read(string path, IEnumerable<Guid> existing, ImportDiagnostics? diagnostics = null)
     {
         using var source = File.OpenRead(path);
         if (source.Length > 16_000_000)
@@ -32,7 +32,7 @@ internal static class ConnectionCsv
 
         var used = existing.ToHashSet();
         var map = new Dictionary<string, Guid>(StringComparer.OrdinalIgnoreCase);
-        var rows = new List<(CsvConnection Item, string? Parent)>();
+        var rows = new List<(ImportedConnection Item, string? Parent)>();
         while (!csv.EndOfData)
         {
             var line = csv.LineNumber;
@@ -102,7 +102,7 @@ internal static class ConnectionCsv
         if (rows.Count == 0)
             throw new InvalidDataException("CSV 没有可导入的连接或目录。");
         var folderIds = rows.Where(row => row.Item.Entry.Folder).Select(row => row.Item.Entry.Id).ToHashSet();
-        var result = new List<CsvConnection>(rows.Count);
+        var result = new List<ImportedConnection>(rows.Count);
         foreach (var row in rows)
         {
             if (row.Parent is { Length: > 0 } parent && map.TryGetValue(parent, out var id))

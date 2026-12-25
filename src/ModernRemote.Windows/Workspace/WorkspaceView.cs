@@ -1,5 +1,7 @@
 using AwAUI.Platform;
 using AwAUI.UI;
+using AwAUI.Icons.Lucide;
+using AwAUI.Svg;
 using ModernRemote.Sessions;
 using ModernRemote.Storage;
 
@@ -13,6 +15,8 @@ public sealed partial class WorkspacePage
     private static readonly KeyGesture DuplicateConnectionGesture = KeyGesture.Parse("Mod+D");
     private readonly Ref<Element> _sessionTabs = new();
     private Guid? _treeMenu;
+    private Guid? _sessionMenu;
+    private (OpenSession Tab, Action Action)? _sessionAfterMenu;
     private (Guid? Active, float ViewportWidth, float ContentWidth) _tabLayout;
 
     protected override void OnMount()
@@ -28,11 +32,12 @@ public sealed partial class WorkspacePage
     }
 
     private string SidebarWidthStyle => $"width: {_data.SidebarWidth}px";
+    private static Node CreateMenuIcon => new AwAUI.UI.Svg(LucideIcons.Plus) { Class = "h-4 w-4" };
     private ConnectionEntry? SelectedEntry => _data.Entries.Find(entry => entry.Id == _selected);
     private string PlaceholderTitle => Active?.Session.Target.Name ?? SelectedEntry?.Name ?? "打开远程连接";
     private string PlaceholderDetails => Active is { } active
         ? active.Session.Message ?? $"{Status(active.Session.Phase)} · {active.Session.Target.Protocol}"
-        : SelectedEntry is { Folder: false } selected ? ConnectionStore.Resolve(selected, _data.Entries).Host
+        : SelectedEntry is { Folder: false } selected ? ConnectionStore.ResolveDirect(selected).Host
         : "从左侧选择连接，或打开临时连接。";
     private string WorkspaceNotice => _notice.Length == 0 || _draft is not null
         ? $"{_data.Entries.Count(entry => !entry.Folder)} 个已保存连接" : _notice;
@@ -45,41 +50,46 @@ public sealed partial class WorkspacePage
         var children = _data.Entries.ToLookup(entry => entry.Parent);
         var matches = new Dictionary<Guid, bool>();
 
-        bool Matches(ConnectionEntry entry, SearchFields fields)
+        bool Matches(ConnectionEntry entry)
         {
             if (!matches.TryGetValue(entry.Id, out var found))
             {
                 found = _search.Length == 0 || entry.Name.Contains(_search, StringComparison.OrdinalIgnoreCase)
-                    || fields.Host.Contains(_search, StringComparison.OrdinalIgnoreCase)
-                    || fields.Description.Contains(_search, StringComparison.OrdinalIgnoreCase)
-                    || fields.UserField.Contains(_search, StringComparison.OrdinalIgnoreCase)
-                    || (entry.Folder && children[entry.Id].Any(child => Matches(child, fields.For(child))));
+                    || entry.Host?.Contains(_search, StringComparison.OrdinalIgnoreCase) == true
+                    || entry.Description?.Contains(_search, StringComparison.OrdinalIgnoreCase) == true
+                    || entry.UserField?.Contains(_search, StringComparison.OrdinalIgnoreCase) == true
+                    || (entry.Folder && children[entry.Id].Any(Matches));
                 matches.Add(entry.Id, found);
             }
             return found;
         }
 
-        void AddRow(ConnectionEntry entry, int depth, SearchFields inheritedFields, string inheritedProtocol)
+        void AddRow(ConnectionEntry entry, int depth)
         {
-            var fields = inheritedFields.For(entry);
-            if (!Matches(entry, fields))
+            if (!Matches(entry))
                 return;
-            var protocol = entry.Protocol ?? inheritedProtocol;
+            var protocol = entry.Protocol ?? "RDP";
             var closed = entry.Collapsed && _search.Length == 0;
-            var tag = entry.Folder ? (closed ? "›" : "⌄") : (ConnectionTarget.UsesPutty(protocol) ? ">_" : "▣");
-            rows.Add(new(entry, $"padding-left: {Math.Min(depth, 8) * 13}px", tag, _selected == entry.Id,
+            var terminal = ConnectionTarget.UsesPutty(protocol);
+            var chevron = entry.Folder && children[entry.Id].Any() ? closed ? LucideIcons.ChevronRight : LucideIcons.ChevronDown : null;
+            var icon = ConnectionIcons.Preset(entry.Icon, entry.Folder, terminal);
+            var custom = !entry.Folder && entry.LoadCustomIcon && entry.Icon is { } location && ConnectionIcons.IsCustomLocation(location)
+                ? ConnectionIcons.External(location, terminal, _data.Dark) : null;
+            rows.Add(new(entry, $"padding-left: {Math.Min(depth, 8) * 13}px", chevron, icon, custom, _selected == entry.Id,
                 entry.Folder && _search.Length == 0 ? (closed ? "false" : "true") : null));
             if (entry.Folder && !closed)
                 foreach (var child in children[entry.Id])
-                    AddRow(child, depth + 1, fields, protocol);
+                    AddRow(child, depth + 1);
         }
 
         foreach (var root in children[null])
-            AddRow(root, 0, new("", "", ""), "RDP");
+            AddRow(root, 0);
         return rows;
     }
 
     private string TreeMenuItemClass(string action) => $"tree-menu-item {action}{(_data.Dark ? " tree-menu-dark" : "")}";
+
+    private static bool OpensMenu(KeyEvent key) => key.Key == "ContextMenu" || (key.Key == "F10" && key.Modifiers == KeyModifiers.Shift);
 
     private void SetTreeMenu(Guid id, bool open)
     {
@@ -118,7 +128,7 @@ public sealed partial class WorkspacePage
     {
         if (key.DefaultPrevented || key.IsComposing)
             return;
-        if (key.Key == "ContextMenu" || (key.Key == "F10" && key.Modifiers == KeyModifiers.Shift))
+        if (OpensMenu(key))
         {
             key.PreventDefault();
             if (!key.IsRepeat)
@@ -143,7 +153,7 @@ public sealed partial class WorkspacePage
             });
     }
 
-    private void Open(ConnectionEntry entry) => Connect(ConnectionStore.Resolve(entry, _data.Entries), entry.Id);
+    private void Open(ConnectionEntry entry) => Connect(ConnectionStore.ResolveDirect(entry), entry.Id);
     private static string NativeSessionKey(OpenSession tab) => $"{tab.Id:N}-{tab.Session.Handle}";
 
     private void ActivateTab(OpenSession tab)
@@ -153,8 +163,59 @@ public sealed partial class WorkspacePage
         ResetPasswordAccess();
     }
 
+    private void SetSessionMenu(Guid id, bool open)
+    {
+        if (open)
+            _sessionMenu = id;
+        else if (_sessionMenu == id)
+            _sessionMenu = null;
+        Refresh();
+    }
+
+    private void OnSessionPointerDown(OpenSession tab, PointerEvent pointer)
+    {
+        if (pointer.Button == PointerButtons.Right && !pointer.DefaultPrevented)
+        {
+            pointer.PreventDefault();
+            SetSessionMenu(tab.Id, true);
+        }
+    }
+
+    private void OnSessionKey(OpenSession tab, KeyEvent key)
+    {
+        if (!key.DefaultPrevented && !key.IsComposing && !key.IsRepeat && OpensMenu(key))
+        {
+            key.PreventDefault();
+            SetSessionMenu(tab.Id, true);
+        }
+    }
+
+    private void AfterSessionMenu(OpenSession tab, Action action)
+    {
+        ActivateTab(tab);
+        _sessionMenu = null;
+        _sessionAfterMenu = (tab, action);
+    }
+
+    private void CompleteSessionMenuAction()
+    {
+        if (_sessionMenu is not null || _sessionAfterMenu is not { } pending)
+            return;
+        if (_closed || Active != pending.Tab || DialogOpen || _window.WindowState == WindowState.Minimized)
+        {
+            _sessionAfterMenu = null;
+            return;
+        }
+        if (pending.Tab.Session.Handle != 0 && !pending.Tab.Session.IsViewVisible)
+            return;
+        _sessionAfterMenu = null;
+        Perform(pending.Action);
+    }
+
     private void RevealActiveSessionTab(UIRoot root)
     {
+        if (_preview)
+            CompleteSessionMenuAction();
         if (_sessionTabs.Current is not { } strip)
             return;
         var scroll = strip.ScrollController;
@@ -214,7 +275,7 @@ public sealed partial class WorkspacePage
         {
             var saved = _data.Entries.Find(entry => entry.Id == id && !entry.Folder)
                 ?? throw new InvalidOperationException("保存的连接已删除。");
-            target = ConnectionStore.Resolve(saved, _data.Entries);
+            target = ConnectionStore.ResolveDirect(saved);
         }
 
         var replacement = CreateSession(target);
@@ -230,6 +291,15 @@ public sealed partial class WorkspacePage
             return;
         tab.Session.SendCtrlAltDelete();
         _notice = "已向当前会话发送 Ctrl+Alt+Del。";
+    }
+
+    private void SendCtrlAltDeleteFromMenu(OpenSession tab)
+    {
+        AfterSessionMenu(tab, () =>
+        {
+            tab.Session.Focus();
+            SendCtrlAltDelete(tab);
+        });
     }
 
     private void ToggleFullScreen()
@@ -280,93 +350,29 @@ public sealed partial class WorkspacePage
         var known = _data.Entries.Any(entry => entry.Id == draft.Entry.Id);
         var title = draft.Entry.Folder ? (known ? "目录属性" : "新建目录") : (known ? "连接属性" : "新建连接");
         var entry = draft.Preview();
-        var chain = _data.Entries.Lineage(entry).ToList();
-        var inherited = chain.Skip(1).ToList();
-        var effective = ConnectionStore.Resolve(entry, _data.Entries);
-        string Source(ConnectionEntry? item) => item is null ? "默认值" : _data.Entries.FolderPath(item.Id);
-        string SourceOf(Predicate<ConnectionEntry> match) => Source(inherited.Find(match));
-        FieldDescription MetadataField(Func<ConnectionEntry, string?> read, string label)
-        {
-            var origin = chain.Find(item => read(item) is not null);
-            return new(origin is not null && origin.Id != entry.Id ? $"{label} · {Source(origin)}" : label,
-                read(entry) is null ? "自定义" : "使用继承", origin is null ? "" : read(origin)!);
-        }
-        var gatewaySource = chain.Find(ConnectionStore.DefinesGatewayMode) ?? chain.Find(item => item.Gateway is not null);
-        var gatewayMode = GatewayModeLabel(effective.GatewayMode);
-        if (draft.GatewayMode is null)
-            gatewayMode = $"{(gatewaySource?.Id == entry.Id ? "随地址" : Source(gatewaySource))} · {gatewayMode}";
-        var gatewayAuthentication = GatewayAuthenticationLabel(effective.GatewayAuthentication);
-        if (draft.GatewayAuthentication is null)
-            gatewayAuthentication = $"{SourceOf(item => item.GatewayAuthentication.HasValue)} · {gatewayAuthentication}";
-
-        var passwordOwner = chain.Find(item => item.HasPasswordRule);
+        var effective = ConnectionStore.ResolveDirect(entry);
         var passwordStatus = effective.RequiresPassword ? "需重新输入" : effective.Credential.HasValue ? "已保存" : "无";
-        var passwordLabel = passwordOwner is null || passwordOwner.Id == entry.Id
-            ? $"密码 · {passwordStatus}" : $"密码 · {Source(passwordOwner)} · {passwordStatus}";
-        var gatewayPasswordOwner = chain.Find(item => item.HasGatewayPasswordRule);
         var gatewayPasswordStatus = effective.GatewayRequiresPassword ? "需重新输入" : effective.GatewayCredential.HasValue ? "已保存" : "无";
-        var gatewayPasswordLabel = gatewayPasswordOwner is null || gatewayPasswordOwner.Id == entry.Id
-            ? $"网关密码 · {gatewayPasswordStatus}" : $"网关密码 · {Source(gatewayPasswordOwner)} · {gatewayPasswordStatus}";
-
-        var audioPlayback = AudioPlaybackLabel(effective.RdpAudioPlayback);
-        if (draft.AudioPlayback is null)
-            audioPlayback = $"{SourceOf(item => item.RdpAudioPlayback.HasValue)} · {audioPlayback}";
-        var audioQuality = AudioQualityLabel(effective.RdpAudioQuality);
-        if (draft.AudioQuality is null)
-            audioQuality = $"{SourceOf(item => item.RdpAudioQuality.HasValue)} · {audioQuality}";
-        var idleMinutes = effective.RdpIdleMinutes.ToString();
-        var idleTimeout = draft.IdleMinutes is null
-            ? new FieldDescription($"{SourceOf(item => item.RdpIdleMinutes.HasValue)} · {(effective.RdpIdleMinutes == 0 ? "关闭" : $"{idleMinutes} 分钟")}", "自定义", idleMinutes)
-            : new FieldDescription($"0 至 {RdpIdleTimeout.MaxMinutes} 分钟，0 表示关闭", "使用继承", idleMinutes);
-        var driveSource = SourceOf(item => item.RedirectDrives.HasValue || item.RedirectDriveLetters is not null);
-        var drives = draft.DriveLetters is not null ? "指定盘符"
-            : effective.RedirectDriveLetters is { } letters ? $"{driveSource} · {string.Join("、", letters.Split(',').Select(letter => letter + ":"))}"
-            : Flag(draft.Drives, effective.RedirectDrives, driveSource);
-
+        var drives = draft.DriveLetters is not null ? "指定盘符" : Flag(effective.RedirectDrives);
         RdpPerformanceEditor? performance = null;
         if (draft.EditingRdpPerformance)
         {
-            string PerformanceFlag(Func<RdpPerformance, bool?> read) => read(effective.RdpPerformance) is { } applicable
-                ? Flag(read(draft.Performance), applicable, SourceOf(item => read(item.RdpPerformance).HasValue))
-                : "由 Windows 决定";
-            var depth = effective.RdpPerformance.ColorDepth is { } bits ? $"{bits} 位" : "由 Windows 决定";
-            if (draft.Performance.ColorDepth is null && effective.RdpPerformance.ColorDepth.HasValue)
-                depth = $"{SourceOf(item => item.RdpPerformance.ColorDepth.HasValue)} · {depth}";
-            performance = new(depth, PerformanceFlag(settings => settings.CacheBitmaps), PerformanceFlag(settings => settings.Wallpaper),
-                PerformanceFlag(settings => settings.Themes), PerformanceFlag(settings => settings.FontSmoothing),
-                PerformanceFlag(settings => settings.DesktopComposition));
+            var settings = effective.RdpPerformance;
+            string PerformanceFlag(bool? value) => value is { } enabled ? Flag(enabled) : "由 Windows 决定";
+            performance = new(settings.ColorDepth is { } bits ? $"{bits} 位" : "由 Windows 决定",
+                PerformanceFlag(settings.CacheBitmaps), PerformanceFlag(settings.Wallpaper),
+                PerformanceFlag(settings.Themes), PerformanceFlag(settings.FontSmoothing), PerformanceFlag(settings.DesktopComposition));
         }
 
-        return new(entry, effective, known, title, $"目录 · {_data.Entries.FolderPath(draft.Parent)}",
-            MetadataField(item => item.Description, "备注"), MetadataField(item => item.UserField, "自定义字段"),
-            draft.Protocol ?? $"{SourceOf(item => item.Protocol is not null)} · {effective.Protocol}",
-            $"{SourceOf(item => item.Port.HasValue)} · {effective.Port}", passwordLabel,
-            DescribeField(draft.Host, effective.Host, SourceOf(item => item.Host is not null)),
-            DescribeField(draft.User, effective.User, SourceOf(item => item.User is not null)),
-            DescribeField(draft.Domain, effective.Domain, SourceOf(item => item.Domain is not null)),
-            DescribeField(draft.Gateway, effective.Gateway, SourceOf(item => item.Gateway is not null)),
-            DescribeField(draft.RdpLoadBalanceInfo, effective.RdpLoadBalanceInfo, SourceOf(item => item.RdpLoadBalanceInfo is not null)),
-            draft.ServerAuthentication is { } serverAuthentication
-                ? ServerAuthenticationLabel(serverAuthentication)
-                : $"{SourceOf(item => item.RdpServerAuthentication.HasValue)} · {ServerAuthenticationLabel(effective.RdpServerAuthentication)}",
-            gatewayMode, gatewayAuthentication, gatewayPasswordLabel,
-            DescribeField(draft.GatewayUser, effective.GatewayUser, SourceOf(item => item.GatewayUser is not null)),
-            DescribeField(draft.GatewayDomain, effective.GatewayDomain, SourceOf(item => item.GatewayDomain is not null)),
-            DescribeField(draft.SshHostKey, effective.SshHostKey ?? "", SourceOf(item => item.SshHostKey is not null)),
-            DescribeField(draft.PuttySession, effective.PuttySession, SourceOf(item => item.PuttySession is not null)),
-            draft.DisplayMode.HasValue ? DisplayModeLabel(draft.DisplayMode.Value)
-                : $"{SourceOf(item => item.RdpDisplay.HasValue)} · {DisplayModeLabel(effective.RdpDisplay.Mode)}"
-                    + (effective.RdpDisplay.Mode == RdpDisplayMode.Fixed ? $" {effective.RdpDisplay.Width}×{effective.RdpDisplay.Height}" : ""),
-            $"自动调整分辨率 · {Flag(draft.AutomaticResize, effective.RdpAutomaticResize, SourceOf(item => item.RdpAutomaticResize.HasValue))}",
-            $"管理会话 · {Flag(draft.AdminSession, effective.RdpAdminSession, SourceOf(item => item.RdpAdminSession.HasValue))}",
-            $"声音播放 · {audioPlayback}", $"本地播放音质 · {audioQuality}", performance, idleTimeout,
-            $"空闲断开提醒 · {Flag(draft.AlertOnIdle, effective.RdpAlertOnIdle, SourceOf(item => item.RdpAlertOnIdle.HasValue))}",
-            $"剪贴板 · {Flag(draft.Clipboard, effective.RedirectClipboard, SourceOf(item => item.RedirectClipboard.HasValue))}",
-            $"驱动器 · {drives}",
-            $"打印机 · {Flag(draft.Printers, effective.RedirectPrinters, SourceOf(item => item.RedirectPrinters.HasValue))}",
-            $"串口和并口 · {Flag(draft.Ports, effective.RedirectPorts, SourceOf(item => item.RedirectPorts.HasValue))}",
-            $"智能卡 · {Flag(draft.SmartCards, effective.RedirectSmartCards, SourceOf(item => item.RedirectSmartCards.HasValue))}",
-            $"Windows 组合键重定向 · {Flag(draft.Keys, effective.RedirectKeys, SourceOf(item => item.RedirectKeys.HasValue))}");
+        return new(effective, known, title, $"目录 · {_data.Entries.FolderPath(draft.Parent)}", $"密码 · {passwordStatus}",
+            ServerAuthenticationLabel(effective.RdpServerAuthentication), GatewayModeLabel(effective.GatewayMode),
+            GatewayAuthenticationLabel(effective.GatewayAuthentication), $"网关密码 · {gatewayPasswordStatus}",
+            DisplayModeLabel(effective.RdpDisplay.Mode), $"自动调整分辨率 · {Flag(effective.RdpAutomaticResize)}",
+            $"管理会话 · {Flag(effective.RdpAdminSession)}", $"声音播放 · {AudioPlaybackLabel(effective.RdpAudioPlayback)}",
+            $"本地播放音质 · {AudioQualityLabel(effective.RdpAudioQuality)}", performance,
+            $"空闲断开提醒 · {Flag(effective.RdpAlertOnIdle)}", $"剪贴板 · {Flag(effective.RedirectClipboard)}",
+            $"驱动器 · {drives}", $"打印机 · {Flag(effective.RedirectPrinters)}", $"串口和并口 · {Flag(effective.RedirectPorts)}",
+            $"智能卡 · {Flag(effective.RedirectSmartCards)}", $"Windows 组合键重定向 · {Flag(effective.RedirectKeys)}");
     }
 
     private static string GatewayModeLabel(RdpGatewayMode mode) => mode switch
@@ -415,7 +421,7 @@ public sealed partial class WorkspacePage
     {
         RdpAudioPlayback.Local => RdpAudioPlayback.Remote,
         RdpAudioPlayback.Remote => RdpAudioPlayback.Disabled,
-        RdpAudioPlayback.Disabled => null,
+        RdpAudioPlayback.Disabled => RdpAudioPlayback.Local,
         _ => RdpAudioPlayback.Local,
     };
 
@@ -423,23 +429,23 @@ public sealed partial class WorkspacePage
     {
         RdpAudioQuality.Dynamic => RdpAudioQuality.Medium,
         RdpAudioQuality.Medium => RdpAudioQuality.High,
-        RdpAudioQuality.High => null,
+        RdpAudioQuality.High => RdpAudioQuality.Dynamic,
         _ => RdpAudioQuality.Dynamic,
     };
 
     private static RdpServerAuthentication? NextServerAuthentication(RdpServerAuthentication? value) => value switch
     {
         RdpServerAuthentication.Require => RdpServerAuthentication.Warn,
-        RdpServerAuthentication.Warn => null,
+        RdpServerAuthentication.Warn => RdpServerAuthentication.Require,
         _ => RdpServerAuthentication.Require,
     };
 
-    private static void CycleDisplayMode(ConnectionDraft draft) => draft.DisplayMode = draft.DisplayMode switch
+    private static void CycleDisplayMode(ConnectionDraft draft) => draft.DisplayMode = (draft.DisplayMode ?? RdpDisplayMode.FitToWindow) switch
     {
         RdpDisplayMode.FitToWindow => RdpDisplayMode.Fixed,
         RdpDisplayMode.Fixed => RdpDisplayMode.SmartSize,
         RdpDisplayMode.SmartSize => RdpDisplayMode.Fullscreen,
-        RdpDisplayMode.Fullscreen => null,
+        RdpDisplayMode.Fullscreen => RdpDisplayMode.FitToWindow,
         _ => RdpDisplayMode.FitToWindow,
     };
 
@@ -447,13 +453,13 @@ public sealed partial class WorkspacePage
     {
         RdpGatewayMode.Always => RdpGatewayMode.Detect,
         RdpGatewayMode.Detect => RdpGatewayMode.Never,
-        RdpGatewayMode.Never => null,
+        RdpGatewayMode.Never => RdpGatewayMode.Always,
         _ => RdpGatewayMode.Always,
     };
 
     private void CycleGatewayMode(ConnectionDraft draft)
     {
-        draft.GatewayMode = NextGatewayMode(draft.GatewayMode);
+        draft.GatewayMode = NextGatewayMode(draft.GatewayMode ?? ConnectionStore.ResolveDirect(draft.Preview()).GatewayMode);
         ResetPasswordAccess();
     }
 
@@ -472,7 +478,6 @@ public sealed partial class WorkspacePage
             RdpGatewayAuthentication.Separate => RdpGatewayAuthentication.SameAsHost,
             RdpGatewayAuthentication.SameAsHost => RdpGatewayAuthentication.SmartCard,
             RdpGatewayAuthentication.SmartCard => RdpGatewayAuthentication.Prompt,
-            RdpGatewayAuthentication.Prompt => null,
             _ => RdpGatewayAuthentication.Separate,
         };
         draft.RememberGatewayPassword = false;
@@ -485,10 +490,6 @@ public sealed partial class WorkspacePage
         draft.Advanced = !draft.Advanced;
         ResetPasswordAccess();
     }
-
-    private static FieldDescription DescribeField(string? value, string effective, string source) => value is null
-        ? new($"{source} · {(effective.Length != 0 ? effective : "空")}", "自定义", effective)
-        : new("留空以覆盖继承值", "使用继承", effective);
 
     private void ChooseProtocol(ConnectionDraft draft, string? protocol)
     {
@@ -503,44 +504,31 @@ public sealed partial class WorkspacePage
         _choosingQuickProtocol = false;
     }
 
-    private void UpdateText(Func<string?> read, Action<string?> write, string value)
-    {
-        var inherited = read() is null;
-        write(value);
-        if (inherited)
-            Refresh();
-    }
-
-    private void OverrideText(Func<string?> read, Action<string?> write, string effective)
-        => Perform(() => write(read() is null ? effective : null));
-
     private void ChangeIdleMinutes(ConnectionDraft draft, string? value)
     {
-        var inheritanceChanged = (draft.IdleMinutes is null) != (value is null);
-        draft.IdleMinutes = value;
-        var corrected = _notice == InvalidRdpIdleMinutes && (value is null || RdpIdleTimeout.Parse(value).HasValue);
+        draft.IdleMinutes = string.IsNullOrWhiteSpace(value) ? null : value;
+        var corrected = _notice == InvalidRdpIdleMinutes && (draft.IdleMinutes is null || RdpIdleTimeout.Parse(draft.IdleMinutes).HasValue);
         if (corrected)
             _notice = "";
-        if (inheritanceChanged || corrected)
+        if (corrected)
             Refresh();
     }
 
-    private static string Flag(bool? value, bool effective, string source)
-        => value.HasValue ? (value.Value ? "开启" : "关闭") : $"{source} · {(effective ? "开启" : "关闭")}";
-    private static bool? Next(bool? value) => value switch { true => false, false => null, _ => true };
+    private static string Flag(bool value) => value ? "开启" : "关闭";
+    private static bool? NextPerformanceFlag(bool? value) => value switch { true => false, false => null, _ => true };
 
     private void CycleDriveRedirection(ConnectionDraft draft)
     {
-        draft.Drives = draft.DriveLetters is null ? Next(draft.Drives) : null;
+        draft.Drives = draft.DriveLetters is null && !(draft.Drives ?? false);
         draft.DriveLetters = null;
         if (_notice == InvalidRdpDriveLetters)
             _notice = "";
     }
 
-    private static void SelectDriveLetters(ConnectionDraft draft, string? inherited)
+    private static void SelectDriveLetters(ConnectionDraft draft)
     {
         draft.Drives = null;
-        draft.DriveLetters = inherited ?? "";
+        draft.DriveLetters ??= "";
     }
 
     private void ChangeDriveLetters(ConnectionDraft draft, string value)
@@ -560,22 +548,11 @@ public sealed partial class WorkspacePage
         SessionPhase.Failed => "连接失败", _ => "正在连接",
     };
 
-    private sealed record TreeRow(ConnectionEntry Entry, string Style, string Icon, bool Selected, string? Expanded);
-    private readonly record struct SearchFields(string Host, string Description, string UserField)
-    {
-        internal SearchFields For(ConnectionEntry entry)
-            => new(entry.Host ?? Host, entry.Description ?? Description, entry.UserField ?? UserField);
-    }
-    private sealed record FieldDescription(string Hint, string Label, string Effective);
+    private sealed record TreeRow(ConnectionEntry Entry, string Style, SvgDocument? Chevron, SvgDocument Icon, ImageSource? CustomIcon, bool Selected, string? Expanded);
     private sealed record RdpPerformanceEditor(string ColorDepth, string CacheBitmaps, string Wallpaper,
         string Themes, string FontSmoothing, string DesktopComposition);
-    private sealed record EditorDescription(ConnectionEntry Entry, ConnectionTarget Effective, bool Known, string Title,
-        string Location, FieldDescription Description, FieldDescription UserField, string Protocol, string PortHint, string PasswordLabel,
-        FieldDescription Host, FieldDescription User,
-        FieldDescription Domain, FieldDescription Gateway, FieldDescription RdpLoadBalanceInfo, string ServerAuthentication, string GatewayMode, string GatewayAuthentication,
-        string GatewayPasswordLabel, FieldDescription GatewayUser, FieldDescription GatewayDomain, FieldDescription SshHostKey,
-        FieldDescription PuttySession,
+    private sealed record EditorDescription(ConnectionTarget Effective, bool Known, string Title, string Location,
+        string PasswordLabel, string ServerAuthentication, string GatewayMode, string GatewayAuthentication, string GatewayPasswordLabel,
         string DisplayMode, string AutomaticResize, string AdminSession, string AudioPlayback, string AudioQuality, RdpPerformanceEditor? Performance,
-        FieldDescription IdleTimeout, string AlertOnIdle,
-        string Clipboard, string Drives, string Printers, string Ports, string SmartCards, string Keys);
+        string AlertOnIdle, string Clipboard, string Drives, string Printers, string Ports, string SmartCards, string Keys);
 }

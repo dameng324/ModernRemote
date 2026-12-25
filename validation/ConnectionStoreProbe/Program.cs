@@ -63,6 +63,45 @@ try
     var export = Path.Combine(directory.FullName, "export.json");
     otherInstance.Export(export, stale);
     Require(ConnectionStore.Read(export).Entries.SequenceEqual(stale.Entries), "export can write the visible connections to a separate file");
+
+    var modernDirectory = Path.Combine(directory.FullName, "modern");
+    var inheritedGateway = Guid.NewGuid();
+    var legacyFolder = folder with { GatewayCredential = inheritedGateway, Description = "Folder notes", RedirectPrinters = true };
+    var legacyData = new WorkspaceData([legacyFolder, child, explicitBlank with { Id = Guid.NewGuid() }]);
+    new ConnectionStore(modernDirectory).Save(legacyData);
+    var upgradedStore = new ConnectionStore(modernDirectory, independent: true);
+    var upgraded = upgradedStore.Load(out _);
+    Require(upgraded.IndependentConnections && upgraded.Entries[1].Description == "Folder notes", "legacy notes are copied to the originally inheriting connection");
+    foreach (var row in legacyData.Entries.Where(entry => !entry.Folder))
+        Require(ConnectionStore.Resolve(row, legacyData.Entries) == ConnectionStore.ResolveDirect(upgraded.Entries.Single(entry => entry.Id == row.Id)),
+            "materializing settings preserves the resolved connection including credential references and explicit blanks");
+    var regrouped = upgraded.Entries[1] with { Parent = null };
+    Require(ConnectionStore.ResolveDirect(regrouped) == ConnectionStore.ResolveDirect(upgraded.Entries[1]), "moving an upgraded connection keeps its settings");
+    var changed = upgraded.Entries.ToList();
+    changed[0] = changed[0] with { Description = "Edited folder notes", User = "somebody else" };
+    upgradedStore.Save(upgraded with { Entries = changed }, upgraded);
+    Require(upgradedStore.Load(out _).Entries[1].User == "ops" && !ConnectionStore.Read(Path.Combine(modernDirectory, "connections.json.bak")).IndependentConnections,
+        "folder changes leave upgraded connections independent and the original file is backed up");
+
+    var credentialsFile = Path.Combine(directory.FullName, "synthetic-password-backup.json");
+    var readCount = 0;
+    upgradedStore.ExportWithPasswords(credentialsFile, upgraded, id =>
+    {
+        readCount++;
+        return id == inheritedGateway ? "synthetic gateway" : "synthetic connection";
+    });
+    Require(readCount == 2, "shared credential references are read only once per export");
+    var restoredPasswords = ConnectionImport.ReadModernWithPasswords(credentialsFile, upgraded.Entries.Select(row => row.Id), out var independent);
+    Require(independent && restoredPasswords[1].Entry.Parent == restoredPasswords[0].Entry.Id && restoredPasswords[1].Entry.Id != child.Id
+        && restoredPasswords[1] is { Password: "synthetic connection", GatewayPassword: "synthetic gateway" }, "plaintext backups restore positions and saved passwords with new local references");
+    var beforeRejectedExport = File.ReadAllBytes(credentialsFile);
+    try
+    {
+        upgradedStore.ExportWithPasswords(credentialsFile, upgraded, _ => null);
+        throw new InvalidOperationException("A credential export without the required secret unexpectedly succeeded.");
+    }
+    catch (InvalidOperationException e) when (e.Message.Contains("有已保存的凭据无法读取", StringComparison.Ordinal)) { }
+    Require(File.ReadAllBytes(credentialsFile).SequenceEqual(beforeRejectedExport), "a missing credential causes no partial overwrite");
     var updated = otherInstance.SetFolderCollapsed(folder.Id, true);
     Require(updated.Entries[0].Collapsed && updated.Entries[1] == moved,
         "a folder toggle returns the persisted entries, including another instance's edits");

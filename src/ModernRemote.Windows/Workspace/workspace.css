@@ -76,7 +76,7 @@
     background: var(--surface);
 }
 
-.session-strip, .session-toolbar {
+.session-strip {
     border-bottom: 1px solid var(--border);
 }
 
@@ -91,6 +91,35 @@
 
 .command.session-tab {
     @apply justify-start;
+}
+
+.command.add-menu-trigger {
+    @apply h-8 w-8 px-0;
+    color: var(--accent);
+}
+
+.command.session-menu-trigger {
+    @apply w-[25px] min-w-0 px-0 text-base;
+    border-color: transparent;
+    background: transparent;
+    color: var(--muted);
+}
+
+.command.session-menu-trigger:hover, .command.session-menu-trigger[aria-expanded="true"] {
+    background: var(--hover);
+    color: var(--ink);
+}
+
+.command.session-menu-trigger:focus-visible, .icon-preset[aria-pressed="true"] {
+    border-color: var(--accent);
+}
+
+.tree-chevron {
+    color: var(--muted);
+}
+
+.export-password-hint {
+    color: var(--danger);
 }
 
 .session-placeholder, .session-mark {
@@ -191,7 +220,7 @@
     color: var(--ink);
 }
 
-.tree-menu-item.tree-delete, .command.command-danger {
+.tree-menu-item.tree-delete, .tree-menu-item.close-session, .command.command-danger {
     color: var(--danger);
 }
 

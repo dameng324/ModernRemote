@@ -4,10 +4,6 @@
     {
         <div class="field-heading flex flex-wrap items-center gap-1">
             <text class="field-label">@Label</text>
-            @if (ChangeOverride is not null)
-            {
-                <AwAUI.UI.Button class="@("command " + Selector + "-inherit")" @onclick="() => ChangeOverride?.Invoke()">@OverrideLabel</AwAUI.UI.Button>
-            }
         </div>
     }
     @if (Multiline)
@@ -31,8 +27,6 @@
     public bool Password { get; set; }
     public bool Multiline { get; set; }
     public bool ReadOnly { get; set; }
-    public string OverrideLabel { get; set; } = "";
-    public Action? ChangeOverride { get; set; }
     public Action<string>? Change { get; set; }
     public Action? Submit { get; set; }
     private string InputClass => Multiline ? $"workspace-input workspace-multiline {Selector}" : $"workspace-input {Selector}";
