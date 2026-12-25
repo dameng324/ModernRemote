@@ -20,8 +20,8 @@ function Find-VisualCppRuntime([version]$minimumVersion) {
         $redist = Join-Path ([WildcardPattern]::Escape($installation)) 'VC/Redist/MSVC/*/x64/Microsoft.VC*.CRT/vcruntime140.dll'
         Get-Item -Path $redist -ErrorAction SilentlyContinue
     }
-    $supported = $runtime | Where-Object { [version]$_.VersionInfo.FileVersion -ge $minimumVersion } |
-        Sort-Object { [version]$_.VersionInfo.FileVersion } -Descending | Select-Object -First 1
+    $supported = $runtime | Where-Object { $_.VersionInfo.FileVersionRaw -ge $minimumVersion } |
+        Sort-Object { $_.VersionInfo.FileVersionRaw } -Descending | Select-Object -First 1
     if (-not $supported) { throw "Could not find x64 VCRUNTIME140.dll version $minimumVersion or newer in a Visual Studio redistributable directory." }
     return $supported
 }
@@ -118,7 +118,7 @@ try {
         AwAUI = ($awaui -split '/', 2)[-1]
         PuTTYNG = $puttyVersion
         PuTTYNGSha256 = $puttySha256
-        VisualCppRuntime = $visualCppRuntime.VersionInfo.FileVersion
+        VisualCppRuntime = $visualCppRuntime.VersionInfo.FileVersionRaw.ToString()
     } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $payload 'build-info.json') -Encoding utf8
 
     $temporaryZip = Join-Path $stage $zipName
