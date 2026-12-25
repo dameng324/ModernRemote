@@ -47,6 +47,7 @@ public sealed class ModernRemoteApplication : Application
         {
             window.Opened += opened =>
             {
+                _ = page.StartAutomaticUpdateCheckAsync();
                 var hwnd = opened.TryGetPlatformHandle()?.Handle ?? 0;
                 _timer = (_, _, _, _) =>
                 {

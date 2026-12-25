@@ -87,6 +87,8 @@ Windows x64 的发布目标是 NativeAOT。通过原生会话和双协议联调�
 
 Headless MCP 用于 Debug 开发，正式构建关闭诊断会话。记录空壳、单会话和多会话的启动时间与空闲内存，并检查应用包体积与依赖。已有的 NativeAOT 原型分别验证了 ATL RDP 登录 xrdp、窗口缩放与隐藏恢复，以及 PuTTYNG 登录 SSH。实测范围见[验证记录](../validation/README.md#nativeaot-与自包含发布验证)。
 
+GitHub 的版本标签工作流用 Inno Setup 为 Windows x64 构建当前用户安装包，并上传安装包及 SHA‑256 清单。安装与卸载管理程序目录与开始菜单快捷方式，连接配置及 Windows 凭据仍按各自的存储规则处理。安装版启动后默认检查公开 GitHub Releases 的最新正式版本，设置中提供关闭自动检查和手动检查。下载验证来自发布记录的字节数和 SHA‑256。用户确认安装后，安装程序等待旧进程退出，升级已有安装并重新启动应用。Portable ZIP 提供手动检查入口。
+
 ## Windows 凭据
 
 - 使用 Windows 凭据管理器的通用凭据 `CRED_TYPE_GENERIC`，按当前用户和本机保存。条目名使用 ModernRemote 前缀及稳定的凭据 ID，连接文件和普通导出仅保存凭据引用。连接改名或移动时保留引用。系统策略禁止保存或条目被删除时，提示重新输入密码。

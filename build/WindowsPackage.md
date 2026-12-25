@@ -8,4 +8,6 @@
 
 旧版连接的继承值会在升级时保存到各条连接。导出时可选择「包含明文密码」，通过一次 Windows Hello 后将密码写入独立 JSON 备份。
 
+Inno Setup 安装版可在「设置 → 软件更新」检查公开 GitHub Releases。默认在启动时自动检查，下载后校验安装包大小和 SHA‑256，安装前会提示关闭当前会话。
+
 `build-info.json` 记录构建来源与依赖版本。`ThirdParty` 包含 .NET、C#/WinRT、AwAUI、Lucide、Unicode 和 PuTTY 的许可及通知。 [Visual C++ 再分发条款](https://learn.microsoft.com/en-us/visualstudio/releases/2026/redistribution) · [Windows SDK 许可](https://learn.microsoft.com/legal/windows-sdk/license) · [C#/WinRT](https://github.com/microsoft/CsWinRT/tree/8649ee3eeb2445ca2a36d80d878ef60b96a6c65d) · [AwAUI](https://github.com/AwAUI/AwAUI/tree/v0.3.16) · [PuTTYNG](https://github.com/mRemoteNG/PuTTYNG/releases/tag/v0.85.0.1x64) · [PuTTY 0.85](https://www.chiark.greenend.org.uk/~sgtatham/putty/releases/0.85.html)

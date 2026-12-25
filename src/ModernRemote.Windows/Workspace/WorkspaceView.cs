@@ -324,7 +324,11 @@ public sealed partial class WorkspacePage
     });
 
     private void ToggleTheme() => Commit(_data with { Dark = !_data.Dark });
-    private void OpenSettings() => _settings = true;
+    private void OpenSettings()
+    {
+        _settings = true;
+        _notice = "";
+    }
     private void ChangeWidth(int delta) => Commit(_data with { SidebarWidth = Math.Clamp(_data.SidebarWidth + delta, 230, 390) });
 
     private void SaveSettings()

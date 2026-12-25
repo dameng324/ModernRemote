@@ -191,6 +191,8 @@ internal sealed record WorkspaceData(List<ConnectionEntry> Entries, bool Dark = 
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool IndependentConnections { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool DisableAutomaticUpdates { get; init; }
 }
 internal sealed record ExportedPassword(Guid EntryId, string? Password, string? GatewayPassword);
 internal sealed record PasswordBackup(string Format, WorkspaceData Data, List<ExportedPassword> Passwords)

@@ -68,6 +68,15 @@
     border-top: 1px solid var(--border);
 }
 
+.command.update-available {
+    @apply h-5 px-2 text-xs;
+    color: var(--accent);
+}
+
+.settings-updates {
+    border-top: 1px solid var(--border);
+}
+
 .tree-row[data-selected="true"] {
     background: var(--surface);
 }

@@ -3,6 +3,7 @@
 @using AwAUI.Icons.Lucide
 @using AwAUI.Platform
 @using ModernRemote.Storage
+@using ModernRemote.Updates
 
 <div class="workspace relative h-full w-full" data-theme="@(_data.Dark ? "dark" : "light")" data-revision="@_revision.Value" @onkeydown="OnWorkspaceKey">
     <div class="workspace-frame flex h-full w-full flex-col">
@@ -151,6 +152,10 @@
             @if (IdleDisconnectNotice is { } idleNotice)
             {
                 <text class="idle-disconnect-notice accent-text min-w-0 truncate">@idleNotice</text>
+            }
+            @if (_availableUpdate is { } availableUpdate)
+            {
+                <AwAUI.UI.Button class="command update-available shrink-0" @onclick="_ => Perform(OpenSettings)">@($"可更新至 v{availableUpdate.Version}")</AwAUI.UI.Button>
             }
             <text class="shrink-0">@($"{_sessions.Count} 个会话")</text>
         </div>
@@ -500,6 +505,27 @@
                                     <AwAUI.UI.Button class="command narrow-sidebar" @onclick="_ => Perform(() => ChangeWidth(-20))">−</AwAUI.UI.Button>
                                     <text>@($"{_data.SidebarWidth} px")</text>
                                     <AwAUI.UI.Button class="command widen-sidebar" @onclick="_ => Perform(() => ChangeWidth(20))">＋</AwAUI.UI.Button>
+                                </div>
+                                <div class="settings-updates flex flex-col gap-2 py-2">
+                                    <text class="font-semibold">软件更新</text>
+                                    <text class="workspace-muted text-xs">@($"当前版本 {ReleaseUpdater.DisplayVersion}")</text>
+                                    <div class="dialog-actions">
+                                        <AwAUI.UI.Button class="command auto-check-updates" role="checkbox" aria-label="启动时自动检查更新" aria-checked="@(_data.DisableAutomaticUpdates ? "false" : "true")"
+                                            @onclick="_ => Perform(ToggleAutomaticUpdates)">@(_data.DisableAutomaticUpdates ? "☐ 启动时自动检查更新" : "☑ 启动时自动检查更新")</AwAUI.UI.Button>
+                                        <AwAUI.UI.Button class="command check-update" Disabled="@_updateBusy" @onclick="() => _ = CheckForUpdateAsync()">检查更新</AwAUI.UI.Button>
+                                        @if (_downloadedUpdate is not null)
+                                        {
+                                            <AwAUI.UI.Button class="command command-primary install-update" Disabled="@_updateBusy" @onclick="_ => Perform(InstallUpdate)">安装并重启</AwAUI.UI.Button>
+                                        }
+                                        else if (_availableUpdate is not null)
+                                        {
+                                            <AwAUI.UI.Button class="command download-update" Disabled="@_updateBusy" @onclick="() => _ = DownloadUpdateAsync()">下载安装包</AwAUI.UI.Button>
+                                        }
+                                    </div>
+                                    @if (_updateStatus.Length != 0)
+                                    {
+                                        <text class="update-status workspace-muted text-xs" role="status">@_updateStatus</text>
+                                    }
                                 </div>
                                 <div class="dialog-actions">
                                     <AwAUI.UI.Button class="command command-primary close-settings" @onclick="_ => Perform(SaveSettings)">完成</AwAUI.UI.Button>

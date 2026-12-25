@@ -36,6 +36,12 @@
 - 在 NativeAOT 验收包上用回环 xrdp 和 OpenSSH 驱动会话菜单。重新打开已登录的 RDP 和 SSH 时，激活原标签且远端没有新增登录。RDP 初连和重连后，xrdp 均收到标签菜单发送的 `Ctrl+Alt+Del`，使用「将焦点移入会话」后普通按键进入远端。通过会话菜单关闭后，核对了独立关闭及进程清理。日志为 `artifacts/modernremote-independent-followup-native.log`。
 - 在解锁 Windows 11 x64 桌面用 `Test-WindowsHello.ps1 -ExportOnly` 操作合成密码。用户取消第一次 Windows Hello，未生成文件。第二次用 PIN 批准后，JSON 只写到选定的独立路径，脚本读回的合成密码与原值一致，活动配置文件字节相同。脚本清理了备份文件和合成凭据。
 
+## Inno Setup 安装与在线更新
+
+- 使用 `Test-WindowsInstaller.ps1` 在独立目录验证了当前用户安装、等待旧进程退出、从 `0.0.1` 升级至 `0.0.2`、自动重启、保留连接文件及卸载。
+- `dotnet run --project validation/ReleaseUpdaterProbe -c Release` 检查公开发布元数据、正式版与预发布版本比较、GitHub CDN 重定向、文件大小与 SHA-256，覆盖损坏、截断及非预期下载地址。 [GitHub Releases API](https://docs.github.com/en/rest/releases/releases#get-the-latest-release)
+- Headless MCP 检查了设置里的自动检查开关、可用更新入口及下载后的安装入口，截图为 `artifacts/workspace-updates-compact.png` 和 `artifacts/workspace-updates-wide.png`。
+
 ## Windows x64 验证包
 
 在 Windows 11 x64 上用 .NET SDK `11.0.101` 运行 `pwsh -NoProfile -File build/Build-WindowsPackage.ps1`。生成的 `artifacts/ModernRemote-win-x64-validation.zip` 包含 .NET NativeAOT 主程序、上游签名的 PuTTYNG `v0.85.0.1x64`、构建信息和第三方许可。通过发布资产的 SHA-256 固定终端版本。PuTTYNG 导入 `vcruntime140.dll`，包内从 Visual Studio 的可再分发目录随附该 x64 DLL。另用错误的二进制复验，打包器拒绝输入且已生成的 ZIP 摘要保持一致。 [PuTTYNG 上游发布](https://github.com/mRemoteNG/PuTTYNG/releases/tag/v0.85.0.1x64) · [.NET NativeAOT 发布](https://learn.microsoft.com/en-us/dotnet/core/deploying/native-aot/index) · [Visual C++ 应用本地部署](https://learn.microsoft.com/en-us/cpp/windows/redistributing-visual-cpp-files)

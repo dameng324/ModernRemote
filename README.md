@@ -66,7 +66,13 @@ pwsh -NoProfile -File build/Build-WindowsPackage.ps1
 dotnet publish src/ModernRemote.Windows/ModernRemote.Windows.csproj -c Release -r win-x64 -p:PublishAot=true -o artifacts/ModernRemote-aot
 ```
 
-向 GitHub 推送 `v0.1.0` 这类版本标签后，[Windows 发布工作流](.github/workflows/publish-windows.yml)会构建并发布版本化的 NativeAOT ZIP 和 `SHA256SUMS.txt`。带后缀的标签（如 `v0.1.0-beta.1`）发布为预发布版本。也可在 Actions 手动运行工作流，获取仅用于验证的构建产物。
+安装版通过 Inno Setup 安装到当前用户的 `%LOCALAPPDATA%\Programs\ModernRemote`。安装版默认在启动后检查公开的 GitHub Releases，也可以在「设置 → 软件更新」手动检查或关闭自动检查。下载后校验大小和 SHA‑256。点击「安装并重启」后关闭当前会话，更新使用同一安装路径及连接配置。应用检查的是正式版，更新时无需登录 GitHub。
+
+```powershell
+pwsh -NoProfile -File build/Build-WindowsInstaller.ps1 -Version 0.1.0
+```
+
+向 GitHub 推送 `v0.1.0` 这类版本标签后，[Windows 发布工作流](.github/workflows/publish-windows.yml)会构建并发布 Inno Setup 安装包与 `SHA256SUMS.txt`。带后缀的标签（如 `v0.1.0-beta.1`）发布为预发布版本。也可在 Actions 手动运行工作流，获取仅用于验证的安装包。
 
 ```powershell
 git tag -a v0.1.0 -m "ModernRemote v0.1.0"

@@ -587,6 +587,7 @@ public sealed partial class WorkspacePage
     internal void Shutdown()
     {
         _closed = true;
+        _updateLifetime.Cancel();
         foreach (var tab in _sessions)
             tab.Session.Dispose();
         _sessions.Clear();
