@@ -4,6 +4,11 @@
 
 目标项目为 `src/ModernRemote.Windows/ModernRemote.Windows.csproj`，使用 .NET 11 和 AwAUI `0.3.16`。在 Windows 11 x64 上完成 Debug 构建与 NativeAOT 发布。
 
+### RDP 会话菜单渲染
+
+- 使用 preview.6 在 Windows 144 DPI 的 xrdp 回环会话中复现，菜单落入远端画面的部分由原生宿主命中并呈现为 `#F0F0F0`。日志为 `artifacts/rdp-menu-baseline.log`。
+- 修复后用 `Test-WindowsPackage.ps1 -ConfirmLoopbackCertificate -VerifyRdpMenuRendering -VerifyRdpKeyboard` 复验。从宽窗口深色三点按钮及紧凑窗口浅色右键打开菜单，屏幕采样和 Win32 命中检查均确认重叠处由工作区绘制。菜单开合期间远端视口尺寸、登录次数保持稳定。按 `Esc` 恢复原生区域。日志为 `artifacts/rdp-menu-windows.log`。Headless MCP 连接工作区及终端菜单回归通过。
+
 ### RDP 焦点交还与终端字号
 
 - 用等同于已安装 preview.5 的 NativeAOT 包连接本地 xrdp。将焦点移入远程桌面后点击左侧搜索框，UI Automation 显示搜索框已获焦点，Win32 焦点仍在 ActiveX 输入子窗口。复现日志为 `artifacts/rdp-local-focus-baseline.log`。

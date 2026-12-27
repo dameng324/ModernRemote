@@ -12,12 +12,13 @@ param(
     [switch]$VerifySshFailure,
     [switch]$VerifyTerminalCrashCleanup,
     [switch]$VerifyStartupConnections,
-    [switch]$VerifyTerminalZoom
+    [switch]$VerifyTerminalZoom,
+    [switch]$VerifyRdpMenuRendering
 )
 
 $ErrorActionPreference = 'Stop'
 if (-not $IsWindows) { throw 'Run the package test in a Windows desktop session with a local Linux Docker engine.' }
-if ($RejectUntrustedRdp -and ($VerifyRdpIdle -or $VerifyRdpKeyboard -or $VerifyRdpDrives -or $VerifyRdpDisplay -or $VerifyStartupConnections)) {
+if ($RejectUntrustedRdp -and ($VerifyRdpIdle -or $VerifyRdpKeyboard -or $VerifyRdpDrives -or $VerifyRdpDisplay -or $VerifyStartupConnections -or $VerifyRdpMenuRendering)) {
     throw 'These extra tests require a successful RDP login.'
 }
 if ($RejectUntrustedRdp -and $ConfirmLoopbackCertificate) { throw 'Choose either certificate rejection or verified one-time confirmation.' }
@@ -76,6 +77,11 @@ public static class PackageTestWindows
     [DllImport("user32.dll", ExactSpelling = true)] private static extern bool PostMessageW(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
     [DllImport("user32.dll", ExactSpelling = true)] private static extern IntPtr SendMessageTimeoutW(IntPtr window, uint message, IntPtr wParam, IntPtr lParam, uint flags, uint timeout, out IntPtr result);
     [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr window, out Rect rect);
+    [DllImport("user32.dll")] private static extern IntPtr GetParent(IntPtr window);
+    [DllImport("user32.dll")] private static extern IntPtr WindowFromPoint(Point point);
+    [DllImport("user32.dll")] private static extern IntPtr GetDC(IntPtr window);
+    [DllImport("user32.dll")] private static extern int ReleaseDC(IntPtr window, IntPtr dc);
+    [DllImport("gdi32.dll")] private static extern uint GetPixel(IntPtr dc, int x, int y);
     [DllImport("user32.dll")] private static extern bool ClientToScreen(IntPtr window, ref Point point);
     [DllImport("user32.dll")] private static extern bool ScreenToClient(IntPtr window, ref Point point);
     [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
@@ -401,20 +407,55 @@ public static class PackageTestWindows
     public static bool PressEscape(IntPtr window) => PostMessageW(window, 0x0100, (IntPtr)0x1B, (IntPtr)0x00010001)
         && PostMessageW(window, 0x0101, (IntPtr)0x1B, unchecked((IntPtr)(int)0xC0010001));
 
+    private static IntPtr RdpClipWindow(IntPtr parent)
+    {
+        var viewport = IntPtr.Zero;
+        EnumChildWindows(parent, (child, _) =>
+        {
+            var name = new System.Text.StringBuilder(64);
+            GetClassName(child, name, name.Capacity);
+            if (name.ToString() != "UIMainClass" || !IsWindowVisible(child)) return true;
+            for (var host = GetParent(child); host != IntPtr.Zero && host != parent; host = GetParent(host))
+            {
+                if (GetParent(host) != parent) continue;
+                viewport = host;
+                break;
+            }
+            return viewport == IntPtr.Zero;
+        }, IntPtr.Zero);
+        return viewport;
+    }
+
     public static bool HasMenuCutout(IntPtr parent)
     {
-        var found = false;
+        var viewport = RdpClipWindow(parent);
+        if (viewport == IntPtr.Zero) return false;
         var region = CreateRectRgn(0, 0, 0, 0);
+        try { return GetWindowRgn(viewport, region) == 3; }
+        finally { DeleteObject(region); }
+    }
+
+    public static string RdpMenuPixel(IntPtr parent, int x, int y)
+    {
+        var viewport = RdpClipWindow(parent);
+        if (viewport == IntPtr.Zero || GetForegroundWindow() != parent) return "no foreground RDP";
+        var previous = SetThreadDpiAwarenessContext((IntPtr)(-4));
         try
         {
-            EnumChildWindows(parent, (child, _) =>
+            if (!GetWindowRect(viewport, out var bounds) || x < bounds.Left || x >= bounds.Right || y < bounds.Top || y >= bounds.Bottom)
+                return "outside the RDP viewport";
+            var target = WindowFromPoint(new Point { X = x, Y = y });
+            if (target != parent && !IsChild(parent, target)) return "occluded by another window";
+            var dc = GetDC(IntPtr.Zero);
+            if (dc == IntPtr.Zero) return "no screen DC";
+            try
             {
-                found = IsWindowVisible(child) && GetWindowRgn(child, region) == 3;
-                return !found;
-            }, IntPtr.Zero);
-            return found;
+                var pixel = GetPixel(dc, x, y);
+                return $"{(target == parent ? "workspace" : "native child")} #{pixel & 255:x2}{(pixel >> 8) & 255:x2}{(pixel >> 16) & 255:x2}";
+            }
+            finally { ReleaseDC(IntPtr.Zero, dc); }
         }
-        finally { DeleteObject(region); }
+        finally { if (previous != IntPtr.Zero) SetThreadDpiAwarenessContext(previous); }
     }
 }
 '@
@@ -730,6 +771,45 @@ function Test-RdpLocalKeyboardFocus([string]$stage) {
         throw 'The local search keystroke also reached xrdp.'
     }
     Write-Output "PASS clicking local search reclaimed Win32 focus and the keystroke stayed local ($stage)"
+}
+
+function Test-RdpMenuRendering {
+    function Assert-MenuPixel([string]$stage, [string]$expected) {
+        Wait-For { Find-MenuItem '将焦点移入会话' } 'the visible RDP menu item'
+        $box = (Find-MenuItem '将焦点移入会话').Current.BoundingRectangle
+        $x = [int]($box.Right - 12)
+        $y = [int]($box.Top + $box.Height / 2)
+        try {
+            Wait-For { [PackageTestWindows]::HasMenuCutout($window) -and
+                       ([PackageTestWindows]::RdpMenuPixel($window, $x, $y) -match $expected) } "the painted RDP menu ($stage)" 5
+        } catch {
+            Write-Output "RDP menu overlap ($stage): $([PackageTestWindows]::RdpMenuPixel($window, $x, $y))"
+            throw
+        }
+        Write-Output "PASS RDP menu overlap ($stage): $([PackageTestWindows]::RdpMenuPixel($window, $x, $y))"
+    }
+
+    $size = [PackageTestWindows]::WindowSize($window)
+    $viewport = [PackageTestWindows]::RdpViewportSize($window)
+    Invoke-Button 'RDP · Fixture RDP的会话操作'
+    Assert-MenuPixel 'dark ellipsis' '^workspace #(171e28|2b3948)$'
+    if ([PackageTestWindows]::RdpViewportSize($window) -ne $viewport) { throw 'The open menu changed the native viewport.' }
+    [void][PackageTestWindows]::PressEscape($window)
+    Wait-For { -not (Find-MenuItem '将焦点移入会话') -and -not [PackageTestWindows]::HasMenuCutout($window) } 'the restored RDP viewport'
+
+    if (-not [PackageTestWindows]::Resize($window, 820, 590)) { throw 'Could not narrow the RDP workspace.' }
+    Invoke-Button '浅色'
+    Wait-For { Find-Buttons '深色' } 'the light workspace'
+    $tab = (Find-Buttons 'RDP · Fixture RDP' | Select-Object -First 1).Current.BoundingRectangle
+    if (-not [PackageTestWindows]::RightClick($window, [int]($tab.Left + $tab.Width / 2), [int]($tab.Top + $tab.Height / 2))) {
+        throw 'Could not open the context menu of the compact RDP tab.'
+    }
+    Assert-MenuPixel 'light right-click' '^workspace #(ffffff|dce5ee)$'
+    [void][PackageTestWindows]::PressEscape($window)
+    Wait-For { -not (Find-MenuItem '将焦点移入会话') -and -not [PackageTestWindows]::HasMenuCutout($window) } 'the restored compact RDP viewport'
+    Invoke-Button '深色'
+    if (-not [PackageTestWindows]::Resize($window, $size[0], $size[1])) { throw 'Could not restore the RDP workspace size.' }
+    if ((Get-RdpCount) -ne 1) { throw 'Inspecting the menus reconnected RDP.' }
 }
 
 function Test-RdpShortcut([string]$stage) {
@@ -1176,6 +1256,7 @@ try {
         Invoke-SessionAction 'RDP · Default RDP' '关闭会话'
     } else {
         Wait-ForFixtureRdpLogin 'the xrdp session' 1
+        if ($VerifyRdpMenuRendering) { Test-RdpMenuRendering }
         if ($VerifyRdpKeyboard) { Test-RdpLocalKeyboardFocus 'first login' }
         Write-MemorySample 'rdp'
         if ($VerifyRdpDrives) { Test-RdpDriveRedirection 'initial' }

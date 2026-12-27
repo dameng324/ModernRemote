@@ -43,7 +43,7 @@ internal abstract class WindowsSession : RemoteSession
     private string? _gatewayPassword;
     private readonly Stopwatch _clock = Stopwatch.StartNew();
     private nint _pane;
-    private (int Left, int Top, int Right, int Bottom, int Width, int Height)? _menuClip;
+    private (nint Viewport, int Left, int Top, int Right, int Bottom, int Width, int Height)? _menuClip;
     private bool _started;
     private bool _advancing;
     private bool _closeRequested;
@@ -71,10 +71,17 @@ internal abstract class WindowsSession : RemoteSession
     {
         if (_pane == 0)
             return;
-        if (bounds is { } menu && Native.GetClientRect(_pane, out var client))
+
+        var viewport = Native.GetParent(_pane);
+        if (_menuClip is { } previous && previous.Viewport != viewport)
+            _menuClip = null;
+        if (viewport == 0 || Native.GetParent(viewport) != OwnerWindow)
+            return;
+
+        if (bounds is { } menu && Native.GetClientRect(viewport, out var client))
         {
             var origin = new Native.Point();
-            Native.MapWindowPoints(OwnerWindow, _pane, ref origin, 1);
+            Native.MapWindowPoints(OwnerWindow, viewport, ref origin, 1);
             var dpi = Native.GetDpiForWindow(OwnerWindow) / 96f;
             // Round outward and include the small popup shadow in the cutout.
             var left = Math.Max(0, origin.X + (int)Math.Floor((menu.X - 3) * dpi));
@@ -83,14 +90,14 @@ internal abstract class WindowsSession : RemoteSession
             var bottom = Math.Min(client.Bottom, origin.Y + (int)Math.Ceiling((menu.Y + menu.Height + 3) * dpi));
             if (left < right && top < bottom)
             {
-                var clip = (left, top, right, bottom, client.Right, client.Bottom);
+                var clip = (viewport, left, top, right, bottom, client.Right, client.Bottom);
                 if (_menuClip == clip)
                     return;
                 var region = Native.CreateRectRgn(0, 0, client.Right, client.Bottom);
                 var cutout = Native.CreateRectRgn(left, top, right, bottom);
-                // This region belongs to our pane. AwAUI owns the separate parent viewport.
+                // The outer host and its descendants must all leave room for the AwAUI popup.
                 if (region != 0 && cutout != 0 && Native.CombineRgn(region, region, cutout, 4) != 0
-                    && Native.SetWindowRgn(_pane, region, 1) != 0)
+                    && Native.SetWindowRgn(viewport, region, 1) != 0)
                 {
                     _menuClip = clip;
                     region = 0; // SetWindowRgn takes ownership on success.
@@ -100,7 +107,7 @@ internal abstract class WindowsSession : RemoteSession
                 return;
             }
         }
-        if (_menuClip is not null && Native.SetWindowRgn(_pane, 0, 1) != 0)
+        if (_menuClip is not null && Native.SetWindowRgn(viewport, 0, 1) != 0)
             _menuClip = null;
     }
 
@@ -211,6 +218,7 @@ internal abstract class WindowsSession : RemoteSession
             _closeRequested = true;
             return;
         }
+        ExcludeMenu(null);
         var pane = _pane;
         _pane = 0;
         try { Release(); }
