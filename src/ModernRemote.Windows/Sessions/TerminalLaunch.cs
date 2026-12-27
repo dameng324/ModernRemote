@@ -6,6 +6,28 @@ internal sealed record TerminalLaunch(string Program, string Arguments, string W
 {
     internal static TerminalLaunch Parse(string? command, string? directory)
     {
+        var (program, arguments) = ParseCommand(command);
+        var cwd = string.IsNullOrWhiteSpace(directory) ? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) : directory.Trim();
+        if (!Path.IsPathFullyQualified(cwd))
+            throw new ArgumentException("请输入起始目录的绝对路径。");
+        return new(program, arguments, cwd);
+    }
+
+    internal static bool IsSshCommand(string? command)
+    {
+        if (string.IsNullOrWhiteSpace(command))
+            return false;
+        try
+        {
+            var (program, _) = ParseCommand(command);
+            var name = Path.GetFileName(program);
+            return name.Equals("ssh", StringComparison.OrdinalIgnoreCase) || name.Equals("ssh.exe", StringComparison.OrdinalIgnoreCase);
+        }
+        catch (ArgumentException) { return false; }
+    }
+
+    private static (string Program, string Arguments) ParseCommand(string? command)
+    {
         var text = command?.Trim() ?? "";
         if (text.Length == 0 || text.Length > 30_000 || text.AsSpan().ContainsAny('\0', '\r', '\n'))
             throw new ArgumentException("请输入一行终端启动命令。");
@@ -23,10 +45,7 @@ internal sealed record TerminalLaunch(string Program, string Arguments, string W
             || (!Path.IsPathFullyQualified(program) && program.AsSpan().ContainsAny('/', '\\', ':')))
             throw new ArgumentException("请输入程序名称或绝对路径。");
 
-        var cwd = string.IsNullOrWhiteSpace(directory) ? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) : directory.Trim();
-        if (!Path.IsPathFullyQualified(cwd))
-            throw new ArgumentException("请输入起始目录的绝对路径。");
-        return new(program, text[argsStart..].TrimStart(), cwd);
+        return (program, text[argsStart..].TrimStart());
     }
 
     internal string Resolve()

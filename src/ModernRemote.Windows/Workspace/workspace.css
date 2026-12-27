@@ -156,6 +156,72 @@
     color: var(--accent);
 }
 
+.connection-badge {
+    @apply rounded px-1 py-0.5 text-[10px] font-semibold leading-none;
+    color: var(--tag-ink, var(--muted));
+    background: var(--tag-background, var(--hover));
+}
+
+.connection-tag-form {
+    border: 1px solid var(--border);
+    background: var(--canvas);
+}
+
+.command.edit-connection-tag, .command.connection-tag-color {
+    color: var(--tag-ink, var(--muted));
+    background: var(--tag-background, var(--surface));
+}
+
+.command.edit-connection-tag {
+    @apply px-1.5 py-0 text-xs;
+    min-height: 22px;
+}
+
+.command.connection-tag-color {
+    @apply h-6 w-6 shrink-0 p-0;
+    min-height: 0;
+}
+
+.command.connection-tag-color[aria-pressed="true"] {
+    border-color: var(--tag-ink, var(--muted));
+}
+
+.command.edit-connection-tag:hover, .command.connection-tag-color:hover {
+    border-color: var(--tag-ink, var(--muted));
+}
+
+.workspace [data-tone="blue"] { --tag-ink: #1d4c90; --tag-background: #e0ebff; }
+.workspace [data-tone="teal"] { --tag-ink: #056054; --tag-background: #d2f1eb; }
+.workspace [data-tone="red"] { --tag-ink: #992c38; --tag-background: #fce4e7; }
+.workspace [data-tone="amber"] { --tag-ink: #78420b; --tag-background: #fcebd0; }
+.workspace [data-tone="green"] { --tag-ink: #215b31; --tag-background: #dcf3e1; }
+.workspace [data-tone="violet"] { --tag-ink: #663aa0; --tag-background: #efe5fc; }
+.workspace [data-tone="slate"] { --tag-ink: #445869; --tag-background: #e4ebf1; }
+.workspace [data-tone="startup"] { --tag-ink: #664707; --tag-background: #f5e5ad; }
+
+.workspace[data-theme="dark"] [data-tone="blue"] { --tag-ink: #a8c9ff; --tag-background: #213955; }
+.workspace[data-theme="dark"] [data-tone="teal"] { --tag-ink: #87e6d4; --tag-background: #17423d; }
+.workspace[data-theme="dark"] [data-tone="red"] { --tag-ink: #ffafb9; --tag-background: #532d37; }
+.workspace[data-theme="dark"] [data-tone="amber"] { --tag-ink: #fbd191; --tag-background: #513a24; }
+.workspace[data-theme="dark"] [data-tone="green"] { --tag-ink: #a5e1ae; --tag-background: #263f32; }
+.workspace[data-theme="dark"] [data-tone="violet"] { --tag-ink: #dfbbff; --tag-background: #413052; }
+.workspace[data-theme="dark"] [data-tone="slate"] { --tag-ink: #c8d5e1; --tag-background: #343e4a; }
+.workspace[data-theme="dark"] [data-tone="startup"] { --tag-ink: #f9d977; --tag-background: #483c22; }
+
+.connection-badge-tooltip {
+    @apply rounded-md px-2 py-1 text-xs;
+    max-width: 220px;
+    color: #182738;
+    background: #ffffff;
+    border: 1px solid #d7e0e9;
+}
+
+.badge-tooltip-dark {
+    color: #e3ebf3;
+    background: #171e28;
+    border-color: #2b3948;
+}
+
 .command.add-menu-trigger {
     @apply h-8 w-8 px-0;
     box-sizing: border-box;

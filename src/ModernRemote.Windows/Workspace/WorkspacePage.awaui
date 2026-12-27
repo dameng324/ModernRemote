@@ -25,7 +25,8 @@
             {
                 <div @key="@("connection-sidebar")" class="connection-sidebar flex min-h-0 shrink-0 flex-col" style="@SidebarWidthStyle">
                     <div class="flex items-center gap-1.5 px-3 pb-1 pt-3">
-                        <WorkspaceField Selector="connection-search" Value="@_search" Hint="搜索连接、主机或备注" Change="@(value => { _treeMenu = null; _search = value; Refresh(); })" />
+                        <WorkspaceField Selector="connection-search" Value="@_search" Hint="搜索连接或标签" AccessibleName="搜索连接、主机、备注或标签"
+                            Change="@(value => { _treeMenu = null; _search = value; Refresh(); })" />
                         <MenuFlyout class="shrink-0" Trigger="@CreateMenuIcon" TriggerClass="command add-menu-trigger" TriggerAriaLabel="添加连接、目录或临时连接"
                             Placement="@AwAUI.Controls.Primitives.Placement.BottomEnd">
                             <MenuFlyoutItem class="@(TreeMenuItemClass("add-connection"))" OnClick="_ => Perform(() => Add(false))">新建连接</MenuFlyoutItem>
@@ -48,7 +49,13 @@
                                 }
                                 else
                                 {
-                                <AwAUI.UI.Button class="command tree-select min-w-0 flex-1 gap-1.5" aria-pressed="@(row.Selected ? "true" : "false")" aria-expanded="@row.Expanded" aria-label="@row.Entry.Name" title="@row.Entry.Name"
+                                @{
+                                    var tags = row.Entry.Folder ? null : row.Entry.Tags;
+                                    var startsAutomatically = !row.Entry.Folder && row.Entry.OpenOnStartup;
+                                    var tagNames = DescribeTags(row.ProtocolBadge, tags, startsAutomatically);
+                                }
+                                <AwAUI.UI.Button class="command tree-select min-w-0 flex-1 gap-1.5" aria-pressed="@(row.Selected ? "true" : "false")" aria-expanded="@row.Expanded" aria-label="@row.Entry.Name"
+                                    aria-description="@tagNames" title="@(tagNames is null ? row.Entry.Name : $"{row.Entry.Name} · {tagNames}")"
                                     @onclick="click => OnTreeClick(row.Entry, click)" @onkeydown="key => OnTreeKey(row.Entry, key)"
                                     @onpointerdown="pointer => StartTreeDrag(row.Entry, pointer)">
                                     <div class="tree-chevron flex h-3 w-3 shrink-0 items-center" aria-hidden="true">
@@ -65,7 +72,8 @@
                                     {
                                         <AwAUI.UI.Svg Document="@row.Icon" class="tree-icon h-4 w-4 shrink-0" aria-hidden="true" />
                                     }
-                                    <text class="tree-label min-w-0 truncate">@row.Entry.Name</text>
+                                    <text class="tree-label min-w-0 flex-1 truncate">@row.Entry.Name</text>
+                                    <ConnectionBadges ProtocolBadge="@row.ProtocolBadge" Tags="@tags" StartsAutomatically="@startsAutomatically" Dark="@_data.Dark" />
                                 </AwAUI.UI.Button>
                                 }
                                 <MenuFlyout class="tree-menu" Trigger="@MoreMenuIcon" TriggerClass="command tree-menu-trigger" TriggerAriaLabel="@($"{row.Entry.Name}的更多操作")"
@@ -74,8 +82,6 @@
                                     @if (!row.Entry.Folder)
                                     {
                                         <MenuFlyoutItem class="@(TreeMenuItemClass("tree-open"))" OnClick="_ => Perform(() => Open(row.Entry))">打开</MenuFlyoutItem>
-                                        <StartupMenuItem ItemClass="@(TreeMenuItemClass("tree-open-on-startup"))" Checked="@row.Entry.OpenOnStartup"
-                                            Choose="@(() => Perform(() => ToggleStartupConnection(row.Entry.Id)))" />
                                     }
                                     else
                                     {
@@ -116,13 +122,22 @@
                         <div class="session-tabs flex h-full min-w-0 flex-1 items-center gap-1 overflow-x-auto overflow-y-hidden scroll-auto" @ref="_sessionTabs" @onwheel="ScrollSessionTabs">
                             @foreach (var tab in _sessions)
                             {
-                                @{ var target = tab.Session.Target; var tabTitle = $"{ConnectionTarget.ProtocolLabel(target.Protocol)} · {target.Name}"; var selected = tab.Id == _active ? "true" : "false"; }
+                                @{
+                                    var target = tab.Session.Target;
+                                    var tabTitle = $"{ConnectionTarget.ProtocolLabel(target.Protocol)} · {target.Name}";
+                                    var selected = tab.Id == _active ? "true" : "false";
+                                    var protocolBadge = GetProtocolBadge(target.Protocol, target.TerminalCommand);
+                                    var tags = SessionTags(tab);
+                                    var tagNames = DescribeTags(protocolBadge, tags);
+                                }
                                 <div @key="@(tab.Id.ToString())" class="session-tab-frame flex h-8 min-w-[144px] max-w-[224px] shrink-0 items-center rounded-md pr-[3px]" data-active="@selected"
                                     @onpointerdown="pointer => OnSessionPointerDown(tab, pointer)">
-                                    <AwAUI.UI.Button class="session-tab flex h-full min-w-0 flex-1 items-center gap-2 rounded-md pl-2 pr-1 text-[12px]" title="@tabTitle" aria-label="@tabTitle" aria-pressed="@selected"
-                                        @onclick="_ => Perform(() => ActivateTab(tab))" @onkeydown="key => OnSessionKey(tab, key)">
+                                    <AwAUI.UI.Button class="session-tab flex h-full min-w-0 flex-1 items-center gap-1.5 rounded-md pl-2 pr-1 text-[12px]"
+                                        title="@(tagNames is null ? tabTitle : $"{target.Name} · {tagNames}")" aria-label="@tabTitle" aria-description="@tagNames" aria-pressed="@selected"
+                                        @onclick="click => OnSessionClick(tab, click)" @onkeydown="key => OnSessionKey(tab, key)">
                                         <AwAUI.UI.Svg Document="@(ConnectionIcons.Preset(null, false, target.IsTerminal))" class="session-tab-icon h-[15px] w-[15px] shrink-0" aria-hidden="true" />
                                         <text class="session-tab-label min-w-0 truncate">@target.Name</text>
+                                        <ConnectionBadges ProtocolBadge="@protocolBadge" Tags="@tags" Dark="@_data.Dark" />
                                     </AwAUI.UI.Button>
                                     <MenuFlyout class="session-menu shrink-0" Trigger="@MoreMenuIcon" TriggerClass="session-menu-trigger" TriggerAriaLabel="@($"{tabTitle}的会话操作")"
                                         Placement="@AwAUI.Controls.Primitives.Placement.BottomEnd" MenuAriaLabel="会话操作" IsOpen="@(_sessionMenu == tab.Id)"
@@ -361,8 +376,13 @@
                                         <AwAUI.UI.Button class="command activate-custom-icon self-start" @onclick="_ => Perform(() => draft.LoadCustomIcon = true)">保存后加载此图标</AwAUI.UI.Button>
                                     }
                                 }
+                                <WorkspaceToggle Label="启动时自动打开" Checked="@draft.OpenOnStartup" Change="@(value => Perform(() => draft.OpenOnStartup = value))" />
                             }
                             <WorkspaceField Selector="editor-description" Multiline="true" Label="备注" AccessibleName="备注" Value="@draft.Description" Hint="备注" Change="@(value => draft.Description = value)" />
+                            @if (!draft.Entry.Folder)
+                            {
+                                <ConnectionTagsEditor @key="@draft.Entry.Id" Tags="@draft.Tags" Change="@(value => Perform(() => draft.Tags = value))" />
+                            }
                             }
                             else
                             {

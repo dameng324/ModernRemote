@@ -592,6 +592,15 @@ function Open-TreeConnection([string]$name) {
     }
 }
 
+function Close-SessionByDoubleClick([string]$name) {
+    $tab = Find-Buttons $name | Select-Object -First 1
+    $box = $tab.Current.BoundingRectangle
+    if ($box.IsEmpty -or -not [PackageTestWindows]::DoubleClick($window, [int]($box.Left + $box.Width / 2), [int]($box.Top + $box.Height / 2))) {
+        throw "Could not double-click the $name tab."
+    }
+    Wait-For { -not (Find-Buttons $name) } "the $name tab to close"
+}
+
 function Has-Label([string]$prefix) {
     $root = [Windows.Automation.AutomationElement]::FromHandle($window)
     $root.FindAll('Descendants', [Windows.Automation.Condition]::TrueCondition) |
@@ -777,7 +786,7 @@ function Get-RdpKeyEvents {
 function Test-RdpLocalKeyboardFocus([string]$stage) {
     Wait-For { [PackageTestWindows]::ClickRdpViewport($window) } 'the foreground RDP viewport' 5
     Wait-For { [PackageTestWindows]::FindFocusedRdpInput($window) -ne [IntPtr]::Zero } 'focus in the RDP input child'
-    $searchName = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, '搜索连接、主机或备注')
+    $searchName = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, '搜索连接、主机、备注或标签')
     $search = [Windows.Automation.AutomationElement]::FromHandle($window).FindFirst('Descendants', $searchName)
     $bounds = $search.Current.BoundingRectangle
     if (-not [PackageTestWindows]::DoubleClick($window, [int]($bounds.Left + $bounds.Width / 2), [int]($bounds.Top + $bounds.Height / 2))) {
@@ -1226,6 +1235,7 @@ try {
                 Id = [Guid]::NewGuid(); Name = 'Fixture RDP'; Host = '127.0.0.1'; Port = $rdpPort; Protocol = 'RDP'
                 User = 'probe'; RedirectClipboard = $false; RdpLoadBalanceInfo = 'tsv://fixture'
                 Description = "Loopback fixture`nInitial note"
+                Tags = @(@{ Name = 'Native test'; Color = 'violet' })
                 RedirectDriveLetters = $driveLetter
                 RdpServerAuthentication = $rdpAuthentication; RdpPerformance = @{ ColorDepth = 24; CacheBitmaps = $false; Wallpaper = $false }
             }
@@ -1435,7 +1445,11 @@ try {
     $savedRdp = (Get-Content -LiteralPath $settingsPath -Raw | ConvertFrom-Json).Entries |
         Where-Object Name -CEQ 'Fixture RDP'
     if ($savedRdp.Description -cne $updatedNote) { throw 'The multiline description did not survive a package UI save.' }
+    if ($savedRdp.Tags.Count -ne 1 -or $savedRdp.Tags[0].Name -cne 'Native test' -or $savedRdp.Tags[0].Color -cne 'violet') {
+        throw 'The connection tags did not survive a package UI save.'
+    }
     Write-Output 'PASS NativeAOT connection note read and save'
+    Write-Output 'PASS a saved tag survived editing the connection in the NativeAOT package'
     if (-not [PackageTestWindows]::Resize($window, $windowSize[0], $windowSize[1])) { throw 'Could not restore the test workspace dimensions.' }
     Write-Output 'PASS native sidebar right-click opened the compact connection editor above an embedded terminal'
     # Wait for AwAUI to publish fresh UI Automation bounds after the native resize.
@@ -1540,8 +1554,12 @@ try {
         Test-RdpShortcut 'after reconnect'
         Read-RdpKeyLog | Set-Content -LiteralPath (Join-Path $work 'rdp-key-events.log') -Encoding utf8
     }
-    Invoke-SessionAction 'RDP · Fixture RDP' '关闭会话'
-    Wait-For { -not (Has-Label 'RDP · Fixture RDP') } 'RDP tab cleanup'
+    Invoke-Button '终端 · Fixture SSH'
+    Close-SessionByDoubleClick 'RDP · Fixture RDP'
+    if ($ssh.HasExited -or -not (Has-Label 'Fixture SSH · 终端已打开')) {
+        throw 'Double-clicking the RDP tab closed or disrupted the SSH session.'
+    }
+    Write-Output 'PASS double-click closed the inactive RDP tab and kept the SSH session live'
     Wait-For { Use-Docker exec $fixture sh -c 'pgrep -x -P 1 xrdp > /dev/null || echo closed' } 'the RDP server connection to close'
     if ($VerifyRdpIdle) {
         $sshLoginsBeforeIdle = Get-SshCount

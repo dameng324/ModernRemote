@@ -1,0 +1,41 @@
+@namespace ModernRemote.Workspace
+@using AwAUI.Controls
+@using ModernRemote.Storage
+
+@if (ProtocolBadge is not null || StartsAutomatically || Tags is { Length: > 0 })
+{
+    <div class="connection-badges flex min-w-0 max-w-[55%] shrink-0 items-center gap-1 overflow-hidden" aria-hidden="true">
+        @if (ProtocolBadge is { } protocol)
+        {
+            <text class="connection-badge protocol-badge shrink-0" data-tone="@protocol.Color">@protocol.Name</text>
+        }
+        @if (StartsAutomatically)
+        {
+            <ToolTip Content="@("启动时自动打开")" ShowDelay="350" Align="@AwAUI.Controls.Primitives.PopperAlign.End"
+                Class="@($"startup-tooltip {TooltipClass}")">
+                <text class="connection-badge startup-badge shrink-0" data-tone="startup">自启</text>
+            </ToolTip>
+        }
+        @if (Tags is { Length: > 0 } tags)
+        {
+            <ToolTip Content="@(string.Join("、", tags.Select(tag => tag.Name)))" ShowDelay="350"
+                Align="@AwAUI.Controls.Primitives.PopperAlign.End" Class="@($"manual-tags-tooltip {TooltipClass}")">
+                <div class="manual-badges flex min-w-0 items-center gap-1">
+                    <text class="connection-badge manual-badge min-w-0 max-w-[64px] truncate" data-tone="@tags[0].Color">@tags[0].Name</text>
+                    @if (tags.Length > 1)
+                    {
+                        <text class="connection-badge badge-count shrink-0">@($"+{tags.Length - 1}")</text>
+                    }
+                </div>
+            </ToolTip>
+        }
+    </div>
+}
+
+@code {
+    public ConnectionTag? ProtocolBadge { get; set; }
+    public ConnectionTag[]? Tags { get; set; }
+    public bool StartsAutomatically { get; set; }
+    public bool Dark { get; set; }
+    private string TooltipClass => Dark ? "connection-badge-tooltip badge-tooltip-dark" : "connection-badge-tooltip";
+}

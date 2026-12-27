@@ -4,6 +4,11 @@
 
 目标项目为 `src/ModernRemote.Windows/ModernRemote.Windows.csproj`，使用 .NET 11 和 AwAUI `0.3.16`。在 Windows 11 x64 上完成 Debug 构建与 NativeAOT 发布。
 
+### 连接颜色标签与双击关闭会话
+
+- Headless MCP 验证连接树的 RDP、SSH 自动标签、本地 CMD、手动添加两种颜色、修改及移除标签、按标签搜索、JSON 保存结果和已打开会话标签的同步显示。覆盖宽窗口和紧凑窗口及两种主题。截图为 `artifacts/workspace-connection-tags-wide.png` 和 `artifacts/workspace-connection-tags-compact.png`。
+- Windows NativeAOT 桌面使用回环 xrdp 和 OpenSSH 验证双击未选中的 RDP 标签可以关闭该会话，SSH 会话保持在线。编辑已有标签的 RDP 连接并保存后，JSON 保留原标签及颜色。日志为 `artifacts/connection-tags-windows.log`。
+
 ### 工作区整理与编辑弹窗
 
 - Windows NativeAOT 桌面用 `Test-WindowsPackage.ps1 -ConfirmLoopbackCertificate -VerifyTreeOrganization -VerifyRdpKeyboard -VerifyRdpMenuRendering` 验证了连接与文件夹的同级排序、多选移动、移动子树、拒绝循环层级和按住标题拖动弹窗。使用回环 xrdp 与 OpenSSH 复验远端输入、会话菜单覆盖、重连及连接失败提示。日志为 `artifacts/workspace-organization-windows.log`。
@@ -28,8 +33,8 @@
 
 ### 启动时自动打开连接
 
-- Headless MCP 在紧凑和宽窗口检查了连接三点菜单中的「启动时自动打开」，并通过导出 JSON 核对默认关闭、开启和取消勾选。截图为 `artifacts/workspace-open-on-startup-compact.png` 和 `artifacts/workspace-open-on-startup-wide.png`。
-- Windows NativeAOT 桌面用 `Test-WindowsPackage.ps1 -ConfirmLoopbackCertificate -VerifyStartupConnections` 复验。重启后自动启动 CMD、PowerShell 和已保存密码的回环 xrdp，未保存密码的 RDP 提示可取消，队列继续。关闭自动打开的标签后可正常退出，手动打开已有连接复用标签，未启用的 SSH 未登录。本次日志为 `artifacts/workspace-organization-startup.log`。
+- Headless MCP 通过连接属性启用和关闭「启动时自动打开」，核对 JSON、连接树的琥珀色标记及悬停提示。截图为 `artifacts/workspace-open-on-startup-compact.png` 和 `artifacts/workspace-open-on-startup-wide.png`。
+- Windows NativeAOT 桌面用 `Test-WindowsPackage.ps1 -ConfirmLoopbackCertificate -VerifyStartupConnections` 复验。重启后自动启动 CMD、PowerShell 和已保存密码的回环 xrdp，未保存密码的 RDP 提示可取消，队列继续。关闭自动打开的标签后可正常退出，手动打开已有连接复用标签，未启用的 SSH 未登录。本次日志为 `artifacts/connection-tags-windows.log`。
 
 ### 连接图标预设
 

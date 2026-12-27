@@ -87,6 +87,7 @@ public sealed partial class WorkspacePage
                     || entry.TerminalCommand?.Contains(_search, StringComparison.OrdinalIgnoreCase) == true
                     || entry.Description?.Contains(_search, StringComparison.OrdinalIgnoreCase) == true
                     || entry.UserField?.Contains(_search, StringComparison.OrdinalIgnoreCase) == true
+                    || (!entry.Folder && entry.Tags?.Any(tag => tag.Name.Contains(_search, StringComparison.OrdinalIgnoreCase)) == true)
                     || (entry.Folder && children[entry.Id].Any(Matches));
                 matches.Add(entry.Id, found);
             }
@@ -104,7 +105,7 @@ public sealed partial class WorkspacePage
             var icon = ConnectionIcons.Preset(entry.Icon, entry.Folder, terminal);
             var custom = !entry.Folder && entry.LoadCustomIcon && entry.Icon is { } location && ConnectionIcons.IsCustomLocation(location)
                 ? ConnectionIcons.External(location, terminal, _data.Dark) : null;
-            rows.Add(new(entry, depth, chevron, icon, custom, _treeSelection.Contains(entry.Id),
+            rows.Add(new(entry, depth, chevron, icon, custom, entry.Folder ? null : GetProtocolBadge(protocol, entry.TerminalCommand), _treeSelection.Contains(entry.Id),
                 entry.Folder && _search.Length == 0 ? (closed ? "false" : "true") : null));
             if (entry.Folder && !closed)
                 foreach (var child in children[entry.Id])
@@ -262,6 +263,14 @@ public sealed partial class WorkspacePage
             pointer.PreventDefault();
             SetSessionMenu(tab.Id, true);
         }
+    }
+
+    private void OnSessionClick(OpenSession tab, PointerEvent click)
+    {
+        if (click.ClickCount == 2)
+            Perform(() => CloseTab(tab));
+        else if (click.ClickCount <= 1)
+            Perform(() => ActivateTab(tab));
     }
 
     private void OnSessionKey(OpenSession tab, KeyEvent key)
@@ -559,7 +568,33 @@ public sealed partial class WorkspacePage
         SessionPhase.Failed => "连接失败", _ => "正在连接",
     };
 
-    private sealed record TreeRow(ConnectionEntry Entry, int Depth, SvgDocument? Chevron, SvgDocument Icon, ImageSource? CustomIcon, bool Selected, string? Expanded)
+    private static ConnectionTag? GetProtocolBadge(string protocol, string? command) => protocol switch
+    {
+        "RDP" => new("RDP", "blue"),
+        "SSH" or "SSH2" => new("SSH", "teal"),
+        ConnectionTarget.TerminalProtocol when TerminalLaunch.IsSshCommand(command) => new("SSH", "teal"),
+        _ => null,
+    };
+
+    private ConnectionTag[]? SessionTags(OpenSession tab)
+        => tab.EntryId is { } id ? _data.Entries.Find(entry => entry.Id == id)?.Tags : null;
+
+    private static string? DescribeTags(ConnectionTag? protocol, ConnectionTag[]? tags, bool startsAutomatically = false)
+    {
+        if (protocol is null && !startsAutomatically && tags is not { Length: > 0 })
+            return null;
+        var names = new List<string>();
+        if (protocol is { } automatic)
+            names.Add(automatic.Name);
+        if (startsAutomatically)
+            names.Add("启动时自动打开");
+        if (tags is not null)
+            names.AddRange(tags.Select(tag => tag.Name));
+        return string.Join("、", names);
+    }
+
+    private sealed record TreeRow(ConnectionEntry Entry, int Depth, SvgDocument? Chevron, SvgDocument Icon, ImageSource? CustomIcon,
+        ConnectionTag? ProtocolBadge, bool Selected, string? Expanded)
     {
         internal string Style => $"--tree-indent: {Math.Min(Depth, 8) * 13}px; padding-left: var(--tree-indent)";
     }

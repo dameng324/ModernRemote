@@ -733,6 +733,8 @@ public sealed partial class WorkspacePage
         internal Guid? Parent => Entry.Parent;
         internal string Name = entry.Name, Port = entry.Port?.ToString() ?? "", Password = "";
         internal string? Description = entry.Description;
+        internal ConnectionTag[] Tags = entry.Tags ?? [];
+        internal bool OpenOnStartup = entry.OpenOnStartup;
         internal string? Icon = entry.Icon;
         internal bool CustomIcon = entry.Icon is { Length: > 0 } && !ConnectionIcons.IsPreset(entry.Icon);
         internal bool IconPickerOpen;
@@ -830,7 +832,7 @@ public sealed partial class WorkspacePage
         internal ConnectionEntry Preview() => Entry with
             {
                 Name = Name.Trim(), Parent = Parent, Protocol = Protocol, Host = Host?.Trim(), Port = ParsePort(),
-                Description = Description,
+                Description = Description, Tags = Tags.Length > 0 ? Tags : null, OpenOnStartup = OpenOnStartup,
                 Icon = Entry.Folder || string.IsNullOrWhiteSpace(Icon) ? null : Icon.Trim(),
                 LoadCustomIcon = !Entry.Folder && LoadCustomIcon && !string.IsNullOrWhiteSpace(Icon) && !ConnectionIcons.IsPreset(Icon),
                 User = User?.Trim(), Domain = Domain?.Trim(), Gateway = Gateway?.Trim(), GatewayMode = GatewayMode,

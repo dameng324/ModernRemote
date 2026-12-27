@@ -113,8 +113,14 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
             return next(node['parent'] for node in json.loads(read())['nodes']
                         if node.get('text') == name and 'session-tab-label' in node.get('classes', '').split())
 
+        def badges(target):
+            nodes = json.loads(tool('get_tree', target=target)['content'][0]['text'])['nodes']
+            return [node['text'] for node in nodes if 'connection-badge' in node.get('classes', '').split()]
+
         tree = read()
         assert '部署服务器' in tree and 'Windows 工作站' in tree and 'window-titlebar' in tree and 'command-bar' not in tree, tree[:1600]
+        assert badges(row_control('Windows 工作站', 'tree-select')) == ['RDP']
+        assert badges(row_control('部署服务器', 'tree-select')) == ['SSH']
         assert '临时连接' in json.dumps(json.loads(tool('get_accessibility_tree')['content'][0]['text']), ensure_ascii=False)
         shot('workspace-dark.png')
         tool('click', target='.add-menu-trigger')
@@ -953,6 +959,7 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         assert len(buttons) == 20 and len({round(button['y']) for button in buttons}) == 4
         shot('workspace-icon-presets-compact.png')
         tool('click', target='.icon-preset[data-icon="database"]')
+        tool('wait_frames', frames=4)
         tool('click', target='.save-connection')
         assert exported_entry('Windows 工作站')['Icon'] == 'database'
         tool('resize', width=1180, height=940)
@@ -1138,25 +1145,84 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         wait_for('tree-rename-input')
         tool('type_text', target='.tree-rename-input', text='Fixture Terminal SSH renamed')
         tool('press_key', key='Enter')
-        assert exported_entry('Fixture Terminal SSH renamed')['Protocol'] == 'TERMINAL'
-        tool('click', target=row_control('Fixture Terminal SSH renamed', 'tree-menu-trigger'))
-        state = json.loads(tool('get_accessibility_tree')['content'][0]['text'])['a11yNodes']
-        startup = next(node for node in state if node.get('name') == '启动时自动打开')
-        assert startup['role'] == 'menuitemcheckbox' and 'Checked' not in (startup.get('states') or ''), startup
+        tagged = 'Fixture Terminal SSH renamed'
+        assert exported_entry(tagged)['Protocol'] == 'TERMINAL'
+        assert badges(row_control(tagged, 'tree-select')) == ['SSH']
+        tool('click', target=row_control(tagged, 'tree-menu-trigger'))
+        wait_for('tree-open')
+        assert '启动时自动打开' not in read()
+        tool('press_key', key='Escape')
+        connection_action(tagged)
+        scroll_dialog_end()
+        tool('click', target='.rdp-toggle[aria-label="启动时自动打开"]')
+        tool('click', target='.save-connection')
+        assert exported_entry(tagged)['OpenOnStartup'] is True
+        assert badges(row_control(tagged, 'tree-select')) == ['SSH', '自启']
+        tool('hover', target='.startup-badge')
+        wait_for('startup-tooltip')
+        tooltip = json.loads(tool('get_tree', target='.startup-tooltip')['content'][0]['text'])['nodes']
+        assert any(node.get('text') == '启动时自动打开' for node in tooltip), tooltip
         shot('workspace-open-on-startup-compact.png')
-        tool('click', target='.tree-open-on-startup')
-        assert exported_entry('Fixture Terminal SSH renamed')['OpenOnStartup'] is True
         tool('resize', width=1180, height=760)
-        tool('click', target=row_control('Fixture Terminal SSH renamed', 'tree-menu-trigger'))
-        state = json.loads(tool('get_accessibility_tree')['content'][0]['text'])['a11yNodes']
-        startup = next(node for node in state if node.get('name') == '启动时自动打开')
-        assert startup['role'] == 'menuitemcheckbox' and 'Checked' in (startup.get('states') or ''), startup
+        tool('hover', target='.startup-badge')
+        wait_for('startup-tooltip')
         shot('workspace-open-on-startup-wide.png')
-        tool('click', target='.tree-open-on-startup')
-        assert not exported_entry('Fixture Terminal SSH renamed').get('OpenOnStartup')
+
+        search_rows('Fixture Terminal CMD')
+        assert badges(row_control('Fixture Terminal CMD', 'tree-select')) == []
+        search_rows(tagged)
+        connection_action(tagged)
+        scroll_dialog_end()
+
+        def tag_action(selector, label, color):
+            tool('click', target=selector)
+            tool('wait_frames', frames=4)
+            scroll_dialog_end()
+            tool('click', target='.connection-tag-name')
+            tool('press_key', key='Ctrl+A')
+            tool('type_text', target='.connection-tag-name', text=label)
+            tool('click', target=f'.connection-tag-color[data-tone="{color}"]')
+            shot('workspace-connection-tag-editor.png')
+            tool('click', target='.save-connection-tag')
+            tool('wait_frames', frames=4)
+
+        tag_action('.add-connection-tag', '生产环境', 'red')
+        tag_action('.add-connection-tag', '夜间维护', 'violet')
+        tool('click', target='.save-connection')
+        assert exported_entry(tagged)['Tags'] == [
+            {'Name': '生产环境', 'Color': 'red'}, {'Name': '夜间维护', 'Color': 'violet'}]
+        assert badges(row_control(tagged, 'tree-select')) == ['SSH', '自启', '生产环境', '+1']
+        tool('hover', target='.connection-tree .manual-badge')
+        wait_for('manual-tags-tooltip')
+        tooltip = json.loads(tool('get_tree', target='.manual-tags-tooltip')['content'][0]['text'])['nodes']
+        assert any(node.get('text') == '生产环境、夜间维护' for node in tooltip), tooltip
+        rows = search_rows('夜间维护')
+        assert tagged in rows and 'Fixture Terminal CMD' not in rows
+        session = next(node for node in json.loads(read())['nodes']
+                       if node.get('text') == 'Fixture Terminal SSH' and 'session-tab-label' in node.get('classes', '').split())
+        assert badges(session['parent']) == ['SSH', '生产环境', '+1']
+        tool('click', target='.toggle-theme')
+        shot('workspace-connection-tags-wide.png')
+        tool('resize', width=820, height=590)
+        tool('click', target='.toggle-theme')
+        shot('workspace-connection-tags-compact.png')
+        connection_action(tagged)
+        scroll_dialog_end()
+        tag_action('.edit-connection-tag[data-tone="red"]', '测试环境', 'green')
+        tool('click', target='.edit-connection-tag[data-tone="violet"]')
+        scroll_dialog_end()
+        tool('click', target='.remove-connection-tag')
+        scroll_dialog_end()
+        tool('click', target='.rdp-toggle[aria-label="启动时自动打开"]')
+        tool('click', target='.save-connection')
+        rows = search_rows('测试环境')
+        assert tagged in rows and badges(row_control(tagged, 'tree-select')) == ['SSH', '测试环境']
+        saved = exported_entry(tagged)
+        assert saved['Tags'] == [{'Name': '测试环境', 'Color': 'green'}]
+        assert not saved.get('OpenOnStartup')
         logs = tool('get_console_logs')['content']
         (root / 'artifacts' / 'workspace-console-logs.json').write_text(json.dumps(logs, ensure_ascii=False), encoding='utf-8')
-        print('PASS workspace, terminal themes and search, sidebar menu alignment, RDP login, imports, icons, startup settings, and credential consent')
+        print('PASS workspace, terminal themes and search, sidebar menu alignment, RDP login, imports, icons, startup settings, connection tags, and credential consent')
     finally:
         proc.stdin.close()
         try:

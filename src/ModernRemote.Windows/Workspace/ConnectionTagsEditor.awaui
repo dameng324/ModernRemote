@@ -1,0 +1,130 @@
+@namespace ModernRemote.Workspace
+@using AwAUI.Icons.Lucide
+@using ModernRemote.Storage
+
+<div class="flex flex-col gap-1.5" role="group" aria-label="连接标签">
+    <div class="flex items-center justify-between gap-2">
+        <text class="field-label">标签</text>
+        <AwAUI.UI.Button class="command add-connection-tag gap-1" Disabled="@(_editing.HasValue)" @onclick="() => Edit(-1)">
+            <AwAUI.UI.Svg Document="@LucideIcons.Plus" class="h-3 w-3 shrink-0" aria-hidden="true" />
+            <text>添加标签</text>
+        </AwAUI.UI.Button>
+    </div>
+    @if (Tags.Length > 0)
+    {
+        <div class="flex flex-wrap gap-1">
+            @for (var i = 0; i < Tags.Length; i++)
+            {
+                @{ var tagIndex = i; var tag = Tags[i]; }
+                <AwAUI.UI.Button @key="@tagIndex" class="command edit-connection-tag max-w-full" data-tone="@tag.Color" title="@tag.Name"
+                    aria-label="@($"编辑标签 {tag.Name}")" @onclick="() => Edit(tagIndex)">
+                    <text class="min-w-0 truncate">@tag.Name</text>
+                </AwAUI.UI.Button>
+            }
+        </div>
+    }
+    @if (_editing is { } index)
+    {
+        <div class="connection-tag-form flex flex-col gap-2 rounded-md p-2">
+            <input class="workspace-input connection-tag-name w-full" @ref="_tagName" value="@_name" placeholder="标签名称"
+                aria-label="标签名称" @oninput="e => { _name = e.Value; _error = null; Invalidate(); }" @onsubmit="_ => Save()" />
+            <div class="flex flex-wrap items-center gap-1" role="group" aria-label="标签颜色">
+                @foreach (var color in Colors)
+                {
+                    <AwAUI.UI.Button @key="@color.Value" class="command connection-tag-color" data-tone="@color.Value" aria-label="@color.Name" title="@color.Name"
+                        aria-pressed="@(_color == color.Value ? "true" : "false")" @onclick="() => SelectColor(color.Value)">
+                        @if (_color == color.Value)
+                        {
+                            <AwAUI.UI.Svg Document="@LucideIcons.Check" class="h-3 w-3" aria-hidden="true" />
+                        }
+                    </AwAUI.UI.Button>
+                }
+            </div>
+            @if (_error is { } error)
+            {
+                <text class="workspace-muted text-xs" role="status">@error</text>
+            }
+            <div class="flex items-center gap-1.5">
+                @if (index >= 0)
+                {
+                    <AwAUI.UI.Button class="command remove-connection-tag" @onclick="() => Remove()">移除标签</AwAUI.UI.Button>
+                }
+                <div class="flex-1"></div>
+                <AwAUI.UI.Button class="command cancel-connection-tag" @onclick="() => Close()">取消</AwAUI.UI.Button>
+                <AwAUI.UI.Button class="command command-primary save-connection-tag" @onclick="() => Save()">@(index < 0 ? "添加" : "应用")</AwAUI.UI.Button>
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    private static readonly (string Value, string Name)[] Colors =
+    [
+        ("red", "红色"), ("amber", "橙色"), ("green", "绿色"),
+        ("blue", "蓝色"), ("violet", "紫色"), ("slate", "灰色"),
+    ];
+    private readonly Ref<Element> _tagName = new();
+    private int? _editing;
+    private string _name = "";
+    private string _color = "slate";
+    private string? _error;
+    public ConnectionTag[] Tags { get; set; } = [];
+    public Action<ConnectionTag[]>? Change { get; set; }
+
+    private void Edit(int index)
+    {
+        _editing = index;
+        var existing = index >= 0 ? Tags[index] : new ConnectionTag("", "slate");
+        _name = existing.Name;
+        _color = Colors.Any(color => color.Value == existing.Color) ? existing.Color : "slate";
+        _error = null;
+        Invalidate();
+        Root?.RequestAfterLayout(() => _tagName.Current?.Focus());
+    }
+
+    private void SelectColor(string color)
+    {
+        _color = color;
+        Invalidate();
+    }
+
+    private void Save()
+    {
+        if (_editing is not { } index)
+            return;
+        var name = _name.Trim();
+        var duplicate = Array.FindIndex(Tags, tag => tag.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+        if (!ConnectionTag.IsValidName(name))
+            _error = "请输入 1 到 24 个字符的单行标签名称。";
+        else if (duplicate >= 0 && duplicate != index)
+            _error = "此连接已有同名标签。";
+        else
+        {
+            var tag = new ConnectionTag(name, _color);
+            ConnectionTag[] updated = index < 0 ? [.. Tags, tag] : [.. Tags];
+            if (index >= 0)
+                updated[index] = tag;
+            Close();
+            Change?.Invoke(updated);
+            return;
+        }
+        Invalidate();
+    }
+
+    private void Remove()
+    {
+        if (_editing is { } index && index >= 0)
+        {
+            var updated = Tags.Where((_, i) => i != index).ToArray();
+            Close();
+            Change?.Invoke(updated);
+        }
+    }
+
+    private void Close()
+    {
+        _editing = null;
+        _error = null;
+        Invalidate();
+    }
+}

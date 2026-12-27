@@ -93,6 +93,12 @@ internal readonly record struct RdpDisplay(RdpDisplayMode Mode, int Width = 0, i
     private static bool ValidSize(int width, int height) => width is >= 200 and <= 8192 && height is >= 200 and <= 8192;
 }
 
+public readonly record struct ConnectionTag(string Name, string Color)
+{
+    internal static bool IsValidName(string? name)
+        => !string.IsNullOrWhiteSpace(name) && name.Length <= 24 && !name.Any(char.IsControl);
+}
+
 internal sealed record ConnectionEntry(Guid Id, Guid? Parent, bool Folder, string Name)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
@@ -107,6 +113,8 @@ internal sealed record ConnectionEntry(Guid Id, Guid? Parent, bool Folder, strin
     public bool LoadCustomIcon { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool OpenOnStartup { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ConnectionTag[]? Tags { get; init; }
     public string? Protocol { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? TerminalCommand { get; init; }
@@ -153,6 +161,10 @@ internal sealed record ConnectionEntry(Guid Id, Guid? Parent, bool Folder, strin
 
     internal bool HasPasswordRule => Credential.HasValue || RequiresPassword || IgnoreInheritedPassword;
     internal bool HasGatewayPasswordRule => GatewayCredential.HasValue || GatewayRequiresPassword || IgnoreInheritedGatewayPassword;
+
+    internal bool SameConfigurationAs(ConnectionEntry other)
+        => this == other || (this with { Tags = other.Tags }) == other
+            && (Tags ?? []).AsSpan().SequenceEqual(other.Tags ?? []);
 }
 
 internal sealed record ConnectionTarget(string Name, string Protocol, string Host, int Port, string User = "",
@@ -266,7 +278,9 @@ internal sealed class ConnectionStore(string directory, bool independent = false
         if (expected is not null)
         {
             var current = Load(out _);
-            if ((current with { Entries = expected.Entries }) != expected || !current.Entries.SequenceEqual(expected.Entries))
+            if ((current with { Entries = expected.Entries }) != expected
+                || current.Entries.Count != expected.Entries.Count
+                || !current.Entries.Zip(expected.Entries, (actual, prior) => actual.SameConfigurationAs(prior)).All(equal => equal))
                 throw new InvalidOperationException("连接文件已被另一个窗口或程序更新。请重新打开工作区后再保存。");
         }
         SaveCore(data, preserveBackup: false);
@@ -896,6 +910,8 @@ internal static class EntryLookup
         {
             if (entry is null || entry.Name is null)
                 throw new InvalidDataException("连接文件含有无效的连接或目录。");
+            if (entry.Tags?.Any(tag => !ConnectionTag.IsValidName(tag.Name)) == true)
+                throw new InvalidDataException("连接文件含有无效的标签名称。");
             if (entry.GatewayMode is { } mode && !Enum.IsDefined(mode))
                 throw new InvalidDataException("连接文件含有无法识别的 RD Gateway 模式。");
             if (entry.GatewayAuthentication is { } authentication && !Enum.IsDefined(authentication))

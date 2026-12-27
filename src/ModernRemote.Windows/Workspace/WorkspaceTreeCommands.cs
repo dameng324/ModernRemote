@@ -63,16 +63,4 @@ public sealed partial class WorkspacePage
         _treeRename = null;
         Refresh();
     }
-
-    private void ToggleStartupConnection(Guid id)
-    {
-        var entries = _data.Entries.ToList();
-        var index = entries.FindIndex(entry => entry.Id == id && !entry.Folder);
-        if (index < 0)
-            return;
-        var entry = entries[index];
-        entries[index] = entry with { OpenOnStartup = !entry.OpenOnStartup };
-        Commit(_data with { Entries = entries });
-        _notice = entry.OpenOnStartup ? $"已关闭「{entry.Name}」的启动时自动打开。" : $"已启用「{entry.Name}」的启动时自动打开。";
-    }
 }
