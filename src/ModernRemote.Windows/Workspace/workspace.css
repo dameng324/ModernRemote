@@ -253,8 +253,15 @@
     @apply justify-start text-[13px];
 }
 
+.tree-menu {
+    @apply flex h-[27px] w-[27px] shrink-0 items-center justify-center;
+}
+
 .command.tree-menu-trigger {
-    @apply w-[27px] px-0 text-base;
+    @apply h-6 w-6 items-center justify-center p-0;
+    box-sizing: border-box;
+    min-height: 0;
+    min-width: 0;
     color: var(--muted);
 }
 
@@ -311,6 +318,18 @@
 .choice-option:hover { background: var(--hover); color: var(--ink); }
 .choice-option[aria-checked="true"] { background: var(--sidebar); border-color: var(--accent); color: var(--ink); }
 .choice-option:focus-visible { outline: 1px solid var(--accent); outline-offset: 1px; }
+.choice-option.import-source-option {
+    @apply relative w-full min-w-0 py-2 pl-3 pr-24;
+    border-color: var(--border);
+    background: var(--canvas);
+    color: var(--ink);
+}
+.choice-option.import-source-option:hover { background: var(--hover); }
+.choice-option.import-source-option[aria-checked="true"] {
+    border-color: var(--accent);
+    background: var(--hover);
+}
+
 .rdp-advanced { background: var(--canvas); border: 1px solid var(--border); }
 .rdp-option-row { @apply flex flex-col gap-1; }
 .command.rdp-toggle { @apply self-start; }

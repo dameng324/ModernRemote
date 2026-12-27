@@ -34,7 +34,7 @@ public sealed partial class WorkspacePage
 
     private string SidebarWidthStyle => $"width: {_data.SidebarWidth}px";
     private static Node CreateMenuIcon => new AwAUI.UI.Svg(LucideIcons.Plus) { Class = "h-4 w-4" };
-    private static Node SessionMenuIcon => new AwAUI.UI.Svg(LucideIcons.Ellipsis) { Class = "h-4 w-4" };
+    private static Node MoreMenuIcon => new AwAUI.UI.Svg(LucideIcons.Ellipsis) { Class = "h-4 w-4" };
     private ConnectionEntry? SelectedEntry => _data.Entries.Find(entry => entry.Id == _selected);
     private string PlaceholderTitle => Active?.Session.Target.Name ?? SelectedEntry?.Name ?? "打开远程连接";
     private string PlaceholderDetails => Active is { } active
@@ -350,11 +350,41 @@ public sealed partial class WorkspacePage
     private void OpenFileAction(bool import) => Perform(() =>
     {
         _fileAction = import ? "导入" : "导出";
-        _filePath = "";
-        _notice = "";
+        SelectImportSource("mremoteng");
     });
 
-    private void ToggleTheme() => Commit(_data with { Dark = !_data.Dark });
+    private static readonly (string Id, string Name, string Description, string Format)[] ImportSources =
+    [
+        ("mremoteng", "mRemoteNG", "迁移连接和目录", "XML / CSV"),
+        ("terminal", "Windows Terminal", "从启动配置创建终端连接", "settings.json"),
+        ("modernremote", "ModernRemote", "恢复导出的连接和目录", "JSON"),
+    ];
+
+    private string ImportFileHint => _importSource switch
+    {
+        "terminal" => "选择 Windows Terminal 的 settings.json",
+        "modernremote" => "选择 ModernRemote 导出的 JSON",
+        _ => "选择 mRemoteNG 的 XML 或 CSV",
+    };
+
+    private void SelectImportSource(string source)
+    {
+        _importSource = source;
+        _filePath = "";
+        if (source == "terminal" && !_preview)
+            _filePath = WindowsTerminalImport.FindSettings() ?? "";
+        _notice = "";
+    }
+
+    private void ToggleTheme()
+    {
+        Commit(_data with { Dark = !_data.Dark });
+        foreach (var tab in _sessions)
+        {
+            if (tab.Session is TerminalSession terminal)
+                terminal.SetTheme(_data.Dark);
+        }
+    }
     private void OpenSettings()
     {
         _settings = true;

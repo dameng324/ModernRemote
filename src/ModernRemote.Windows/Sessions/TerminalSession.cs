@@ -90,6 +90,8 @@ internal sealed class TerminalSession : RemoteSession
         Changed?.Invoke();
     }
 
+    internal bool IsDark => _dark != false;
+
     internal void SetTheme(bool dark)
     {
         if (_dark == dark)

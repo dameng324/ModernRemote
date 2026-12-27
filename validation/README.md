@@ -4,6 +4,12 @@
 
 目标项目为 `src/ModernRemote.Windows/ModernRemote.Windows.csproj`，使用 .NET 11 和 AwAUI `0.3.16`。在 Windows 11 x64 上完成 Debug 构建与 NativeAOT 发布。
 
+### Windows Terminal 配置导入与工作区细节
+
+- Headless MCP 在宽、窄窗口检查左下角导入窗口的三种来源。Windows Terminal 夹具带 UTF-8 BOM、注释和末尾逗号，验证了命令、起始目录、目录归组、跳过原因和首次打开前的命令确认。复验现有 XML、CSV 和 JSON 导入。截图为 `artifacts/workspace-import-sources-wide.png`、`artifacts/workspace-import-sources-compact.png` 和 `artifacts/workspace-terminal-import-result-compact.png`。
+- 通过主题按钮切换时，保持同一终端视图与标签，截图核对终端背景和输出颜色。连接树三点按钮的中心与行中心偏差小于 1 个布局单位。截图为 `artifacts/workspace-tabs-dark-wide.png`、`artifacts/workspace-terminal-theme-light-wide.png` 和 `artifacts/workspace-tree-menu-centered.png`。
+- NativeAOT 回环 xrdp 与 OpenSSH 复验。Windows UI Automation 在 RDP 密码提示中识别到测试用户名，取消、记住密码、登录和重连通过。日志为 `artifacts/profile-import-windows-retry.log`。
+
 ### RDP 登录与工作区细节
 
 - Headless MCP 全量通过。复验全局新建落在根目录、目录菜单在本级新建、属性目录只读、协议单选、搜索框与加号等高、标签菜单高亮位于标签内。覆盖紧凑和宽窗口下的 RDP 四个分类，以及固定分辨率输入无效后保留字段供修改。截图见 `artifacts/workspace-rdp-display-compact.png`、`artifacts/workspace-rdp-performance-compact.png` 和 `artifacts/workspace-session-menu-compact.png`。

@@ -966,6 +966,7 @@ try {
     }
     Invoke-TreeAction 'Fixture RDP' '打开'
     Wait-For { Has-Label '输入 RDP 密码' } 'the password dialog for a saved RDP entry without credentials'
+    Wait-For { Has-Label '用户名 · probe' } 'the account shown in the password dialog'
     Invoke-Button '取消'
     if ((Get-SessionCount) -ne 0 -or (Get-RdpCount) -ne 0) { throw 'Canceling the RDP password opened a session.' }
     Invoke-TreeAction 'Fixture RDP' '打开'

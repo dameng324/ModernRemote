@@ -38,6 +38,12 @@
 
 沿用现有写入锁、并发版本检查和上一次文件备份。升级重复运行时，用户已确认的原生命令及迁移状态保持有效。旧字段继续保存在兼容数据中，正式替换后移除设置中的 PuTTYNG 路径入口。
 
+## Windows Terminal 配置导入
+
+从工作区左下角「导入」选择 Windows Terminal。找到本机常见安装位置中的配置文件时自动填入路径，也可浏览并选择其他 `settings.json`。支持 `profiles.list`、旧版 `profiles` 数组、JSON 注释和末尾逗号。保留终端配置的名称、启动命令和起始目录，读取 `profiles.defaults` 并展开 Windows 环境变量。
+
+成功导入的连接放在单独的「Windows Terminal」目录中。首次启动前须在连接属性中核对并保存命令。隐藏配置、要求提升权限的配置、无法确定启动命令的动态配置及不兼容的启动参数在结果中报告。配色、快捷键和外观由 ModernRemote 管理。文件无法解析或没有可导入配置时保留原连接树。 [Windows Terminal 配置字段](https://learn.microsoft.com/en-us/windows/terminal/customize-settings/profile-general) · [动态配置](https://learn.microsoft.com/en-us/windows/terminal/dynamic-profiles)
+
 ## 终端行为
 
 | 功能 | 版本一验收行为 |
@@ -48,7 +54,7 @@
 | 滚动与资源 | 每标签存独立网格和历史，按列宽使用 8 MiB 的文本、单元属性预算估算行容量，最多 10,000 行，达到容量后淘汰最旧内容。滚动回看时保持锚点，回到底部后跟随新输出。后台标签继续消费输出，只更新可见终端的绘制。 |
 | 尺寸、主题和焦点 | 按字体和 DPI 从视口计算列行数，仅在列行改变时请求 ConPTY 调整。切换主题、窗口缩放、双屏 DPI 和全屏时维持当前会话。终端和标签菜单由 AwAUI 一起绘制，打开菜单时继续显示终端。 |
 
-终端跟随工作区主题。深色使用 Dark+ 的前景、ANSI 16 色、光标和选区，背景为 `#1E1E1E`。浅色使用 One Half Light 的对应颜色，背景为 `#FAFAFA`。选区使用与背景明暗相反的文字以保留可读性。
+终端跟随工作区主题。切换时更新已打开的终端，保留子进程和终端缓冲区。深色使用 Dark+ 的前景、ANSI 16 色、光标和选区，背景为 `#1E1E1E`。浅色使用 One Half Light 的对应颜色，背景为 `#FAFAFA`。选区使用与背景明暗相反的文字以保留可读性。
 
 ## 架构与生命周期
 

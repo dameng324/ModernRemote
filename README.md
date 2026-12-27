@@ -45,6 +45,8 @@ RDP 默认在 Windows 无法验证服务器身份时询问。可在高级选项�
 
 导入支持 mRemoteNG XML、mRemoteNG CSV 和 ModernRemote JSON。XML 中受保护的密码标记为需要重新输入。包含密码的 CSV 或 ModernRemote 备份会将密码存入当前用户的 Windows 凭据管理器。普通 JSON 导出仅记录凭据引用。勾选「包含明文密码」并通过一次 Windows Hello，可以导出包含连接及网关密码的 JSON，供备份和恢复。任何能读取该文件的人都能看到密码。
 
+在左下角「导入」中也可选择 Windows Terminal。导入 `settings.json` 后，名称、启动命令和起始目录会保存为「Windows Terminal」目录下的终端连接。首次打开前，请在连接属性中核对命令并保存。导入结果会列出已跳过的配置。
+
 应用会记住目录的展开状态，也会导入 mRemoteNG XML 中保存的目录状态。搜索会显示折叠目录里的匹配项，清空搜索后恢复原状态。
 
 目录用于分组，每条连接独立保存设置。旧版配置和 mRemoteNG 文件在迁移时会把原来生效的继承值复制到各连接，首次保存会保留原文件备份。连接和目录的多行备注及自定义字段可单独搜索。含分号或换行的旧版 mRemoteNG 备注请从原 XML 迁移。

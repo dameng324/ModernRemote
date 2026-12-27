@@ -148,7 +148,12 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         tool('click', target='.quick-connect')
         assert '终端 · ssh' in tab_names()
         shot('workspace-tabs-dark-wide.png')
+        terminal_tabs = tab_names()
+        terminal_surface = next(node['ref'] for node in json.loads(read())['nodes'] if 'terminal-viewport' in node.get('classes', '').split())
         tool('click', target='.toggle-theme')
+        tool('wait_frames', frames=2)
+        assert tab_names() == terminal_tabs and terminal_surface in read()
+        shot('workspace-terminal-theme-light-wide.png')
         tool('resize', width=820, height=590)
         tool('wait_frames', frames=2)
         tool('hover', target='.window-maximize')
@@ -220,6 +225,7 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
           </Node>
         </Connections>''', encoding='utf-8')
         tool('click', target='.import-connections')
+        tool('click', target='.connection-file-path')
         tool('type_text', target='.connection-file-path', text=str(xml))
         tool('click', target='.confirm-file-action')
         state = read()
@@ -233,6 +239,8 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         invalid_json = root / 'artifacts' / 'workspace-import-invalid.json'
         invalid_json.write_text('{"Entries": [', encoding='utf-8')
         tool('click', target='.import-connections')
+        tool('click', target='.import-source-option[data-source="modernremote"]')
+        tool('click', target='.connection-file-path')
         tool('type_text', target='.connection-file-path', text=str(invalid_json))
         tool('click', target='.confirm-file-action')
         assert 'JSON 无法作为 ModernRemote 连接文件读取' in read()
@@ -243,6 +251,7 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
                               'Never added;bad;;Connection;test.example.test;RDP\n'
                               'Malformed;broken;;Connection;test.example.test;RDP;extra\n', encoding='utf-8')
         tool('click', target='.import-connections')
+        tool('click', target='.connection-file-path')
         tool('type_text', target='.connection-file-path', text=str(broken_csv))
         tool('click', target='.confirm-file-action')
         state = read()
@@ -275,6 +284,15 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         search_box = element_box('.connection-search')
         add_box = element_box('.add-menu-trigger')
         assert abs(search_box['height'] - add_box['height']) < 0.5, (search_box, add_box)
+        menu_ref = row_control('Windows 工作站', 'tree-menu-trigger')
+        menu = element_box(menu_ref)
+        nodes = {node['ref']: node for node in json.loads(read())['nodes']}
+        row = menu
+        while 'tree-row' not in row.get('classes', '').split():
+            row = nodes[row['parent']]
+        assert abs(menu['y'] + menu['height'] / 2 - row['y'] - row['height'] / 2) < 1, (menu, row)
+        tool('hover', target=menu_ref)
+        shot('workspace-tree-menu-centered.png')
 
         def active_tab_frame(name):
             frame = '.session-tab-frame[data-active="true"]'
@@ -466,7 +484,7 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         connection_action('Windows 工作站', 'tree-select')
         assert 'RDP · Windows 工作站' not in tab_names()
         tool('press_key', key='Enter')
-        assert '输入 RDP 密码' in read()
+        assert '输入 RDP 密码' in read() and '用户名 · 未配置' in read()
         tool('click', target='.cancel-dialog')
         assert 'RDP · Windows 工作站' not in tab_names()
         tool('press_key', key='Enter')
@@ -984,6 +1002,7 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
             assert entries['Windows 工作站']['Icon'] == icon_url and not entries['Windows 工作站'].get('LoadCustomIcon')
             assert all(entry['Credential'] is None and entry['GatewayCredential'] is None for entry in entries.values())
             tool('click', target='.import-connections')
+            tool('click', target='.import-source-option[data-source="modernremote"]')
             enter('.connection-file-path', str(plain_backup))
             tool('click', target='.confirm-file-action')
             assert '已迁移' in wait_for('已迁移')
@@ -1010,9 +1029,68 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         shot('workspace-updates-wide.png')
         tool('click', target='.close-settings')
         assert 'update-available' in read()
+        terminal_settings = profile / 'settings.json'
+        terminal_settings.write_text(r'''{
+          // A portable fixture with comments, a BOM, and trailing commas.
+          "profiles": {
+            "defaults": { "startingDirectory": "%USERPROFILE%" },
+            "list": [
+              { "name": "Fixture Terminal SSH", "commandline": "ssh alice@fixture.example.test" },
+              { "name": "Fixture Terminal CMD", "guid": "{0caa0dad-35be-5f56-a8ff-afceeeaa6101}", "startingDirectory": null },
+              { "name": "Fixture Hidden", "hidden": true, "commandline": "cmd.exe" },
+              { "name": "Fixture Admin", "elevate": true, "commandline": "cmd.exe" },
+              { "name": "Fixture Dynamic", "source": "Test.Dynamic" },
+              { "name": "Fixture Incompatible", "commandline": "cmd.exe", "startingDirectory": "relative" },
+            ],
+          },
+        }''', encoding='utf-8-sig')
+        tool('click', target='.import-connections')
+        state = wait_for('import-source-option')
+        assert all(source in state for source in ('mRemoteNG', 'Windows Terminal', 'ModernRemote'))
+        shot('workspace-import-sources-wide.png')
+        tool('resize', width=700, height=520)
+        tool('click', target='.import-source-option[data-source="terminal"]')
+        nodes = json.loads(tool('get_accessibility_tree')['content'][0]['text'])['a11yNodes']
+        assert any(node.get('name') == '选择 Windows Terminal 的 settings.json' for node in nodes)
+        shot('workspace-import-sources-compact.png')
+        enter('.connection-file-path', str(invalid_json))
+        tool('click', target='.confirm-file-action')
+        assert 'workspace-dialog' in read() and 'close-import-result' not in read()
+        tool('click', target='.cancel-dialog')
+        tool('click', target='.import-connections')
+        tool('click', target='.import-source-option[data-source="terminal"]')
+        enter('.connection-file-path', str(terminal_settings))
+        tool('click', target='.confirm-file-action')
+        result = wait_for('导入 2 个终端配置')
+        for notice in ('跳过隐藏的配置', 'Fixture Admin', 'Fixture Dynamic', 'Fixture Incompatible'):
+            assert notice in result, notice
+        shot('workspace-terminal-import-result-compact.png')
+        tool('click', target='.close-import-result')
+        imported = {entry['Name']: entry for entry in exported_entries()}
+        folder = imported['Windows Terminal']
+        ssh = imported['Fixture Terminal SSH']
+        cmd = imported['Fixture Terminal CMD']
+        assert folder['Folder'] and folder['Parent'] is None
+        assert ssh['Parent'] == cmd['Parent'] == folder['Id']
+        assert ssh['Protocol'] == cmd['Protocol'] == 'TERMINAL'
+        assert ssh['TerminalCommand'] == 'ssh alice@fixture.example.test' and cmd['TerminalCommand'] == 'cmd.exe'
+        assert ssh['TerminalWorkingDirectory'] == os.environ['USERPROFILE']
+        assert cmd.get('TerminalWorkingDirectory') is None
+        assert ssh['TerminalReview'] == cmd['TerminalReview'] == 'Imported'
+        assert not any(name in imported for name in ('Fixture Hidden', 'Fixture Admin', 'Fixture Dynamic', 'Fixture Incompatible'))
+        tool('click', target='.connection-search')
+        tool('press_key', key='Ctrl+A')
+        tool('type_text', target='.connection-search', text='Fixture Terminal SSH')
+        before_tabs = tab_names()
+        connection_action('Fixture Terminal SSH', 'tree-open')
+        assert '核对' in read() and tab_names() == before_tabs
+        connection_action('Fixture Terminal SSH')
+        tool('click', target='.save-connection')
+        connection_action('Fixture Terminal SSH', 'tree-open')
+        assert '终端 · Fixture Terminal SSH' in tab_names()
         logs = tool('get_console_logs')['content']
         (root / 'artifacts' / 'workspace-console-logs.json').write_text(json.dumps(logs, ensure_ascii=False), encoding='utf-8')
-        print('PASS workspace, quick and saved terminal protocols, independent settings, icons, and credential consent lifecycle')
+        print('PASS workspace, terminal themes, sidebar menu alignment, RDP login, all import sources, icons, and credential consent lifecycle')
     finally:
         proc.stdin.close()
         try:

@@ -32,6 +32,7 @@ public sealed partial class WorkspacePage
     private bool _closed;
     private string _notice = "";
     private string? _fileAction;
+    private string _importSource = "mremoteng";
     private string _filePath = "";
     private bool _plaintextExport;
     private CancellationTokenSource? _exportVerification;
@@ -279,14 +280,15 @@ public sealed partial class WorkspacePage
         {
             var import = action == "导入";
             var fileType = new FilePickerFileType(import ? "连接文件" : "ModernRemote 连接文件");
-            foreach (var pattern in import ? new[] { "*.xml", "*.csv", "*.json" } : new[] { "*.json" })
+            var source = _importSource;
+            foreach (var pattern in import && source == "mremoteng" ? new[] { "*.xml", "*.csv" } : new[] { "*.json" })
                 fileType.Patterns.Add(pattern);
             var options = new FilePickerOptions { Title = action + "连接", SuggestedFileName = import ? null : _plaintextExport ? "connections-with-passwords.json" : "connections.json" };
             options.FileTypes.Add(fileType);
             var file = import ? await storage.OpenFileAsync(options) : await storage.SaveFileAsync(options);
             OnUi(() =>
             {
-                if (!_closed && _fileAction == action && file is { Path.Length: > 0 })
+                if (!_closed && _fileAction == action && (!import || _importSource == source) && file is { Path.Length: > 0 })
                 {
                     _filePath = file.Path;
                     Refresh();
@@ -303,7 +305,10 @@ public sealed partial class WorkspacePage
     {
         if (_fileAction == "导入")
         {
-            ImportConnections(_filePath.Trim());
+            if (_importSource == "terminal")
+                ImportWindowsTerminal(_filePath.Trim());
+            else
+                ImportConnections(_filePath.Trim());
             return;
         }
         _store.Export(_filePath.Trim(), _data);
@@ -372,6 +377,8 @@ public sealed partial class WorkspacePage
         var ids = _data.Entries.Select(item => item.Id);
         var diagnostics = new ImportDiagnostics();
         var extension = Path.GetExtension(path).ToLowerInvariant();
+        if (_importSource == "modernremote" && extension != ".json" || _importSource == "mremoteng" && extension is not (".xml" or ".csv"))
+            throw new InvalidDataException("请选择与导入来源匹配的文件。");
         int migratedPasswords = 0;
         List<ConnectionEntry> entries;
         if (extension is ".csv" or ".json")
@@ -395,6 +402,25 @@ public sealed partial class WorkspacePage
         _notice = result.Summary;
         if (result.Details.Count != 0)
             _importResult = result;
+    }
+
+    private void ImportWindowsTerminal(string path)
+    {
+        var diagnostics = new ImportDiagnostics();
+        var folder = new ConnectionEntry(Guid.NewGuid(), null, true, "Windows Terminal");
+        for (var suffix = 2; _data.Entries.Exists(entry => entry.Parent is null && entry.Name.Equals(folder.Name, StringComparison.OrdinalIgnoreCase)); suffix++)
+            folder = folder with { Name = $"Windows Terminal ({suffix})" };
+        var entries = WindowsTerminalImport.Read(path, folder.Id, diagnostics);
+        var details = diagnostics.Messages.ToList();
+        if (entries.Count > 0)
+        {
+            Commit(_data with { Entries = [.. _data.Entries, folder, .. entries] });
+            details.Insert(0, $"已放入「{folder.Name}」。首次打开前，请在属性页核对启动命令并保存。");
+        }
+        else if (details.Count == 0)
+            details.Add("文件中没有可导入的终端配置。");
+        CloseDialog();
+        _importResult = new($"导入 {entries.Count} 个终端配置。", details);
     }
 
     private (List<ConnectionEntry> Entries, int MigratedPasswords) ImportSavedConnections(List<ImportedConnection> imported, bool independent)
@@ -557,6 +583,7 @@ public sealed partial class WorkspacePage
                 launch = launch with { Arguments = $"-o StrictHostKeyChecking=yes {launch.Arguments}" };
             }
             var session = new TerminalSession(target, launch, _preview);
+            session.SetTheme(_data.Dark);
             session.StateChanged += Refresh;
             return session;
         }

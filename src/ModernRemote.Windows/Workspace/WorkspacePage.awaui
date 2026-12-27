@@ -59,7 +59,7 @@
                                     }
                                     <text class="tree-label min-w-0 truncate">@row.Entry.Name</text>
                                 </AwAUI.UI.Button>
-                                <MenuFlyout class="shrink-0" Trigger="@("…")" TriggerClass="command tree-menu-trigger" TriggerAriaLabel="@($"{row.Entry.Name}的更多操作")"
+                                <MenuFlyout class="tree-menu" Trigger="@MoreMenuIcon" TriggerClass="command tree-menu-trigger" TriggerAriaLabel="@($"{row.Entry.Name}的更多操作")"
                                     Placement="@AwAUI.Controls.Primitives.Placement.BottomEnd" IsOpen="@(_treeMenu == row.Entry.Id)"
                                     IsOpenChanged="@(open => SetTreeMenu(row.Entry.Id, open))">
                                     @if (!row.Entry.Folder)
@@ -113,7 +113,7 @@
                                         <AwAUI.UI.Svg Document="@(ConnectionIcons.Preset(null, false, target.IsTerminal))" class="session-tab-icon h-[15px] w-[15px] shrink-0" aria-hidden="true" />
                                         <text class="session-tab-label min-w-0 truncate">@target.Name</text>
                                     </AwAUI.UI.Button>
-                                    <MenuFlyout class="session-menu shrink-0" Trigger="@SessionMenuIcon" TriggerClass="session-menu-trigger" TriggerAriaLabel="@($"{tabTitle}的会话操作")"
+                                    <MenuFlyout class="session-menu shrink-0" Trigger="@MoreMenuIcon" TriggerClass="session-menu-trigger" TriggerAriaLabel="@($"{tabTitle}的会话操作")"
                                         Placement="@AwAUI.Controls.Primitives.Placement.BottomEnd" MenuAriaLabel="会话操作" IsOpen="@(_sessionMenu == tab.Id)"
                                         IsOpenChanged="@(open => SetSessionMenu(tab.Id, open))">
                                         <MenuFlyoutItem class="@(TreeMenuItemClass("reconnect-session"))" OnClick="_ => Perform(() => { ActivateTab(tab); Reconnect(tab); })">@(target.IsTerminal ? "重新启动" : "重连")</MenuFlyoutItem>
@@ -142,7 +142,7 @@
                     }
                     @if (Active is { Session: TerminalSession terminal })
                     {
-                        <TerminalViewport @key="@terminal" Session="@terminal" Dark="@_data.Dark" />
+                        <TerminalViewport @key="@terminal" Session="@terminal" />
                     }
                     else if (Active?.Session.Handle is null or 0)
                     {
@@ -192,6 +192,7 @@
                         <div class="flex min-h-0 flex-col gap-3 overflow-auto p-5">
                             <text id="workspace-dialog-title" class="dialog-title">输入 RDP 密码</text>
                             <text class="workspace-muted text-sm">@($"{login.Target.Name} · {login.Target.Host}")</text>
+                            <text class="rdp-connect-user text-sm">@($"用户名 · {login.Account}")</text>
                             <WorkspaceField Selector="rdp-connect-password" Label="密码" AccessibleName="RDP 登录密码" Password="true" Value="@login.Password"
                                 Change="@(value => login.Password = value)" Submit="@(() => Perform(() => SubmitRdpPassword()))" />
                             <AwAUI.UI.Button class="command rdp-connect-remember self-start" role="checkbox" aria-label="记住密码" aria-checked="@(login.Remember ? "true" : "false")"
@@ -487,7 +488,28 @@
                             else if (_fileAction is { } fileAction)
                             {
                                 <text id="workspace-dialog-title" class="dialog-title">@(fileAction == "导入" ? "导入连接" : "导出连接")</text>
-                                <WorkspaceField Selector="connection-file-path" Value="@_filePath" Hint="@(fileAction == "导入" ? "选择 XML、CSV 或 JSON 连接文件" : "JSON 文件的完整路径")" ReadOnly="@(_exportVerification is not null)" Change="@(value => _filePath = value)" />
+                                @if (fileAction == "导入")
+                                {
+                                    <div class="flex flex-col gap-1.5" role="group" aria-label="导入来源">
+                                        @foreach (var source in ImportSources)
+                                        {
+                                            <AwAUI.Controls.RadioButton @key="@source.Id" class="choice-option import-source-option" data-source="@source.Id" IsChecked="@(_importSource == source.Id)"
+                                                IsCheckedChanged="@(selected => { if (selected) Perform(() => SelectImportSource(source.Id)); })">
+                                                <div class="flex min-w-0 flex-col items-start gap-0.5">
+                                                    <text class="font-semibold">@source.Name</text>
+                                                    <text class="workspace-muted text-xs">@source.Description</text>
+                                                </div>
+                                                <div class="absolute inset-y-0 right-3 flex items-center">
+                                                    <text class="workspace-muted shrink-0 text-xs">@source.Format</text>
+                                                </div>
+                                            </AwAUI.Controls.RadioButton>
+                                        }
+                                    </div>
+                                }
+                                <div class="flex items-end gap-2">
+                                    <WorkspaceField Selector="connection-file-path" Label="配置文件" Value="@_filePath" Hint="@(fileAction == "导入" ? ImportFileHint : "JSON 文件的完整路径")" ReadOnly="@(_exportVerification is not null)" Change="@(value => _filePath = value)" />
+                                    <AwAUI.UI.Button class="command browse-connection-file h-8 shrink-0" Disabled="@(_exportVerification is not null)" @onclick="() => _ = ChooseFileAsync()">浏览</AwAUI.UI.Button>
+                                </div>
                                 @if (fileAction == "导出")
                                 {
                                     <AwAUI.UI.Button class="command export-passwords self-start" role="checkbox" aria-label="包含明文密码" aria-checked="@(_plaintextExport ? "true" : "false")"
@@ -497,8 +519,7 @@
                                         <text class="export-password-hint text-sm">通过一次 Windows Hello 后，JSON 将包含已保存的连接和网关密码。任何能读取该文件的人都能看到密码。</text>
                                     }
                                 }
-                                <div class="dialog-actions">
-                                    <AwAUI.UI.Button class="command browse-connection-file" Disabled="@(_exportVerification is not null)" @onclick="() => _ = ChooseFileAsync()">浏览</AwAUI.UI.Button>
+                                <div class="flex flex-wrap justify-end gap-2">
                                     <AwAUI.UI.Button class="command cancel-dialog" @onclick="_ => Perform(CloseDialog)">取消</AwAUI.UI.Button>
                                     <AwAUI.UI.Button class="command command-primary confirm-file-action" Disabled="@(_exportVerification is not null)" @onclick="_ => ConfirmFileAction()">@(_plaintextExport ? "验证并导出" : fileAction)</AwAUI.UI.Button>
                                 </div>

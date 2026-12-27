@@ -30,11 +30,9 @@ internal sealed class TerminalViewport : Component, ITextInputClient
     private (int X, int Y) _anchor;
 
     public TerminalSession Session { get; set; } = null!;
-    public bool Dark { get; set; }
 
     protected override Node Build()
     {
-        Session.SetTheme(Dark);
         return new DrawingSurface
         {
             Class = "terminal-viewport absolute inset-0 h-full w-full",
@@ -153,7 +151,7 @@ internal sealed class TerminalViewport : Component, ITextInputClient
                 if (attr.IsInverse())
                     (fg, bg) = (bg, fg);
                 if (selected)
-                    (fg, bg) = Dark ? (0x1e1e1e, 0xffffff) : (0xfafafa, 0x383a42);
+                    (fg, bg) = Session.IsDark ? (0x1e1e1e, 0xffffff) : (0xfafafa, 0x383a42);
                 if (cursor && terminal.Options.CursorStyle == CursorStyle.Block)
                     (fg, bg) = (baseBackground, terminal.Colors.Cursor);
                 if (bg != baseBackground)

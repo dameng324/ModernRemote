@@ -7,6 +7,9 @@ public sealed partial class WorkspacePage
     private sealed class RdpPasswordPrompt(ConnectionTarget target, Guid entryId, OpenSession? replace)
     {
         internal ConnectionTarget Target { get; } = target;
+        internal string Account => string.IsNullOrWhiteSpace(Target.User) ? "未配置"
+            : string.IsNullOrWhiteSpace(Target.Domain) || Target.User.Contains('\\') || Target.User.Contains('@') ? Target.User
+            : $@"{Target.Domain}\{Target.User}";
         internal Guid EntryId { get; } = entryId;
         internal OpenSession? Replace { get; } = replace;
         internal string Password = "";
