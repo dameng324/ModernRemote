@@ -1,0 +1,55 @@
+@namespace ModernRemote.Workspace
+@using AwAUI.Controls.Primitives
+@using AwAUI.Icons.Lucide
+
+<div class="flex items-center justify-between gap-2" role="group" aria-label="图标">
+    <text class="field-label">图标</text>
+    <Popover.Root Modal="true" Open="@Open" OnOpenChange="@OpenChange">
+        <Popover.Trigger class="command icon-picker-trigger gap-1.5" Attributes="@TriggerAttributes">
+            <AwAUI.UI.Svg Document="@(ConnectionIcons.Preset(Preset, false, Terminal))" class="h-4 w-4 shrink-0" aria-hidden="true" />
+            <text>@Label</text>
+            <AwAUI.UI.Svg Document="@LucideIcons.ChevronDown" class="h-3 w-3 shrink-0" aria-hidden="true" />
+        </Popover.Trigger>
+        <Popover.Portal>
+            <Popover.Content class="icon-picker flex flex-col gap-2 rounded-lg p-2" Attributes="@PanelAttributes"
+                SideOffset="5" CollisionPadding="12" Align="@PopperAlign.End">
+                <div class="icon-presets grid grid-cols-5 gap-1.5">
+                    @foreach (var preset in ConnectionIcons.Presets)
+                    {
+                        <AwAUI.UI.Button @key="@preset.Id" class="command icon-preset gap-1" data-icon="@preset.Id" aria-pressed="@(Preset == preset.Id ? "true" : "false")"
+                            @onclick="_ => Select(preset.Id)">
+                            <AwAUI.UI.Svg Document="@preset.Icon" class="h-4 w-4 shrink-0" aria-hidden="true" />
+                            <text>@preset.Label</text>
+                        </AwAUI.UI.Button>
+                    }
+                </div>
+                <div class="flex justify-end gap-1.5">
+                    <AwAUI.UI.Button class="command icon-preset" data-icon="auto" aria-pressed="@(!Custom && Preset is null ? "true" : "false")"
+                        @onclick="_ => Select(null)">随协议</AwAUI.UI.Button>
+                    <AwAUI.UI.Button class="command icon-preset" data-icon="custom" aria-pressed="@(Custom ? "true" : "false")"
+                        @onclick="_ => Select(CustomOption)">自定义图片</AwAUI.UI.Button>
+                </div>
+            </Popover.Content>
+        </Popover.Portal>
+    </Popover.Root>
+</div>
+
+@code {
+    internal const string CustomOption = "custom";
+    public string? Preset { get; set; }
+    public bool Custom { get; set; }
+    public bool Terminal { get; set; }
+    public bool Dark { get; set; }
+    public bool Open { get; set; }
+    public Action<bool>? OpenChange { get; set; }
+    public Action<string?>? Choose { get; set; }
+    private string Label => Custom ? "自定义图片" : Array.Find(ConnectionIcons.Presets, preset => preset.Id == Preset).Label ?? "随协议";
+    private AttributeDictionary TriggerAttributes => new() { ["aria-label"] = $"选择图标，当前为{Label}" };
+    private AttributeDictionary PanelAttributes => new() { ["aria-label"] = "选择连接图标", ["data-theme"] = Dark ? "dark" : "light" };
+
+    private void Select(string? preset)
+    {
+        OpenChange?.Invoke(false);
+        Choose?.Invoke(preset);
+    }
+}

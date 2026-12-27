@@ -51,7 +51,7 @@ internal static class TerminalMigration
     {
         HostTrust => "请核对旧主机指纹并在 OpenSSH 的 known_hosts 中登记公钥，然后确认迁移。",
         PuttySettings => "此项使用旧 PuTTY 设置。请核对启动命令、身份验证及跳板后保存。",
-        Imported => "请核对导入的启动命令和起始目录，然后保存。",
+        Imported => "导入的终端连接首次启动时需要确认。",
         null => null,
         _ => "请核对终端启动配置后保存。",
     };

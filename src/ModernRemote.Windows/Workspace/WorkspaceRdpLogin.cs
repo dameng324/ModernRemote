@@ -64,7 +64,7 @@ public sealed partial class WorkspacePage
                 TryDeleteUnusedCredential(old);
             target = ConnectionStore.ResolveDirect(entries[index]);
         }
-        StartSession(target, login.EntryId, password, login.Replace);
-        CloseDialog();
+        if (AttemptConnection(target.Name, () => StartSession(target, login.EntryId, password, login.Replace)))
+            CloseDialog();
     }
 }

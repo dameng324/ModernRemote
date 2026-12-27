@@ -13,7 +13,8 @@ param(
     [switch]$VerifyTerminalCrashCleanup,
     [switch]$VerifyStartupConnections,
     [switch]$VerifyTerminalZoom,
-    [switch]$VerifyRdpMenuRendering
+    [switch]$VerifyRdpMenuRendering,
+    [switch]$VerifyTreeOrganization
 )
 
 $ErrorActionPreference = 'Stop'
@@ -198,6 +199,35 @@ public static class PackageTestWindows
             if (GetCursorPos(out var current) && current.X == x && current.Y == y) SetCursorPos(previous.X, previous.Y);
         }
         return true;
+    }
+
+    public static bool ClickAt(IntPtr window, int x, int y, bool control)
+    {
+        if (GetForegroundWindow() != window && !SetForegroundWindow(window)) return false;
+        if (GetForegroundWindow() != window || !GetCursorPos(out var previous) || !SetCursorPos(x, y)) return false;
+        if (control) keybd_event(0x11, 0, 0, UIntPtr.Zero);
+        try
+        {
+            mouse_event(0x0002, 0, 0, 0, UIntPtr.Zero);
+            mouse_event(0x0004, 0, 0, 0, UIntPtr.Zero);
+        }
+        finally
+        {
+            if (control) keybd_event(0x11, 0, 2, UIntPtr.Zero);
+            if (GetCursorPos(out var current) && current.X == x && current.Y == y) SetCursorPos(previous.X, previous.Y);
+        }
+        return true;
+    }
+
+    public static bool ClickRdpViewport(IntPtr parent)
+    {
+        var previous = SetThreadDpiAwarenessContext((IntPtr)(-4));
+        try
+        {
+            return GetWindowRect(RdpClipWindow(parent), out var bounds)
+                && ClickAt(parent, (bounds.Left + bounds.Right) / 2, (bounds.Top + bounds.Bottom) / 2, false);
+        }
+        finally { if (previous != IntPtr.Zero) SetThreadDpiAwarenessContext(previous); }
     }
 
     public static bool SendFocusedRdpProbeKey(IntPtr parent)
@@ -745,7 +775,7 @@ function Get-RdpKeyEvents {
 }
 
 function Test-RdpLocalKeyboardFocus([string]$stage) {
-    Invoke-SessionAction 'RDP · Fixture RDP' '将焦点移入会话'
+    Wait-For { [PackageTestWindows]::ClickRdpViewport($window) } 'the foreground RDP viewport' 5
     Wait-For { [PackageTestWindows]::FindFocusedRdpInput($window) -ne [IntPtr]::Zero } 'focus in the RDP input child'
     $searchName = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, '搜索连接、主机或备注')
     $search = [Windows.Automation.AutomationElement]::FromHandle($window).FindFirst('Descendants', $searchName)
@@ -775,8 +805,8 @@ function Test-RdpLocalKeyboardFocus([string]$stage) {
 
 function Test-RdpMenuRendering {
     function Assert-MenuPixel([string]$stage, [string]$expected) {
-        Wait-For { Find-MenuItem '将焦点移入会话' } 'the visible RDP menu item'
-        $box = (Find-MenuItem '将焦点移入会话').Current.BoundingRectangle
+        Wait-For { Find-MenuItem '关闭会话' } 'the visible RDP menu item'
+        $box = (Find-MenuItem '关闭会话').Current.BoundingRectangle
         $x = [int]($box.Right - 12)
         $y = [int]($box.Top + $box.Height / 2)
         try {
@@ -795,7 +825,7 @@ function Test-RdpMenuRendering {
     Assert-MenuPixel 'dark ellipsis' '^workspace #(171e28|2b3948)$'
     if ([PackageTestWindows]::RdpViewportSize($window) -ne $viewport) { throw 'The open menu changed the native viewport.' }
     [void][PackageTestWindows]::PressEscape($window)
-    Wait-For { -not (Find-MenuItem '将焦点移入会话') -and -not [PackageTestWindows]::HasMenuCutout($window) } 'the restored RDP viewport'
+    Wait-For { -not (Find-MenuItem '关闭会话') -and -not [PackageTestWindows]::HasMenuCutout($window) } 'the restored RDP viewport'
 
     if (-not [PackageTestWindows]::Resize($window, 820, 590)) { throw 'Could not narrow the RDP workspace.' }
     Invoke-Button '浅色'
@@ -806,7 +836,7 @@ function Test-RdpMenuRendering {
     }
     Assert-MenuPixel 'light right-click' '^workspace #(ffffff|dce5ee)$'
     [void][PackageTestWindows]::PressEscape($window)
-    Wait-For { -not (Find-MenuItem '将焦点移入会话') -and -not [PackageTestWindows]::HasMenuCutout($window) } 'the restored compact RDP viewport'
+    Wait-For { -not (Find-MenuItem '关闭会话') -and -not [PackageTestWindows]::HasMenuCutout($window) } 'the restored compact RDP viewport'
     Invoke-Button '深色'
     if (-not [PackageTestWindows]::Resize($window, $size[0], $size[1])) { throw 'Could not restore the RDP workspace size.' }
     if ((Get-RdpCount) -ne 1) { throw 'Inspecting the menus reconnected RDP.' }
@@ -852,7 +882,7 @@ function Test-RdpShortcut([string]$stage) {
     Write-Output "PASS xorgxrdp received Ctrl+Alt+Delete on the active tab ($stage)"
     Wait-For { -not [PackageTestWindows]::HasMenuCutout($window) } 'the unclipped desktop after closing the tab menu'
 
-    Invoke-SessionAction 'RDP · Fixture RDP' '将焦点移入会话'
+    Wait-For { [PackageTestWindows]::ClickRdpViewport($window) } 'the foreground RDP viewport' 5
     Wait-For { [PackageTestWindows]::FindFocusedRdpInput($window) -ne [IntPtr]::Zero } 'focus in the RDP input child'
     $start = @(Get-RdpKeyEvents).Count
     Wait-For {
@@ -952,8 +982,11 @@ function Test-TerminalText([Diagnostics.Process]$process, [string]$pty, [string]
 }
 
 function Focus-Terminal([string]$tab) {
-    Invoke-SessionAction $tab '将焦点移入会话'
     $terminalSurface = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, '终端画面')
+    $bounds = [Windows.Automation.AutomationElement]::FromHandle($window).FindFirst('Descendants', $terminalSurface).Current.BoundingRectangle
+    if (-not [PackageTestWindows]::DoubleClick($window, [int]($bounds.Left + $bounds.Width / 2), [int]($bounds.Top + $bounds.Height / 2))) {
+        throw 'Could not click the terminal viewport.'
+    }
     Wait-For {
         $surface = [Windows.Automation.AutomationElement]::FromHandle($window).FindFirst('Descendants', $terminalSurface)
         $surface -and $surface.Current.HasKeyboardFocus
@@ -1072,6 +1105,54 @@ function Test-StartupConnections {
     }
 }
 
+function Test-TreeOrganization {
+    function Read-Entries { (Get-Content -Raw -LiteralPath $settingsPath | ConvertFrom-Json).Entries }
+    function Drag-TreeRow([string]$source, [string]$destination, [double]$spot) {
+        $from = (Find-TreeConnection $source).Current.BoundingRectangle
+        $to = (Find-TreeConnection $destination).Current.BoundingRectangle
+        if ($from.IsEmpty -or $to.IsEmpty -or -not [PackageTestWindows]::Drag($window,
+                [int]($from.Left + $from.Width / 2), [int]($from.Top + $from.Height / 2),
+                [int]($to.Left + $to.Width / 2), [int]($to.Top + $to.Height * $spot))) {
+            throw "Could not drag $source onto $destination."
+        }
+    }
+    function Click-TreeRow([string]$name, [bool]$control) {
+        $bounds = (Find-TreeConnection $name).Current.BoundingRectangle
+        Wait-For {
+            [PackageTestWindows]::ClickAt($window, [int]($bounds.Left + $bounds.Width / 2),
+                [int]($bounds.Top + $bounds.Height / 2), $control)
+        } "foreground tree selection of $name" 4
+    }
+
+    Drag-TreeRow 'Arrange B' 'Arrange A' 0.2
+    Wait-For { ((Read-Entries | Where-Object Parent -eq $arrangeSource | Select-Object -ExpandProperty Name) -join ',') -eq 'Arrange B,Arrange A,Arrange Inner' } 'the reordered folder'
+    Click-TreeRow 'Arrange B' $false
+    Click-TreeRow 'Arrange A' $true
+    Wait-For { Has-Label '已选 2 项' } 'the two selected rows'
+    Drag-TreeRow 'Arrange B' 'Arrange Target' 0.5
+    Wait-For { ((Read-Entries | Where-Object Parent -eq $arrangeTarget | Select-Object -ExpandProperty Name) -join ',') -eq 'Arrange B,Arrange A' } 'both entries in the target folder in order'
+    Drag-TreeRow 'Arrange Inner' 'Arrange Target' 0.5
+    Wait-For { ((Read-Entries | Where-Object Id -eq $arrangeInner).Parent -eq $arrangeTarget) } 'the nested folder moving under its target'
+    if ((Read-Entries | Where-Object Name -eq 'Arrange Child').Parent -ne $arrangeInner) { throw 'Moving the folder detached its child.' }
+    Drag-TreeRow 'Arrange Target' 'Arrange Inner' 0.5
+    Wait-For { -not (Has-Label '移到根目录') } 'the invalid drag ending'
+    if ((Read-Entries | Where-Object Id -eq $arrangeTarget).Parent) { throw 'Dragging a folder into its own child changed the hierarchy.' }
+    Drag-TreeRow 'Arrange Target' 'Arrange Source' 0.15
+    Wait-For { ((Read-Entries | Where-Object { $_.Name -like 'Arrange*' -and -not $_.Parent } | Select-Object -ExpandProperty Name) -join ',') -eq 'Arrange Target,Arrange Source' } 'the reordered root folders'
+
+    Invoke-TreeAction 'Arrange A' '编辑'
+    $editorName = [Windows.Automation.PropertyCondition]::new(
+        [Windows.Automation.AutomationElement]::NameProperty, '连接属性')
+    Wait-For { $root.FindFirst('Descendants', $editorName) } 'the editor dialog'
+    $bounds = $root.FindFirst('Descendants', $editorName).Current.BoundingRectangle
+    $x = [int]($bounds.Left + $bounds.Width * 0.12)
+    $y = [int]($bounds.Top + $bounds.Width * 0.06)
+    if (-not [PackageTestWindows]::Drag($window, $x, $y, ($x + 80), ($y + 35))) { throw 'Could not drag the editor.' }
+    Wait-For { $root.FindFirst('Descendants', $editorName).Current.BoundingRectangle.Left -gt ($bounds.Left + 40) } 'the translated editor dialog'
+    Invoke-Button '取消'
+    Write-Output 'PASS reordered connections and folders, moved a multi-selection and a subtree, rejected a cycle, and dragged the editor heading'
+}
+
 $image = 'modernremote-validation:bookworm'
 $fixture = "modernremote-test-$runId"
 $credential = [Guid]::NewGuid()
@@ -1136,6 +1217,9 @@ try {
     $rejectedCommand = '{0} -o "UserKnownHostsFile={1}" -p {2} probe@127.0.0.1' -f $baseCommand, $wrongHosts.Replace('\','/'), $sshPort
     $localProof = Join-Path $work 'local-proof.txt'
     $moveFolder = [Guid]::NewGuid()
+    $arrangeSource = [Guid]::NewGuid()
+    $arrangeTarget = [Guid]::NewGuid()
+    $arrangeInner = [Guid]::NewGuid()
     @{
         Entries = @(
             @{
@@ -1167,6 +1251,14 @@ try {
             if ($VerifyTerminalCrashCleanup) {
                 @{ Id = [Guid]::NewGuid(); Name = 'Crash fixture SSH'; Protocol = 'TERMINAL'; TerminalCommand = $sshCommand }
             }
+            if ($VerifyTreeOrganization) {
+                @{ Id = $arrangeSource; Name = 'Arrange Source'; Folder = $true }
+                @{ Id = [Guid]::NewGuid(); Parent = $arrangeSource; Name = 'Arrange A'; Protocol = 'TERMINAL'; TerminalCommand = 'cmd' }
+                @{ Id = [Guid]::NewGuid(); Parent = $arrangeSource; Name = 'Arrange B'; Protocol = 'TERMINAL'; TerminalCommand = 'cmd' }
+                @{ Id = $arrangeInner; Parent = $arrangeSource; Name = 'Arrange Inner'; Folder = $true }
+                @{ Id = [Guid]::NewGuid(); Parent = $arrangeInner; Name = 'Arrange Child'; Protocol = 'TERMINAL'; TerminalCommand = 'cmd' }
+                @{ Id = $arrangeTarget; Name = 'Arrange Target'; Folder = $true; Collapsed = $true }
+            }
         )
     } | ConvertTo-Json -Depth 4 | Set-Content -Encoding utf8 -LiteralPath $settingsPath
     $env:MODERNREMOTE_DATA_DIR = $config
@@ -1180,6 +1272,7 @@ try {
     $clock.Stop()
     Write-MemorySample 'empty'
     Test-WindowCaption
+    if ($VerifyTreeOrganization) { Test-TreeOrganization }
 
     if (-not $RejectUntrustedRdp) {
         Use-Docker exec $fixture openssl x509 -in /etc/xrdp/fixture-cert.pem -noout -fingerprint -sha256 | Out-Host
@@ -1242,6 +1335,8 @@ try {
         if (-not $reason -or -not $protocol) { throw 'Missing RDP disconnect or TLS/NLA negotiation diagnostics.' }
         Write-Output "PASS untrusted RDP refused before login ($reason)"
         Write-Output $protocol
+        Wait-For { Has-Label '无法打开连接' } 'the failed RDP connection dialog'
+        Invoke-Button '确定'
         Invoke-SessionAction 'RDP · Fixture RDP' '关闭会话'
         Invoke-TreeAction 'Default RDP' '打开'
         $warning = 'Do you want to connect|是否仍要连接|仍然连接'
@@ -1251,6 +1346,8 @@ try {
             throw 'Could not close the default RDP certificate warning without accepting it.'
         }
         Wait-For { Has-Label "127.0.0.1:$rdpPort · 连接失败" } 'the canceled connection under the default policy'
+        Wait-For { Has-Label '无法打开连接' } 'the canceled RDP connection dialog'
+        Invoke-Button '确定'
         if ((Get-RdpCount) -ne 0) { throw 'RDP reached the server login without certificate approval.' }
         Write-Output 'PASS default RDP prompts for an untrusted certificate and does not log in when canceled'
         Invoke-SessionAction 'RDP · Default RDP' '关闭会话'
@@ -1315,8 +1412,7 @@ try {
     if (-not [PackageTestWindows]::Resize($window, 820, 590)) { throw 'Could not resize the test workspace.' }
     Invoke-TreeAction 'Fixture RDP' '编辑' -RightClick
     Wait-For { (Has-Label '连接属性') } 'the connection editor above the terminal'
-    Invoke-Button '备注'
-    Wait-For { Has-Label '收起备注' } 'the expanded connection notes'
+    Wait-For { Has-Label '备注' } 'the connection notes'
     $noteName = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, '备注')
     $notes = [Windows.Automation.AutomationElement]::FromHandle($window).FindAll('Descendants', $noteName) |
         Where-Object { $_.Current.ControlType -eq [Windows.Automation.ControlType]::Edit } | Select-Object -First 1
@@ -1324,7 +1420,6 @@ try {
     if ($noteValue.Current.Value -cne "Loopback fixture`nInitial note") { throw 'The packaged app did not load the multiline note.' }
     $updatedNote = "Loopback fixture`nUpdated note"
     $noteValue.SetValue($updatedNote)
-    Invoke-Button '收起备注'
     Invoke-Button '高级选项'
     Wait-For { Has-Label '返回基本设置' } 'the expanded editor'
     $windowBounds = [Windows.Automation.AutomationElement]::FromHandle($window).Current.BoundingRectangle
@@ -1343,6 +1438,8 @@ try {
     Write-Output 'PASS NativeAOT connection note read and save'
     if (-not [PackageTestWindows]::Resize($window, $windowSize[0], $windowSize[1])) { throw 'Could not restore the test workspace dimensions.' }
     Write-Output 'PASS native sidebar right-click opened the compact connection editor above an embedded terminal'
+    # Wait for AwAUI to publish fresh UI Automation bounds after the native resize.
+    Start-Sleep -Milliseconds 250
     $sourceBox = (Find-TreeConnection 'Fixture SSH').Current.BoundingRectangle
     $folderBox = (Find-TreeConnection 'Drag test folder').Current.BoundingRectangle
     if (-not [PackageTestWindows]::Drag($window, [int]($sourceBox.Left + $sourceBox.Width / 2), [int]($sourceBox.Top + $sourceBox.Height / 2),
@@ -1409,10 +1506,6 @@ try {
     Write-Output 'PASS native dual session, system OpenSSH'
     if ($VerifyRdpKeyboard) { Test-RdpShortcut 'initial' }
 
-    Invoke-SessionAction '终端 · Fixture SSH' '全屏'
-    Wait-For { -not (Has-Label '添加连接、目录或临时连接') } 'fullscreen'
-    Invoke-SessionAction '终端 · Fixture SSH' '退出全屏'
-    Wait-For { (Has-Label '添加连接、目录或临时连接') -and (Has-Label 'Fixture SSH · 终端已打开') } 'the restored terminal'
     Invoke-Button '添加连接、目录或临时连接'
     Invoke-MenuItem '临时连接'
     Wait-For { (Has-Label '主机地址，可附加端口') } 'the dialog above the terminal'
@@ -1425,7 +1518,7 @@ try {
         Wait-For { (Has-Label 'Fixture SSH · 终端已打开') } 'the SSH tab'
     }
     if ((Get-RdpCount) -ne 1 -or (Get-SshCount) -ne 1) { throw 'Changing tabs restarted a session.' }
-    Write-Output 'PASS fullscreen, dialog and three tab round trips without reconnecting'
+    Write-Output 'PASS dialog and three tab round trips without reconnecting'
     if ($VerifyRdpDisplay) { Test-RdpDisplayUpdate }
 
     Invoke-TreeAction 'Refused RDP' '打开'
@@ -1433,6 +1526,8 @@ try {
     Invoke-Button '使用 Windows 登录'
     Wait-For { Has-Label "127.0.0.1:$refusedPort · 连接失败" } 'connection failure against a closed loopback port'
     Wait-For { Has-Label 'RDP 连接已断开（' } 'the failed session diagnostics'
+    Wait-For { Has-Label '无法打开连接' } 'the refused RDP connection dialog'
+    Invoke-Button '确定'
     Invoke-SessionAction 'RDP · Refused RDP' '关闭会话'
     Invoke-Button 'RDP · Fixture RDP'
     Use-Docker exec $fixture pkill -TERM -x -P 1 xrdp

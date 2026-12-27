@@ -228,6 +228,13 @@ try {
         Invoke-Button '查看'
         Wait-ForGateOutcome { Get-Element '已取消 Windows Hello 验证。' } 'operator cancellation in Windows Hello'
         Assert-Hidden
+        if ($IncludeClipboard) {
+            $before = [HelloTestWindows]::GetClipboardSequenceNumber()
+            Write-Host '请取消这次复制。'
+            Invoke-Button '复制'
+            Wait-ForGateOutcome { Get-Element '已取消 Windows Hello 验证。' } 'operator cancellation before copying'
+            if ($before -ne [HelloTestWindows]::GetClipboardSequenceNumber()) { throw 'The clipboard changed during the canceled copy.' }
+        }
         Write-Host '请在 Windows Hello 弹窗中用 PIN 完成这次查看。'
         Invoke-Button '查看'
         Wait-ForGateOutcome { Is-PasswordVisible } 'the synthetic password revealed after Windows Hello approval'
@@ -236,18 +243,11 @@ try {
         Write-Output 'PASS Windows Hello cancellation, approved reveal and automatic concealment'
 
         if ($IncludeClipboard) {
-            $before = [HelloTestWindows]::GetClipboardSequenceNumber()
-            Write-Host '请取消这次复制。'
             Invoke-Button '复制'
-            Wait-ForGateOutcome { Get-Element '已取消 Windows Hello 验证。' } 'operator cancellation before copying'
-            if ($before -ne [HelloTestWindows]::GetClipboardSequenceNumber()) { throw 'The clipboard changed during the canceled copy.' }
-
-            Write-Host '请用 PIN 确认这次复制。测试密码会替换当前剪贴板，核对后即清除。'
-            Invoke-Button '复制'
-            Wait-ForGateOutcome { Get-Element '密码已复制。' } 'an approved copy'
+            Wait-ForGateOutcome { Get-Element '密码已复制。' } 'a copy reusing the approved verification'
             [HelloTestWindows]::VerifyAndClearCopy($window, $synthetic)
             Assert-Hidden
-            Write-Output 'PASS canceling copy left the clipboard unchanged; the approved copy contained the expected text and exclusion format'
+            Write-Output 'PASS canceling copy left the clipboard unchanged. Copy reused verification and contained the expected text and exclusion format.'
         }
     }
 

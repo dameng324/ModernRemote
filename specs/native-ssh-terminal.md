@@ -42,14 +42,14 @@
 
 从工作区左下角「导入」选择 Windows Terminal。找到本机常见安装位置中的配置文件时自动填入路径，也可浏览并选择其他 `settings.json`。支持 `profiles.list`、旧版 `profiles` 数组、JSON 注释和末尾逗号。保留终端配置的名称、启动命令和起始目录，读取 `profiles.defaults` 并展开 Windows 环境变量。
 
-成功导入的连接放在单独的「Windows Terminal」目录中。首次启动前须在连接属性中核对并保存命令。隐藏配置、要求提升权限的配置、无法确定启动命令的动态配置及不兼容的启动参数在结果中报告。配色、快捷键和外观由 ModernRemote 管理。文件无法解析或没有可导入配置时保留原连接树。 [Windows Terminal 配置字段](https://learn.microsoft.com/en-us/windows/terminal/customize-settings/profile-general) · [动态配置](https://learn.microsoft.com/en-us/windows/terminal/dynamic-profiles)
+成功导入的连接放在单独的「Windows Terminal」目录中。导入的终端首次打开时弹出确认窗口，点击「启动」保存本次确认并打开会话，后续直接启动。隐藏配置、要求提升权限的配置、无法确定启动命令的动态配置及不兼容的启动参数在结果中报告。配色、快捷键和外观由 ModernRemote 管理。文件无法解析或没有可导入配置时保留原连接树。 [Windows Terminal 配置字段](https://learn.microsoft.com/en-us/windows/terminal/customize-settings/profile-general) · [动态配置](https://learn.microsoft.com/en-us/windows/terminal/dynamic-profiles)
 
 ## 终端行为
 
 | 功能 | 版本一验收行为 |
 | --- | --- |
 | 终端显示 | 等宽字符网格。支持 UTF-8、中文全角和组合字符、光标移动及保存恢复、清屏、滚动区域、16 色、256 色和真彩色、应用光标键模式、主屏幕和备用屏幕。`less`、`vim`、`top` 能进入、刷新及退出，退出后恢复原画面。用实测兼容性确定对外声明的终端类型。 |
-| 键盘与输入法 | 支持方向键、Home、End、Page Up、Page Down、功能键、常用 Ctrl 组合键。IME 候选跟随活动光标，组合阶段留在本机，只发送提交文本。终端获得焦点时，有选区可用 `Ctrl+C` 或 `Ctrl+Shift+C` 复制，没有选区时 `Ctrl+C` 发送中断。`Ctrl+Shift+V` 粘贴。应用既有标签切换入口始终可用，焦点可从会话菜单移入终端。 |
+| 键盘与输入法 | 支持方向键、Home、End、Page Up、Page Down、功能键、常用 Ctrl 组合键。IME 候选跟随活动光标，组合阶段留在本机，只发送提交文本。终端获得焦点时，有选区可用 `Ctrl+C` 或 `Ctrl+Shift+C` 复制，没有选区时 `Ctrl+C` 发送中断。`Ctrl+Shift+V` 粘贴。点击终端画面可将焦点移入终端。 |
 | 查找 | `Ctrl+F`、`Ctrl+Shift+F` 或终端右键菜单打开查找。在当前标签已保留的终端输出中查找不区分大小写的文本并高亮结果。按钮和 `Enter`／`Shift+Enter` 在结果之间循环跳转。 |
 | 选择、粘贴和鼠标 | 普通终端支持滚轮回看、鼠标拖选和右键复制。支持应用请求的 SGR 鼠标模式，并用 Shift 保留本地选择及打开本地菜单。明确的用户粘贴操作才读取剪贴板，按终端程序启用的 bracketed paste 模式发送。进程输出无法通过 OSC 52 读写剪贴板，OSC 8 链接首版呈现为文本。 |
 | 滚动与资源 | 每标签存独立网格和历史，按列宽使用 8 MiB 的文本、单元属性预算估算行容量，最多 10,000 行，达到容量后淘汰最旧内容。滚动回看时保持锚点，回到底部后跟随新输出。后台标签继续消费输出，只更新可见终端的绘制。 |

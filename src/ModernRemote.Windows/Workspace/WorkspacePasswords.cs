@@ -12,6 +12,14 @@ public sealed partial class WorkspacePage
     private string? _passwordNotice;
     private bool _passwordNoticeGateway;
     private long _passwordDisplay;
+    private long _credentialVerificationExpiresAt;
+    private bool HasRecentCredentialVerification => Environment.TickCount64 < _credentialVerificationExpiresAt;
+
+    private void RememberCredentialVerification(bool fresh)
+    {
+        if (fresh)
+            _credentialVerificationExpiresAt = Environment.TickCount64 + (long)TimeSpan.FromMinutes(30).TotalMilliseconds;
+    }
 
     private void ToggleRememberPassword(ConnectionDraft draft)
     {
@@ -78,11 +86,11 @@ public sealed partial class WorkspacePage
         ResetPasswordAccess();
         var request = new CancellationTokenSource();
         _passwordVerification = request;
-        _passwordNotice = VerificationPending;
+        _passwordNotice = HasRecentCredentialVerification ? null : VerificationPending;
         _passwordNoticeGateway = gateway;
         Refresh();
         var label = gateway ? "RD Gateway 密码" : "远程连接密码";
-        var (result, failure) = await RequestCredentialVerification((copy ? "复制" : "查看") + label, request.Token).ConfigureAwait(false);
+        var (result, failure, fresh) = await RequestCredentialVerification((copy ? "复制" : "查看") + label, request.Token).ConfigureAwait(false);
 
         OnUi(() =>
         {
@@ -105,6 +113,7 @@ public sealed partial class WorkspacePage
                     _passwordNotice = "请还原窗口，再操作一次。";
                     return;
                 }
+                RememberCredentialVerification(fresh);
                 string? value;
                 try { value = _credentials.Read(id); }
                 catch (System.ComponentModel.Win32Exception e)
@@ -136,11 +145,18 @@ public sealed partial class WorkspacePage
         });
     }
 
-    private async Task<(CredentialVerification Result, string? Error)> RequestCredentialVerification(string label, CancellationToken cancellation)
+    private async Task<(CredentialVerification Result, string? Error, bool Fresh)> RequestCredentialVerification(string label, CancellationToken cancellation)
     {
-        try { return (await _credentials.VerifyAsync(label, cancellation).ConfigureAwait(false), null); }
-        catch (OperationCanceledException) { return (CredentialVerification.Canceled, null); }
-        catch (Exception e) { return (CredentialVerification.Unavailable, $"Windows Hello 验证失败（0x{e.HResult:X8}）。"); }
+        try
+        {
+            cancellation.ThrowIfCancellationRequested();
+            if (HasRecentCredentialVerification)
+                return (CredentialVerification.Verified, null, false);
+            var result = await _credentials.VerifyAsync(label, cancellation).ConfigureAwait(false);
+            return (result, null, result == CredentialVerification.Verified);
+        }
+        catch (OperationCanceledException) { return (CredentialVerification.Canceled, null, false); }
+        catch (Exception e) { return (CredentialVerification.Unavailable, $"Windows Hello 验证失败（0x{e.HResult:X8}）。", false); }
     }
 
     private async Task HidePasswordAsync(long display)

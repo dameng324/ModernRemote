@@ -3,7 +3,7 @@
 @import "tailwindcss/utilities.css" layer(utilities) source(none);
 @source "./";
 
-.workspace, .aw-menu-flyout-content:has(.tree-menu-item), .aw-menu-content:has(.terminal-menu-item) {
+.workspace, .aw-menu-flyout-content:has(.tree-menu-item), .aw-menu-content:has(.terminal-menu-item), .icon-picker {
     --canvas: #f5f7fa;
     --sidebar: #ffffff;
     --surface: #edf2f7;
@@ -18,7 +18,7 @@
     color: var(--ink);
 }
 
-.workspace[data-theme="dark"], .aw-menu-flyout-content:has(.tree-menu-dark), .aw-menu-content:has(.terminal-menu-dark) {
+.workspace[data-theme="dark"], .aw-menu-flyout-content:has(.tree-menu-dark), .aw-menu-content:has(.terminal-menu-dark), .icon-picker[data-theme="dark"] {
     --canvas: #11161e;
     --sidebar: #171e28;
     --surface: #1b2430;
@@ -90,10 +90,10 @@
 }
 
 .tree-row[data-selected="true"] {
-    background: var(--surface);
+    background: var(--hover);
 }
 
-.tree-row:hover {
+.tree-row:hover:not([data-selected="true"]) {
     background: var(--surface);
 }
 
@@ -102,10 +102,22 @@
     border: 1px dashed var(--border);
 }
 
-.tree-row[data-drop-target="true"], .tree-root-drop[data-drop-target="true"] {
+.tree-row[data-drop-target="inside"], .tree-root-drop[data-drop-target="inside"] {
     outline: 1px solid var(--accent);
     background: var(--hover);
 }
+
+.tree-row[data-drop-target="before"]::before,
+.tree-row[data-drop-target="after"]::after {
+    @apply pointer-events-none absolute right-0 h-0.5 rounded;
+    content: "";
+    left: calc(var(--tree-indent) + 2px);
+    background: var(--accent);
+    z-index: 1;
+}
+
+.tree-row[data-drop-target="before"]::before { top: 0; }
+.tree-row[data-drop-target="after"]::after { bottom: 0; }
 
 .session-strip {
     border-bottom: 1px solid var(--border);
@@ -242,6 +254,13 @@
     @apply min-w-0 px-1;
 }
 
+.icon-picker {
+    @apply w-[418px] max-w-[calc(100vw-24px)];
+    background: var(--sidebar);
+    border: 1px solid var(--border);
+    box-shadow: 0 6px 18px #080b1033;
+}
+
 .command.icon-preset[aria-pressed="true"] {
     border-color: var(--accent);
     background: var(--hover);
@@ -367,6 +386,15 @@
 
 .dialog-title {
     @apply text-[19px] font-bold;
+}
+
+.dialog-title, .dialog-grip {
+    cursor: move;
+    user-select: none;
+}
+
+.tree-rename-input {
+    height: 29px;
 }
 
 .editor-heading {

@@ -14,6 +14,7 @@ internal abstract class RemoteSession(ConnectionTarget target) : IDisposable
     internal bool IsViewVisible => Handle != 0 && Native.IsWindowVisible(Handle);
     internal SessionPhase Phase { get; private protected set; }
     internal string? Message { get; private protected set; }
+    internal bool FailureReported { get; set; }
     internal virtual bool AuthenticationPending => false;
     internal virtual bool SupportsCtrlAltDelete => false;
     internal bool CanSendCtrlAltDelete => SupportsCtrlAltDelete && Phase is (SessionPhase.Connected or SessionPhase.LoggedOn) && !AuthenticationPending;

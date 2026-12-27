@@ -67,7 +67,8 @@ public sealed partial class WorkspacePage
         : SelectedEntry is { Folder: false } selected ? ConnectionStore.ResolveDirect(selected).Host
         : "从左侧选择连接，或打开临时连接。";
     private string WorkspaceNotice => _notice.Length == 0 || _draft is not null
-        ? $"{_data.Entries.Count(entry => !entry.Folder)} 个已保存连接" : _notice;
+        ? _treeSelection.Count > 1 ? $"已选 {_treeSelection.Count} 项" : $"{_data.Entries.Count(entry => !entry.Folder)} 个已保存连接"
+        : _notice;
     private string? IdleDisconnectNotice => _sessions.FindLast(tab => tab.Session.Phase == SessionPhase.IdleTimeout
         && tab.Session.Target.RdpAlertOnIdle) is { } idle ? $"空闲断开 · {idle.Session.Target.Name}" : null;
 
@@ -103,7 +104,7 @@ public sealed partial class WorkspacePage
             var icon = ConnectionIcons.Preset(entry.Icon, entry.Folder, terminal);
             var custom = !entry.Folder && entry.LoadCustomIcon && entry.Icon is { } location && ConnectionIcons.IsCustomLocation(location)
                 ? ConnectionIcons.External(location, terminal, _data.Dark) : null;
-            rows.Add(new(entry, $"padding-left: {Math.Min(depth, 8) * 13}px", chevron, icon, custom, _selected == entry.Id,
+            rows.Add(new(entry, depth, chevron, icon, custom, _treeSelection.Contains(entry.Id),
                 entry.Folder && _search.Length == 0 ? (closed ? "false" : "true") : null));
             if (entry.Folder && !closed)
                 foreach (var child in children[entry.Id])
@@ -124,7 +125,10 @@ public sealed partial class WorkspacePage
         if (open)
         {
             _treeMenu = id;
-            _selected = id;
+            if (_treeSelection.Contains(id))
+                _selected = id;
+            else
+                SelectTreeItem(id);
         }
         else if (_treeMenu == id)
             _treeMenu = null;
@@ -142,6 +146,11 @@ public sealed partial class WorkspacePage
 
     private void OnTreeClick(ConnectionEntry entry, PointerEvent click)
     {
+        if (click.Modifiers.HasFlag(KeyModifiers.Control) || click.Modifiers.HasFlag(KeyModifiers.Shift))
+        {
+            Perform(() => ExtendTreeSelection(entry.Id, click.Modifiers));
+            return;
+        }
         if (entry.Folder && click.ClickCount > 1)
             return;
         Perform(() =>
@@ -156,6 +165,13 @@ public sealed partial class WorkspacePage
     {
         if (key.DefaultPrevented || key.IsComposing)
             return;
+        if (key.PhysicalKey == PhysicalKey.F2 && key.Modifiers == KeyModifiers.None)
+        {
+            key.PreventDefault();
+            if (!key.IsRepeat)
+                Perform(() => StartTreeRename(entry));
+            return;
+        }
         if (OpensMenu(key))
         {
             key.PreventDefault();
@@ -170,6 +186,13 @@ public sealed partial class WorkspacePage
                 Perform(() => Duplicate(entry.Id));
             return;
         }
+        if (key.PhysicalKey == PhysicalKey.Space && key.Modifiers is KeyModifiers.Control or KeyModifiers.Shift)
+        {
+            key.PreventDefault();
+            if (!key.IsRepeat)
+                Perform(() => ExtendTreeSelection(entry.Id, key.Modifiers));
+            return;
+        }
         if (entry.Folder || key.Modifiers != KeyModifiers.None || key.PhysicalKey is not (PhysicalKey.Enter or PhysicalKey.NumpadEnter))
             return;
         key.PreventDefault();
@@ -181,7 +204,17 @@ public sealed partial class WorkspacePage
             });
     }
 
-    private void Open(ConnectionEntry entry) => Connect(ConnectionStore.ResolveDirect(entry), entry.Id);
+    private void Open(ConnectionEntry entry)
+    {
+        var target = ConnectionStore.ResolveDirect(entry);
+        if (target.IsTerminal && target.TerminalReview == TerminalMigration.Imported && !_sessions.Exists(tab => tab.EntryId == entry.Id))
+        {
+            Edit(entry);
+            _launchImportedTerminal = true;
+            return;
+        }
+        Connect(target, entry.Id);
+    }
     private static string NativeSessionKey(OpenSession tab) => $"{tab.Id:N}-{tab.Session.Handle}";
 
     private void ActivateTab(OpenSession tab)
@@ -266,6 +299,8 @@ public sealed partial class WorkspacePage
 
     private void RevealActiveSessionTab(UIRoot root)
     {
+        if (_dialogOffset != default)
+            SetDialogOffset(_dialogOffset);
         SyncSessionMenuExclusion(root);
         if (_preview)
             CompleteSessionMenuAction();
@@ -306,7 +341,12 @@ public sealed partial class WorkspacePage
         if (key.PhysicalKey == PhysicalKey.Escape && key.Modifiers == KeyModifiers.None && (DialogOpen || _full))
         {
             key.PreventDefault();
-            Perform(_deletion is not null ? CancelDelete : DialogOpen ? CloseDialog : ToggleFullScreen);
+            if (_draft is { IconPickerOpen: true } draft)
+            {
+                Perform(() => draft.IconPickerOpen = false);
+                return;
+            }
+            Perform(_connectionFailure is not null ? DismissConnectionFailure : _deletion is not null ? CancelDelete : DialogOpen ? CloseDialog : ToggleFullScreen);
         }
         else if (!DialogOpen && key.Matches(OpenQuickGesture))
         {
@@ -519,7 +559,10 @@ public sealed partial class WorkspacePage
         SessionPhase.Failed => "连接失败", _ => "正在连接",
     };
 
-    private sealed record TreeRow(ConnectionEntry Entry, string Style, SvgDocument? Chevron, SvgDocument Icon, ImageSource? CustomIcon, bool Selected, string? Expanded);
+    private sealed record TreeRow(ConnectionEntry Entry, int Depth, SvgDocument? Chevron, SvgDocument Icon, ImageSource? CustomIcon, bool Selected, string? Expanded)
+    {
+        internal string Style => $"--tree-indent: {Math.Min(Depth, 8) * 13}px; padding-left: var(--tree-indent)";
+    }
     private sealed record EditorDescription(ConnectionTarget Effective, bool Known, string Title, string Location,
         string PasswordLabel, string GatewayPasswordLabel);
 }

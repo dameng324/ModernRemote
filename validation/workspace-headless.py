@@ -17,7 +17,7 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=log, text=True, encoding='utf-8', bufsize=1,
         env={**os.environ, 'MODERNREMOTE_DATA_DIR': str(profile),
              'NO_PROXY': '127.0.0.1,localhost',
-             'MODERNREMOTE_PREVIEW_CONSENT': 'Canceled,Unavailable,Verified,Verified,Verified,Verified,Canceled,Verified'},
+             'MODERNREMOTE_PREVIEW_CONSENT': 'Canceled,Unavailable,Verified,Unavailable'},
     )
     request_id = 0
 
@@ -386,6 +386,7 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         tool('click', target='.save-connection')
         connection_action('新测试服务器', 'tree-open')
         assert '已启用 RD Gateway，请在连接属性中填写网关地址' in read()
+        tool('click', target='.acknowledge-connect-failure')
 
         connection_action('新测试服务器')
         advanced('connection')
@@ -522,9 +523,8 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
                         if 'session-surface' in node.get('classes', '').split())
 
         surface = session_surface_ref()
-        session_action('fullscreen-session')
-        assert 'connection-sidebar' not in read()
-        assert session_surface_ref() == surface, 'Entering fullscreen should preserve the mounted session surface'
+        session_menu()
+        assert 'fullscreen-session' not in read() and 'focus-session' not in read()
         tool('press_key', key='Escape')
         assert 'connection-sidebar' in read() and session_surface_ref() == surface
         tool('press_key', key='Ctrl+PageUp')
@@ -690,7 +690,6 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         assert_tab_visible('RDP · Build desktop')
         shot('workspace-inherited-host-compact.png')
 
-        session_action('focus-session')
         connection_action('Build desktop', 'tree-open')
         assert tab_names().count('RDP · Build desktop') == 1
         assert_tab_visible('RDP · Build desktop')
@@ -797,9 +796,9 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         assert 'Build desktop' in rows and 'QA desktop' not in rows and 'Open desktop' not in rows
         tool('resize', width=1180, height=940)
         connection_action('Build desktop')
-        tool('click', target='.editor-metadata')
         nodes = json.loads(tool('get_accessibility_tree')['content'][0]['text'])['a11yNodes']
-        assert {'备注', '自定义字段'}.issubset({node.get('name') for node in nodes})
+        names = {node.get('name') for node in nodes}
+        assert '备注' in names and '自定义字段' not in names
         shot('workspace-metadata-wide.png')
         tool('resize', width=820, height=590)
         scroll_dialog_end()
@@ -808,22 +807,14 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         tool('type_text', target='.editor-description', text='Build maintenance')
         tool('press_key', key='Enter')
         tool('type_text', target='.editor-description', text='周五回归')
-        tool('click', target='.editor-user-field')
-        tool('press_key', key='Ctrl+A')
-        tool('press_key', key='Backspace')
         editor_chrome(590)
         shot('workspace-metadata-compact.png')
         tool('click', target='.save-connection')
         note = exported_entry('Build desktop')
-        assert note['Description'] == 'Build maintenance\n周五回归' and note['UserField'] == ''
+        assert note['Description'] == 'Build maintenance\n周五回归' and note['UserField'] == 'OPS-101'
         rows = search_rows('ops-101')
-        assert 'Build desktop' not in rows and 'QA desktop' in rows and 'Open desktop' not in rows
+        assert 'Build desktop' in rows and 'QA desktop' in rows and 'Open desktop' not in rows
         assert 'Build desktop' in search_rows('周五回归')
-        connection_action('Build desktop')
-        tool('click', target='.editor-metadata')
-        scroll_dialog_end()
-        enter('.editor-user-field', 'OPS-101')
-        tool('click', target='.save-connection')
         assert 'Build desktop' in search_rows('OPS-101')
 
         tool('resize', width=1180, height=940)
@@ -881,7 +872,9 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
 
         search_rows('Legacy desktop')
         connection_action('Legacy desktop', 'tree-open')
-        assert '当前版本尚未接入 VNC' in read()
+        state = wait_for('无法打开连接')
+        assert '当前版本尚未接入 VNC' in state
+        tool('click', target='.acknowledge-connect-failure')
         connection_action('Legacy desktop')
         tool('click', target='.editor-name')
         tool('press_key', key='Ctrl+A')
@@ -952,21 +945,27 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
 
         search_rows('Windows 工作站')
         connection_action('Windows 工作站')
-        tool('click', target='.editor-icon')
         scroll_dialog_end()
+        assert 'custom-icon' not in read()
+        tool('click', target='.icon-picker-trigger')
         presets = json.loads(tool('get_tree', target='.icon-presets')['content'][0]['text'])['nodes']
         buttons = [node for node in presets if 'icon-preset' in node.get('classes', '').split()]
         assert len(buttons) == 20 and len({round(button['y']) for button in buttons}) == 4
-        tool('click', target='.icon-preset[data-icon="database"]')
         shot('workspace-icon-presets-compact.png')
+        tool('click', target='.icon-preset[data-icon="database"]')
         tool('click', target='.save-connection')
         assert exported_entry('Windows 工作站')['Icon'] == 'database'
         tool('resize', width=1180, height=940)
         tool('click', target='.toggle-theme')
         connection_action('Windows 工作站')
-        tool('click', target='.editor-icon')
         scroll_dialog_end()
+        tool('click', target='.icon-picker-trigger')
         shot('workspace-icon-presets-wide.png')
+        tool('press_key', key='Escape')
+        tool('wait_frames', frames=4)
+        state = read()
+        assert 'icon-presets' not in state and 'cancel-dialog' in state, (
+            'icon-presets' in state, 'cancel-dialog' in state)
         tool('click', target='.cancel-dialog')
         tool('click', target='.toggle-theme')
         tool('resize', width=820, height=590)
@@ -975,8 +974,12 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         icon_file = profile / 'fixture-icon.svg'
         icon_file.write_bytes(custom_svg)
         connection_action('Windows 工作站')
-        tool('click', target='.editor-icon')
         scroll_dialog_end()
+        tool('click', target='.icon-picker-trigger')
+        tool('click', target='.icon-preset[data-icon="custom"]')
+        tool('wait_frames', frames=4)
+        wait_for('custom-icon')
+        shot('workspace-icon-custom-field.png')
         enter('.custom-icon', str(icon_file))
         tool('click', target='.save-connection')
         wait_for('tree-custom-icon')
@@ -1003,7 +1006,6 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
             try:
                 icon_url = f'http://127.0.0.1:{server.server_port}/fixture-icon.svg'
                 connection_action('Windows 工作站')
-                tool('click', target='.editor-icon')
                 scroll_dialog_end()
                 tool('click', target='.custom-icon')
                 tool('press_key', key='Ctrl+A')
@@ -1030,9 +1032,6 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         enter('.connection-file-path', str(plain_backup))
         tool('click', target='.export-passwords')
         shot('workspace-export-consent-compact.png')
-        tool('click', target='.confirm-file-action')
-        wait_for('已取消 Windows Hello 验证')
-        assert not plain_backup.exists()
         tool('click', target='.confirm-file-action')
         wait_for('已导出连接及明文密码')
         try:
@@ -1126,24 +1125,35 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         tool('type_text', target='.connection-search', text='Fixture Terminal SSH')
         before_tabs = tab_names()
         connection_action('Fixture Terminal SSH', 'tree-open')
-        assert '核对' in read() and tab_names() == before_tabs
-        connection_action('Fixture Terminal SSH')
+        assert '首次启动终端' in read() and tab_names() == before_tabs
+        tool('click', target='.cancel-dialog')
+        connection_action('Fixture Terminal SSH', 'tree-open')
+        assert '下次将直接打开这条连接' in read()
         tool('click', target='.save-connection')
         connection_action('Fixture Terminal SSH', 'tree-open')
         assert '终端 · Fixture Terminal SSH' in tab_names()
-        connection_action('Fixture Terminal SSH')
-        assert '☐ 启动时自动打开' in read()
-        tool('click', target='.editor-open-on-startup')
+        assert not exported_entry('Fixture Terminal SSH').get('TerminalReview')
+        connection_action('Fixture Terminal SSH', 'tree-select')
+        tool('press_key', key='F2')
+        wait_for('tree-rename-input')
+        tool('type_text', target='.tree-rename-input', text='Fixture Terminal SSH renamed')
+        tool('press_key', key='Enter')
+        assert exported_entry('Fixture Terminal SSH renamed')['Protocol'] == 'TERMINAL'
+        tool('click', target=row_control('Fixture Terminal SSH renamed', 'tree-menu-trigger'))
+        state = json.loads(tool('get_accessibility_tree')['content'][0]['text'])['a11yNodes']
+        startup = next(node for node in state if node.get('name') == '启动时自动打开')
+        assert startup['role'] == 'menuitemcheckbox' and 'Checked' not in (startup.get('states') or ''), startup
         shot('workspace-open-on-startup-compact.png')
-        tool('click', target='.save-connection')
-        assert exported_entry('Fixture Terminal SSH')['OpenOnStartup'] is True
+        tool('click', target='.tree-open-on-startup')
+        assert exported_entry('Fixture Terminal SSH renamed')['OpenOnStartup'] is True
         tool('resize', width=1180, height=760)
-        connection_action('Fixture Terminal SSH')
-        assert '☑ 启动时自动打开' in read()
+        tool('click', target=row_control('Fixture Terminal SSH renamed', 'tree-menu-trigger'))
+        state = json.loads(tool('get_accessibility_tree')['content'][0]['text'])['a11yNodes']
+        startup = next(node for node in state if node.get('name') == '启动时自动打开')
+        assert startup['role'] == 'menuitemcheckbox' and 'Checked' in (startup.get('states') or ''), startup
         shot('workspace-open-on-startup-wide.png')
-        tool('click', target='.editor-open-on-startup')
-        tool('click', target='.save-connection')
-        assert not exported_entry('Fixture Terminal SSH').get('OpenOnStartup')
+        tool('click', target='.tree-open-on-startup')
+        assert not exported_entry('Fixture Terminal SSH renamed').get('OpenOnStartup')
         logs = tool('get_console_logs')['content']
         (root / 'artifacts' / 'workspace-console-logs.json').write_text(json.dumps(logs, ensure_ascii=False), encoding='utf-8')
         print('PASS workspace, terminal themes and search, sidebar menu alignment, RDP login, imports, icons, startup settings, and credential consent')

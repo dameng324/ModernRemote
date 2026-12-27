@@ -26,6 +26,8 @@ public sealed partial class WorkspacePage
     private string _quickDirectory = "";
     private string _quickProtocol = "RDP";
     private RdpPasswordPrompt? _rdpPrompt;
+    private bool _launchImportedTerminal;
+    private (string Name, string Detail)? _connectionFailure;
     private bool _quickDialog;
     private bool _full;
     private WindowState _beforeFullScreen;
@@ -77,7 +79,7 @@ public sealed partial class WorkspacePage
 
     private nint Owner => _window.TryGetPlatformHandle()?.Handle ?? 0;
     private OpenSession? Active => _sessions.FirstOrDefault(session => session.Id == _active);
-    private bool DialogOpen => _rdpPrompt is not null || _draft is not null || _deletion is not null || _fileAction is not null || _importResult is not null || _settings || _quickDialog;
+    private bool DialogOpen => _connectionFailure is not null || _rdpPrompt is not null || _draft is not null || _deletion is not null || _fileAction is not null || _importResult is not null || _settings || _quickDialog;
     internal bool SessionAuthenticationPending => _sessions.Any(tab => tab.Session.AuthenticationPending);
     private void Refresh() => _revision.Value++;
     internal void WindowChanged()
@@ -90,12 +92,33 @@ public sealed partial class WorkspacePage
     private void Perform(Action action)
     {
         try { action(); }
-        catch (Exception e) when (e is ArgumentException or FormatException or InvalidOperationException or IOException or InvalidDataException or
-            UnauthorizedAccessException or System.ComponentModel.Win32Exception or System.Text.Json.JsonException or System.Xml.XmlException)
+        catch (Exception e) when (IsWorkspaceError(e))
         {
             _notice = e.Message;
         }
         Refresh();
+    }
+
+    private static bool IsWorkspaceError(Exception error) => error is ArgumentException or FormatException or InvalidOperationException or IOException
+        or InvalidDataException or UnauthorizedAccessException or System.ComponentModel.Win32Exception
+        or System.Text.Json.JsonException or System.Xml.XmlException;
+
+    private bool AttemptConnection(string name, Action action)
+    {
+        try { action(); return true; }
+        catch (Exception error) when (IsWorkspaceError(error))
+        {
+            _notice = "";
+            _connectionFailure = (name, error.Message);
+            return false;
+        }
+    }
+
+    private void DismissConnectionFailure()
+    {
+        _connectionFailure = null;
+        if (!DialogOpen)
+            ResetDialogPosition();
     }
 
     private void Commit(WorkspaceData data)
@@ -127,13 +150,13 @@ public sealed partial class WorkspacePage
         {
             (_data, copy) = _store.Duplicate(id);
         }
-        _selected = copy.Id;
+        SelectTreeItem(copy.Id);
         _notice = copy.Folder ? "已复制目录及其连接。" : "已复制连接。";
     }
 
     private void Select(ConnectionEntry entry)
     {
-        _selected = entry.Id;
+        SelectTreeItem(entry.Id);
         if (!entry.Folder || _search.Length != 0)
             return;
 
@@ -148,7 +171,7 @@ public sealed partial class WorkspacePage
 
     private void Edit(ConnectionEntry entry)
     {
-        _selected = entry.Id;
+        SelectTreeItem(entry.Id);
         _draft = new(entry);
         ResetPasswordAccess();
         _notice = "";
@@ -156,10 +179,12 @@ public sealed partial class WorkspacePage
 
     private void CloseDialog()
     {
+        ResetDialogPosition();
         if (_rdpPrompt is { } login)
             login.Password = "";
         _rdpPrompt = null;
         _draft = null;
+        _launchImportedTerminal = false;
         _deletion = null;
         _fileAction = null;
         if (_exportVerification is not null && _notice == VerificationPending)
@@ -176,6 +201,9 @@ public sealed partial class WorkspacePage
     {
         var draft = _draft!;
         var entry = draft.Create();
+        var launch = _launchImportedTerminal;
+        if (launch)
+            entry = entry with { TerminalReview = null };
         var entries = _data.Entries.ToList();
         var index = entries.FindIndex(item => item.Id == entry.Id);
         if (draft.RememberPassword && draft.Password.Length == 0)
@@ -208,9 +236,11 @@ public sealed partial class WorkspacePage
             throw;
         }
         var cleaned = TryDeleteUnusedCredentials(draft.Entry);
-        _selected = entry.Id;
+        SelectTreeItem(entry.Id);
         CloseDialog();
         _notice = cleaned ? "已保存连接。" : "已保存连接。无法清理原凭据，请检查 Windows 凭据管理器。";
+        if (launch)
+            Open(entry);
     }
 
     private static void ExpandAncestors(List<ConnectionEntry> entries, ConnectionEntry entry)
@@ -231,6 +261,8 @@ public sealed partial class WorkspacePage
 
     private void CancelDelete()
     {
+        if (_draft is null)
+            ResetDialogPosition();
         _deletion = null;
         _notice = "";
     }
@@ -241,8 +273,9 @@ public sealed partial class WorkspacePage
             throw new InvalidOperationException("请先移走目录中的连接或子目录。");
         Commit(_data with { Entries = _data.Entries.Where(item => item.Id != entry.Id).ToList() });
         var cleaned = TryDeleteUnusedCredentials(entry);
+        _treeSelection.Remove(entry.Id);
         if (_selected == entry.Id)
-            _selected = entry.Parent;
+            SelectTreeItem(_treeSelection.Count == 0 ? entry.Parent : _treeSelection.First());
         CloseDialog();
         _notice = cleaned ? "已删除。" : "已删除连接。无法清理原凭据，请检查 Windows 凭据管理器。";
     }
@@ -340,9 +373,9 @@ public sealed partial class WorkspacePage
             return;
         var request = new CancellationTokenSource();
         _exportVerification = request;
-        _notice = VerificationPending;
+        _notice = HasRecentCredentialVerification ? "" : VerificationPending;
         Refresh();
-        var (result, failure) = await RequestCredentialVerification("导出连接及明文密码", request.Token).ConfigureAwait(false);
+        var (result, failure, fresh) = await RequestCredentialVerification("导出连接及明文密码", request.Token).ConfigureAwait(false);
 
         OnUi(() =>
         {
@@ -365,6 +398,7 @@ public sealed partial class WorkspacePage
                     _notice = "请还原窗口，再操作一次。";
                     return;
                 }
+                RememberCredentialVerification(fresh);
                 _store.ExportWithPasswords(path, _data, _credentials.Read);
                 CloseDialog();
                 _notice = "已导出连接及明文密码。";
@@ -415,7 +449,7 @@ public sealed partial class WorkspacePage
         if (entries.Count > 0)
         {
             Commit(_data with { Entries = [.. _data.Entries, folder, .. entries] });
-            details.Insert(0, $"已放入「{folder.Name}」。首次打开前，请在属性页核对启动命令并保存。");
+            details.Insert(0, $"已放入「{folder.Name}」。这些连接首次启动时需要确认。");
         }
         else if (details.Count == 0)
             details.Add("文件中没有可导入的终端配置。");
@@ -485,7 +519,11 @@ public sealed partial class WorkspacePage
             && target.GatewayAuthentication == RdpGatewayAuthentication.Separate && target.GatewayRequiresPassword);
         if (needsGatewayPassword != 0)
             details.Add($"{needsGatewayPassword} 个连接需要重新输入 RD Gateway 密码。");
-        var reviews = connections.Where(target => target.IsTerminal && (target.TerminalReview is not null || string.IsNullOrWhiteSpace(target.TerminalCommand))).ToList();
+        var firstLaunch = connections.Count(target => target.TerminalReview == TerminalMigration.Imported);
+        if (firstLaunch > 0)
+            details.Add($"{firstLaunch} 个终端连接首次启动时需要确认。");
+        var reviews = connections.Where(target => target.IsTerminal && target.TerminalReview != TerminalMigration.Imported
+            && (target.TerminalReview is not null || string.IsNullOrWhiteSpace(target.TerminalCommand))).ToList();
         foreach (var target in reviews.Take(8))
             details.Add($"{target.Name} · {TerminalMigration.ReviewMessage(target) ?? "请输入有效的终端启动命令。"}");
         if (reviews.Count > 8)
@@ -529,7 +567,7 @@ public sealed partial class WorkspacePage
         CloseDialog();
     }
 
-    private void Connect(ConnectionTarget target, Guid? entryId = null)
+    private void Connect(ConnectionTarget target, Guid? entryId = null) => AttemptConnection(target.Name, () =>
     {
         if (entryId is { } saved && _sessions.Find(tab => tab.EntryId == saved) is { } existing)
         {
@@ -540,7 +578,7 @@ public sealed partial class WorkspacePage
         if (PromptForRdpPassword(target, entryId, null, out var password))
             return;
         StartSession(target, entryId, password, null);
-    }
+    });
 
     private void StartSession(ConnectionTarget target, Guid? entryId, string? password, OpenSession? replace)
     {
@@ -664,6 +702,12 @@ public sealed partial class WorkspacePage
             session.Tick();
             changed |= old != (session.Phase, session.Handle);
         }
+        if (!DialogOpen && _sessions.Find(tab => tab.Session.Phase == SessionPhase.Failed && !tab.Session.FailureReported) is { } failed)
+        {
+            failed.Session.FailureReported = true;
+            _connectionFailure = (failed.Session.Target.Name, failed.Session.Message ?? "请检查连接配置和网络后重试。");
+            changed = true;
+        }
         if (changed)
             Refresh();
         AdvanceStartupConnections();
@@ -688,10 +732,11 @@ public sealed partial class WorkspacePage
         internal ConnectionEntry Entry { get; } = entry;
         internal Guid? Parent => Entry.Parent;
         internal string Name = entry.Name, Port = entry.Port?.ToString() ?? "", Password = "";
-        internal string? Description = entry.Description, UserField = entry.UserField;
+        internal string? Description = entry.Description;
         internal string? Icon = entry.Icon;
+        internal bool CustomIcon = entry.Icon is { Length: > 0 } && !ConnectionIcons.IsPreset(entry.Icon);
+        internal bool IconPickerOpen;
         internal bool LoadCustomIcon = entry.LoadCustomIcon;
-        internal bool OpenOnStartup = entry.OpenOnStartup;
         internal string? Protocol = entry.Protocol, Host = entry.Host, User = entry.User, Domain = entry.Domain,
             Gateway = entry.Gateway, SshHostKey = entry.SshHostKey, GatewayUser = entry.GatewayUser, GatewayDomain = entry.GatewayDomain;
         internal string? TerminalCommand = entry.TerminalCommand, TerminalWorkingDirectory = entry.TerminalWorkingDirectory;
@@ -713,13 +758,25 @@ public sealed partial class WorkspacePage
         internal string? DriveLetters = entry.RedirectDriveLetters;
         internal bool Advanced;
         internal string RdpSection = "display";
-        internal bool EditingMetadata;
-        internal bool EditingIcon;
         internal bool RememberPassword;
         internal PasswordChoice PasswordSource;
         internal string GatewayPassword = "";
         internal bool RememberGatewayPassword;
         internal PasswordChoice GatewayPasswordSource;
+
+        internal void ChooseIcon(string? preset)
+        {
+            if (preset == WorkspaceIconPicker.CustomOption)
+            {
+                if (!CustomIcon)
+                    Icon = "";
+                CustomIcon = true;
+                return;
+            }
+            CustomIcon = false;
+            Icon = preset;
+            LoadCustomIcon = false;
+        }
 
         internal ConnectionEntry Create()
         {
@@ -750,7 +807,8 @@ public sealed partial class WorkspacePage
                     if ((Entry.TerminalReview is not null || entry.TerminalCommand != Entry.TerminalCommand) && !TerminalHostConfirmed)
                         throw new ArgumentException("请核对并确认旧 SSH 主机指纹。");
                 }
-                entry = entry with { TerminalReview = null };
+                if (Entry.TerminalReview != TerminalMigration.Imported)
+                    entry = entry with { TerminalReview = null };
             }
             if (entry.RdpLoadBalanceInfo is { } token && !RdpRoutingToken.IsValid(token))
             {
@@ -772,10 +830,9 @@ public sealed partial class WorkspacePage
         internal ConnectionEntry Preview() => Entry with
             {
                 Name = Name.Trim(), Parent = Parent, Protocol = Protocol, Host = Host?.Trim(), Port = ParsePort(),
-                Description = Description, UserField = UserField,
+                Description = Description,
                 Icon = Entry.Folder || string.IsNullOrWhiteSpace(Icon) ? null : Icon.Trim(),
                 LoadCustomIcon = !Entry.Folder && LoadCustomIcon && !string.IsNullOrWhiteSpace(Icon) && !ConnectionIcons.IsPreset(Icon),
-                OpenOnStartup = !Entry.Folder && OpenOnStartup,
                 User = User?.Trim(), Domain = Domain?.Trim(), Gateway = Gateway?.Trim(), GatewayMode = GatewayMode,
                 RdpDisplay = DisplayMode switch
                 {

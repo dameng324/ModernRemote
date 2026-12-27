@@ -7,7 +7,6 @@ public sealed partial class WorkspacePage
 {
     private Queue<Guid>? _startupConnections;
     private Guid? _startingConnection;
-    private readonly List<string> _startupErrors = [];
 
     private void AdvanceStartupConnections()
     {
@@ -42,16 +41,7 @@ public sealed partial class WorkspacePage
 
             _startingConnection = id;
             Perform(() => Open(entry));
-            if (_notice.Length > 0)
-                _startupErrors.Add($"{entry.Name}：{_notice}");
             return;
-        }
-
-        if (_startupErrors.Count > 0)
-        {
-            _notice = $"启动时未能打开 · {string.Join("；", _startupErrors)}";
-            _startupErrors.Clear();
-            Refresh();
         }
     }
 }

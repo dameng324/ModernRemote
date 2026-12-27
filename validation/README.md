@@ -4,6 +4,12 @@
 
 目标项目为 `src/ModernRemote.Windows/ModernRemote.Windows.csproj`，使用 .NET 11 和 AwAUI `0.3.16`。在 Windows 11 x64 上完成 Debug 构建与 NativeAOT 发布。
 
+### 工作区整理与编辑弹窗
+
+- Windows NativeAOT 桌面用 `Test-WindowsPackage.ps1 -ConfirmLoopbackCertificate -VerifyTreeOrganization -VerifyRdpKeyboard -VerifyRdpMenuRendering` 验证了连接与文件夹的同级排序、多选移动、移动子树、拒绝循环层级和按住标题拖动弹窗。使用回环 xrdp 与 OpenSSH 复验远端输入、会话菜单覆盖、重连及连接失败提示。日志为 `artifacts/workspace-organization-windows.log`。
+- Headless MCP 检查图标选择器在浅色紧凑窗口（`820 × 590`）和深色宽窗口（`1180 × 940`）的布局。图标菜单内有 20 个预设、「随协议」与「自定义图片」。选择后者才显示路径输入框。按 `Esc` 关闭图标菜单并保留编辑弹窗。截图为 `artifacts/workspace-icon-presets-compact.png`、`artifacts/workspace-icon-presets-wide.png` 和 `artifacts/workspace-icon-custom-field.png`。
+- Headless MCP 验证了 `F2` 改名、启动菜单项的勾选状态、导入终端的首次启动确认，以及查看密码成功后在本次运行中继续复制和明文导出。Windows Hello 使用模拟验证结果。
+
 ### RDP 会话菜单渲染
 
 - 使用 preview.6 在 Windows 144 DPI 的 xrdp 回环会话中复现，菜单落入远端画面的部分由原生宿主命中并呈现为 `#F0F0F0`。日志为 `artifacts/rdp-menu-baseline.log`。
@@ -22,8 +28,8 @@
 
 ### 启动时自动打开连接
 
-- Headless MCP 在紧凑和宽窗口检查了连接属性中的开关，并通过导出 JSON 核对默认关闭、保存开启、重新编辑和关闭。截图为 `artifacts/workspace-open-on-startup-compact.png` 和 `artifacts/workspace-open-on-startup-wide.png`。
-- Windows NativeAOT 桌面用 `Test-WindowsPackage.ps1 -ConfirmLoopbackCertificate -VerifyStartupConnections` 复验。重启后自动启动 CMD、PowerShell 和已保存密码的回环 xrdp，未保存密码的 RDP 提示可取消，队列继续。关闭自动打开的标签后可正常退出，手动打开已有连接复用标签，未启用的 SSH 未登录。日志为 `artifacts/startup-connections-windows.log`。
+- Headless MCP 在紧凑和宽窗口检查了连接三点菜单中的「启动时自动打开」，并通过导出 JSON 核对默认关闭、开启和取消勾选。截图为 `artifacts/workspace-open-on-startup-compact.png` 和 `artifacts/workspace-open-on-startup-wide.png`。
+- Windows NativeAOT 桌面用 `Test-WindowsPackage.ps1 -ConfirmLoopbackCertificate -VerifyStartupConnections` 复验。重启后自动启动 CMD、PowerShell 和已保存密码的回环 xrdp，未保存密码的 RDP 提示可取消，队列继续。关闭自动打开的标签后可正常退出，手动打开已有连接复用标签，未启用的 SSH 未登录。本次日志为 `artifacts/workspace-organization-startup.log`。
 
 ### 连接图标预设
 
