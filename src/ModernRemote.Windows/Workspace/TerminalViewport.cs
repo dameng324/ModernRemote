@@ -1,6 +1,7 @@
 using Win32Exception = System.ComponentModel.Win32Exception;
 using System.Text;
 using AwAUI;
+using AwAUI.Controls;
 using AwAUI.Graphics.Text;
 using AwAUI.Platform;
 using AwAUI.Text;
@@ -9,13 +10,14 @@ using ModernRemote.Sessions;
 using XTerm.Buffer;
 using XTerm.Common;
 using XTerm.Input;
+using XTerm.Search;
 using XTerm.Selection;
 using Modifiers = AwAUI.Platform.KeyModifiers;
 using TerminalModifiers = XTerm.Input.KeyModifiers;
 
 namespace ModernRemote.Workspace;
 
-internal sealed class TerminalViewport : Component, ITextInputClient
+internal sealed partial class TerminalViewport : Component, ITextInputClient
 {
     private const float Padding = 6, FontSize = 14;
     private static readonly string[] Fonts = ["Cascadia Mono", "Consolas", "Microsoft YaHei UI", "Segoe UI Emoji"];
@@ -27,13 +29,14 @@ internal sealed class TerminalViewport : Component, ITextInputClient
     private long? _pointer;
     private MouseButton _remoteButton;
     private bool _dragged, _remoteMouse;
+    private bool _contextMenuOpen;
     private (int X, int Y) _anchor;
 
     public TerminalSession Session { get; set; } = null!;
 
     protected override Node Build()
     {
-        return new DrawingSurface
+        var surface = new DrawingSurface
         {
             Class = "terminal-viewport absolute inset-0 h-full w-full",
             Role = Role.Region,
@@ -53,6 +56,33 @@ internal sealed class TerminalViewport : Component, ITextInputClient
             OnFocus = _ => FocusChanged(true),
             OnBlur = _ => FocusChanged(false),
         };
+        var panel = new Div { Class = "absolute inset-0 flex min-h-0 flex-col" };
+        if (_find is not null)
+            panel.Children.Add(new TerminalFindBar
+            {
+                Query = _findQuery,
+                Status = _findStatus,
+                SearchInput = _findInput,
+                Change = ChangeFindQuery,
+                Move = previous => MoveFind(previous),
+                Close = CloseFind,
+                HandleKey = OnFindKey,
+            });
+        var menuClass = Session.IsDark ? "terminal-menu-item terminal-menu-dark" : "terminal-menu-item";
+        panel.Children.Add(new ContextMenu
+        {
+            IsOpen = _contextMenuOpen,
+            IsOpenChanged = opened => { _contextMenuOpen = opened; Invalidate(); },
+            AriaLabel = "终端操作",
+            Children = [new Div { Class = "relative min-h-0 flex-1", Children = [surface] }],
+            Items =
+            [
+                new MenuItem { Class = menuClass + " terminal-copy", Header = "复制所选文字", InputGesture = "Ctrl+C",
+                    IsEnabled = Session.Model.Selection.HasSelection, OnClick = pointer => { _ = Clipboard(copy: true); Root?.RequestAfterLayout(Focus); } },
+                new MenuItem { Class = menuClass + " terminal-find", Header = "查找", InputGesture = "Ctrl+F", OnClick = _ => OpenFind() },
+            ],
+        });
+        return panel;
     }
 
     protected override void OnMount()
@@ -65,6 +95,7 @@ internal sealed class TerminalViewport : Component, ITextInputClient
     {
         Session.Changed -= Redraw;
         Session.FocusRequested -= Focus;
+        _find?.Dispose();
     }
 
     private void Redraw()
@@ -102,8 +133,12 @@ internal sealed class TerminalViewport : Component, ITextInputClient
         }
         Session.Model.Options.CellWidthPixels = Math.Max(1, (int)MathF.Round(_cellWidth * scale));
         Session.Model.Options.CellHeightPixels = Math.Max(1, (int)MathF.Round(_cellHeight * scale));
-        Session.SetSize(Math.Clamp((int)((box.Width - Padding * 2) / _cellWidth), 2, 400),
-            Math.Clamp((int)((box.Height - Padding * 2) / _cellHeight), 2, 180));
+        var columns = Math.Clamp((int)((box.Width - Padding * 2) / _cellWidth), 2, 400);
+        var rows = Math.Clamp((int)((box.Height - Padding * 2) / _cellHeight), 2, 180);
+        var resized = columns != Session.Model.Cols || rows != Session.Model.Rows;
+        Session.SetSize(columns, rows);
+        if (resized && _findQuery.Length > 0)
+            Root?.RequestAfterLayout(() => MoveFind(previous: true, reset: true));
     }
 
     private void Paint(DrawingSurfacePaintContext context)
@@ -120,6 +155,8 @@ internal sealed class TerminalViewport : Component, ITextInputClient
             var absoluteRow = buffer.ViewportY + row;
             if (buffer.GetLine(absoluteRow) is not { } line)
                 continue;
+            var hits = _findBuffer == buffer && _find is { } find
+                ? find.HitsOnRow(absoluteRow) : ReadOnlySpan<SearchHit>.Empty;
             var columns = Math.Min(line.Length, terminal.Cols);
             for (var col = 0; col < columns;)
             {
@@ -127,6 +164,7 @@ internal sealed class TerminalViewport : Component, ITextInputClient
                 var width = Math.Max(1, cell.Width);
                 var attr = cell.Attributes;
                 var selected = terminal.Selection.IsCellSelected(col, absoluteRow);
+                var findMark = FindMark(hits, col, _findMatch?.MatchId ?? -1);
                 var cursor = terminal.CursorVisible && terminal.Cols > buffer.X && col == buffer.X && absoluteRow == buffer.BaseY + buffer.Y
                     && _surface.Current?.IsFocused == true;
                 run.Clear();
@@ -138,6 +176,7 @@ internal sealed class TerminalViewport : Component, ITextInputClient
                         var next = line[col + width];
                         if (next.Width != 1 || next.CodePoint >= 128 || !next.Attributes.Equals(attr)
                             || terminal.Selection.IsCellSelected(col + width, absoluteRow) != selected
+                            || FindMark(hits, col + width, _findMatch?.MatchId ?? -1) != findMark
                             || (col + width == buffer.X && absoluteRow == buffer.BaseY + buffer.Y))
                             break;
                         run.Append(next.IsEmpty() ? " " : next.Content);
@@ -152,6 +191,9 @@ internal sealed class TerminalViewport : Component, ITextInputClient
                     (fg, bg) = (bg, fg);
                 if (selected)
                     (fg, bg) = Session.IsDark ? (0x1e1e1e, 0xffffff) : (0xfafafa, 0x383a42);
+                else if (findMark != 0)
+                    (fg, bg) = findMark == 2 ? (0x241802, 0xffd36a)
+                        : Session.IsDark ? (0xffedc2, 0x654817) : (0x3d2e18, 0xfff0be);
                 if (cursor && terminal.Options.CursorStyle == CursorStyle.Block)
                     (fg, bg) = (baseBackground, terminal.Colors.Cursor);
                 if (bg != baseBackground)
@@ -217,10 +259,18 @@ internal sealed class TerminalViewport : Component, ITextInputClient
     {
         if (key.DefaultPrevented || key.IsComposing || _composition.Length > 0)
             return;
-        if (key.Modifiers == (Modifiers.Control | Modifiers.Shift) && key.Key.ToUpperInvariant() is "C" or "V")
+        if (OnFindShortcut(key))
+            return;
+        if (key.Key == "ContextMenu" || (key.PhysicalKey == PhysicalKey.F10 && key.Modifiers == Modifiers.Shift))
+            return; // Let the local context menu handle its keyboard gestures.
+        var controlShift = key.Modifiers == (Modifiers.Control | Modifiers.Shift);
+        var copy = key.PhysicalKey == PhysicalKey.KeyC && (controlShift
+            || key.Modifiers == Modifiers.Control && Session.Model.Selection.HasSelection);
+        if (copy || controlShift && key.PhysicalKey == PhysicalKey.KeyV)
         {
             key.PreventDefault();
-            _ = Clipboard(key.Key.Equals("C", StringComparison.OrdinalIgnoreCase));
+            if (!key.IsRepeat)
+                _ = Clipboard(copy);
             return;
         }
         if (!Session.AcceptsInput || key.Modifiers.HasFlag(Modifiers.Meta)
@@ -264,8 +314,9 @@ internal sealed class TerminalViewport : Component, ITextInputClient
         {
             if (copy)
             {
-                if (Session.Model.Selection.HasSelection)
-                    await clipboard.SetTextAsync(Session.Model.Selection.GetSelectionText());
+                var selected = Session.Model.Selection.GetSelectionText();
+                if (selected.Length > 0)
+                    await clipboard.SetTextAsync(selected);
                 return;
             }
             if (await clipboard.GetTextAsync().ConfigureAwait(false) is not { Length: > 0 and <= 262_144 } text)

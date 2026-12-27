@@ -4,6 +4,11 @@
 
 目标项目为 `src/ModernRemote.Windows/ModernRemote.Windows.csproj`，使用 .NET 11 和 AwAUI `0.3.16`。在 Windows 11 x64 上完成 Debug 构建与 NativeAOT 发布。
 
+### 终端查找与复制
+
+- Headless MCP 验证 `Ctrl+F`、终端右键菜单的键盘入口、中文和不区分大小写的查找、循环跳转、高亮、无匹配提示及 `Esc` 关闭。截图为 `artifacts/workspace-terminal-find-compact.png`、`artifacts/workspace-terminal-find-first-compact.png` 和 `artifacts/workspace-terminal-find-wide.png`。
+- Windows NativeAOT 桌面用独立 CMD 配置验证真实输出的查找和跳转。鼠标选中合成文字后，右键复制和 `Ctrl+C` 均写入预期文本。通过剪贴板格式副本恢复了测试前的内容。日志为 `artifacts/terminal-find-windows.log`。
+
 ### 启动时自动打开连接
 
 - Headless MCP 在紧凑和宽窗口检查了连接属性中的开关，并通过导出 JSON 核对默认关闭、保存开启、重新编辑和关闭。截图为 `artifacts/workspace-open-on-startup-compact.png` 和 `artifacts/workspace-open-on-startup-wide.png`。

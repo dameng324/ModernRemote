@@ -1,0 +1,25 @@
+@namespace ModernRemote.Workspace
+
+<div class="terminal-find-bar flex shrink-0 items-center gap-1.5 px-2 py-1.5" role="group" aria-label="终端查找" @onkeydown="key => HandleKey?.Invoke(key)">
+    <input class="workspace-input terminal-find-query min-w-0 flex-1" @ref="SearchInput" value="@Query"
+        aria-label="终端搜索关键字" placeholder="查找终端输出" @oninput="e => Change?.Invoke(e.Value)" />
+    @if (Status.Length > 0)
+    {
+        <text class="terminal-find-status workspace-muted shrink-0 text-xs" role="status">@Status</text>
+    }
+    <AwAUI.UI.Button class="command terminal-find-previous shrink-0" Disabled="@(Query.Length == 0)"
+        @onclick="_ => Move?.Invoke(true)">上一个</AwAUI.UI.Button>
+    <AwAUI.UI.Button class="command terminal-find-next shrink-0" Disabled="@(Query.Length == 0)"
+        @onclick="_ => Move?.Invoke(false)">下一个</AwAUI.UI.Button>
+    <AwAUI.UI.Button class="command terminal-find-close shrink-0" @onclick="_ => Close?.Invoke()">关闭</AwAUI.UI.Button>
+</div>
+
+@code {
+    public string Query { get; set; } = "";
+    public string Status { get; set; } = "";
+    public Ref<Element> SearchInput { get; set; } = new();
+    public Action<string>? Change { get; set; }
+    public Action<bool>? Move { get; set; }
+    public Action? Close { get; set; }
+    public Action<KeyEvent>? HandleKey { get; set; }
+}

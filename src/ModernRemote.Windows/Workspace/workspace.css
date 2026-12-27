@@ -3,7 +3,7 @@
 @import "tailwindcss/utilities.css" layer(utilities) source(none);
 @source "./";
 
-.workspace, .aw-menu-flyout-content:has(.tree-menu-item) {
+.workspace, .aw-menu-flyout-content:has(.tree-menu-item), .aw-menu-content:has(.terminal-menu-item) {
     --canvas: #f5f7fa;
     --sidebar: #ffffff;
     --surface: #edf2f7;
@@ -18,7 +18,7 @@
     color: var(--ink);
 }
 
-.workspace[data-theme="dark"], .aw-menu-flyout-content:has(.tree-menu-dark) {
+.workspace[data-theme="dark"], .aw-menu-flyout-content:has(.tree-menu-dark), .aw-menu-content:has(.terminal-menu-dark) {
     --canvas: #11161e;
     --sidebar: #171e28;
     --surface: #1b2430;
@@ -29,6 +29,18 @@
     --accent-ink: #142b2a;
     --hover: #2b3948;
     --danger: #ff9f97;
+}
+
+.terminal-find-bar {
+    background: var(--sidebar);
+    border-bottom: 1px solid var(--border);
+}
+
+.aw-menu-content:has(.terminal-menu-item) {
+    --aw-control-hover: var(--hover);
+    background: var(--sidebar);
+    border-color: var(--border);
+    color: var(--ink);
 }
 
 .window-titlebar {
