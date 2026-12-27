@@ -134,11 +134,22 @@
 
 .command.add-menu-trigger {
     @apply h-8 w-8 px-0;
+    box-sizing: border-box;
+    min-height: 0;
+    max-height: 32px;
     color: var(--accent);
 }
 
+.session-menu {
+    @apply flex h-6 w-6 items-center justify-center;
+}
+
 .session-menu-trigger {
-    padding: 0;
+    @apply flex h-6 w-6 shrink-0 items-center justify-center rounded p-0;
+    box-sizing: border-box;
+    min-height: 0;
+    min-width: 0;
+    max-height: 24px;
     color: var(--muted);
 }
 
@@ -282,7 +293,27 @@
 .workspace-input {
     @apply h-8 min-w-0 px-2 py-0 text-[13px];
     background: var(--canvas);
+    box-sizing: border-box;
 }
+
+.choice-strip {
+    @apply flex flex-wrap items-center gap-1 rounded-md;
+}
+
+.choice-option {
+    @apply flex min-h-7 items-center rounded-md px-2.5 py-1 text-[13px];
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--muted);
+}
+
+.choice-option [part="indicator"] { display: none; }
+.choice-option:hover { background: var(--hover); color: var(--ink); }
+.choice-option[aria-checked="true"] { background: var(--sidebar); border-color: var(--accent); color: var(--ink); }
+.choice-option:focus-visible { outline: 1px solid var(--accent); outline-offset: 1px; }
+.rdp-advanced { background: var(--canvas); border: 1px solid var(--border); }
+.rdp-option-row { @apply flex flex-col gap-1; }
+.command.rdp-toggle { @apply self-start; }
 
 .workspace-input.workspace-multiline {
     @apply h-24 py-2;

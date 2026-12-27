@@ -25,7 +25,7 @@ public sealed partial class WorkspacePage
     private string _quickTerminal = "";
     private string _quickDirectory = "";
     private string _quickProtocol = "RDP";
-    private bool _choosingQuickProtocol;
+    private RdpPasswordPrompt? _rdpPrompt;
     private bool _quickDialog;
     private bool _full;
     private WindowState _beforeFullScreen;
@@ -42,8 +42,7 @@ public sealed partial class WorkspacePage
     {
         _window = window;
         _preview = preview;
-        _store = new(Environment.GetEnvironmentVariable("MODERNREMOTE_DATA_DIR")
-            ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ModernRemote"),
+        _store = new(DataDirectory,
             independent: true, upgrade: TerminalMigration.Upgrade);
         _credentials = preview ? new PreviewCredentials() : new WindowsCredentials(() => Owner);
         if (preview)
@@ -70,9 +69,14 @@ public sealed partial class WorkspacePage
         }
     }
 
+    internal static string DataDirectory => Environment.GetEnvironmentVariable("MODERNREMOTE_DATA_DIR")
+        ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ModernRemote");
+
+    internal WindowState? StateBeforeFullscreen => _full ? _beforeFullScreen : null;
+
     private nint Owner => _window.TryGetPlatformHandle()?.Handle ?? 0;
     private OpenSession? Active => _sessions.FirstOrDefault(session => session.Id == _active);
-    private bool DialogOpen => _draft is not null || _deletion is not null || _fileAction is not null || _importResult is not null || _settings || _quickDialog;
+    private bool DialogOpen => _rdpPrompt is not null || _draft is not null || _deletion is not null || _fileAction is not null || _importResult is not null || _settings || _quickDialog;
     internal bool SessionAuthenticationPending => _sessions.Any(tab => tab.Session.AuthenticationPending);
     private void Refresh() => _revision.Value++;
     internal void WindowChanged()
@@ -102,11 +106,10 @@ public sealed partial class WorkspacePage
         _data = data;
     }
 
-    private void Add(bool folder)
+    private void Add(bool folder, Guid? parent = null)
     {
-        var selected = _data.Entries.Find(entry => entry.Id == _selected);
         ResetPasswordAccess();
-        _draft = new(new(Guid.NewGuid(), selected?.Folder == true ? selected.Id : selected?.Parent, folder, ""));
+        _draft = new(new(Guid.NewGuid(), parent, folder, ""));
         _notice = "";
     }
 
@@ -150,15 +153,11 @@ public sealed partial class WorkspacePage
         _notice = "";
     }
 
-    private void ChooseParent(ConnectionDraft draft, Guid? id)
-    {
-        draft.Parent = id;
-        draft.ChoosingParent = false;
-        ResetPasswordAccess();
-    }
-
     private void CloseDialog()
     {
+        if (_rdpPrompt is { } login)
+            login.Password = "";
+        _rdpPrompt = null;
         _draft = null;
         _deletion = null;
         _fileAction = null;
@@ -512,7 +511,27 @@ public sealed partial class WorkspacePage
             _notice = "";
             return;
         }
-        var session = CreateSession(target);
+        if (PromptForRdpPassword(target, entryId, null, out var password))
+            return;
+        StartSession(target, entryId, password, null);
+    }
+
+    private void StartSession(ConnectionTarget target, Guid? entryId, string? password, OpenSession? replace)
+    {
+        var session = CreateSession(target, password);
+        if (replace is not null)
+        {
+            var index = _sessions.IndexOf(replace);
+            if (index < 0) { session.Dispose(); return; }
+            var reopened = replace with { Session = session };
+            _sessions[index] = reopened;
+            if (session is TerminalSession)
+                _sessionAfterMenu = (reopened, session.Focus);
+            replace.Session.Dispose();
+            EnterRequestedFullscreen(target);
+            _notice = "";
+            return;
+        }
         var tab = new OpenSession(Guid.NewGuid(), session, entryId);
         _sessions.Add(tab);
         _active = tab.Id;
@@ -522,7 +541,7 @@ public sealed partial class WorkspacePage
         _notice = "";
     }
 
-    private RemoteSession CreateSession(ConnectionTarget target)
+    private RemoteSession CreateSession(ConnectionTarget target, string? password)
     {
         if (!ConnectionTarget.Supports(target.Protocol))
             throw new ArgumentException($"当前版本尚未接入 {target.Protocol}。");
@@ -541,21 +560,13 @@ public sealed partial class WorkspacePage
             session.StateChanged += Refresh;
             return session;
         }
-        if (target.Host.Length == 0 || target.Host.StartsWith('-') || target.Host.Any(char.IsWhiteSpace))
-            throw new ArgumentException("请输入有效的主机地址。");
-        if (target.Protocol == "RDP" && target.GatewayMode != RdpGatewayMode.Never && target.Gateway.Length == 0)
-            throw new ArgumentException("已启用 RD Gateway，请在连接属性中填写网关地址。");
+        ValidateRdpEndpoint(target);
         if (_preview)
         {
             var preview = new PreviewSession(target);
             preview.Tick();
             return preview;
         }
-        string? password = null;
-        if (target.Credential is { } id)
-            password = _credentials.Read(id) ?? throw new InvalidOperationException("保存的凭据已不存在，请在连接属性中重新输入密码。");
-        if (password is null && target.RequiresPassword)
-            throw new InvalidOperationException("请在连接属性中重新输入密码。");
         string? gatewayPassword = null;
         if (target.GatewayMode != RdpGatewayMode.Never && target.GatewayAuthentication == RdpGatewayAuthentication.Separate)
         {
@@ -566,6 +577,14 @@ public sealed partial class WorkspacePage
                 throw new InvalidOperationException("请在连接属性中重新输入 RD Gateway 密码。");
         }
         return new RdpSession(Owner, target, password, gatewayPassword);
+    }
+
+    private static void ValidateRdpEndpoint(ConnectionTarget target)
+    {
+        if (target.Host.Length == 0 || target.Host.StartsWith('-') || target.Host.Any(char.IsWhiteSpace))
+            throw new ArgumentException("请输入有效的主机地址。");
+        if (target.GatewayMode != RdpGatewayMode.Never && target.Gateway.Length == 0)
+            throw new ArgumentException("已启用 RD Gateway，请在连接属性中填写网关地址。");
     }
 
     private static bool IsOpenSsh(TerminalLaunch launch)
@@ -639,7 +658,7 @@ public sealed partial class WorkspacePage
     private sealed class ConnectionDraft(ConnectionEntry entry)
     {
         internal ConnectionEntry Entry { get; } = entry;
-        internal Guid? Parent = entry.Parent;
+        internal Guid? Parent => Entry.Parent;
         internal string Name = entry.Name, Port = entry.Port?.ToString() ?? "", Password = "";
         internal string? Description = entry.Description, UserField = entry.UserField;
         internal string? Icon = entry.Icon;
@@ -663,10 +682,10 @@ public sealed partial class WorkspacePage
         internal bool? Clipboard = entry.RedirectClipboard, Drives = entry.RedirectDrives, Printers = entry.RedirectPrinters,
             Ports = entry.RedirectPorts, SmartCards = entry.RedirectSmartCards, Keys = entry.RedirectKeys;
         internal string? DriveLetters = entry.RedirectDriveLetters;
-        internal bool Advanced, ChoosingParent, EditingRdpLoadBalanceInfo, EditingRdpPerformance;
+        internal bool Advanced;
+        internal string RdpSection = "display";
         internal bool EditingMetadata;
         internal bool EditingIcon;
-        internal bool ChoosingProtocol;
         internal bool RememberPassword;
         internal PasswordChoice PasswordSource;
         internal string GatewayPassword = "";
@@ -680,9 +699,17 @@ public sealed partial class WorkspacePage
             if (Port.Length != 0 && ParsePort() is null)
                 throw new ArgumentException("端口必须为 1 到 65535。");
             if (DisplayMode == RdpDisplayMode.Fixed && RdpDisplay.FixedSize(DisplaySize) is null)
+            {
+                Advanced = true;
+                RdpSection = "display";
                 throw new ArgumentException("请输入有效的宽和高，如 1280×800。每边支持 200 至 8192 像素。");
+            }
             if (IdleMinutes is not null && RdpIdleTimeout.Parse(IdleMinutes) is null)
+            {
+                Advanced = true;
+                RdpSection = "connection";
                 throw new ArgumentException(InvalidRdpIdleMinutes);
+            }
             var entry = Preview();
             if (!entry.Folder && entry.Protocol == ConnectionTarget.TerminalProtocol)
             {
@@ -697,9 +724,17 @@ public sealed partial class WorkspacePage
                 entry = entry with { TerminalReview = null };
             }
             if (entry.RdpLoadBalanceInfo is { } token && !RdpRoutingToken.IsValid(token))
+            {
+                Advanced = true;
+                RdpSection = "connection";
                 throw new ArgumentException($"请输入单行 RDP 负载均衡令牌，最多 {RdpRoutingToken.MaxBytes} 个 UTF-8 字节。");
+            }
             if (DriveLetters is not null && entry.RedirectDriveLetters is null)
+            {
+                Advanced = true;
+                RdpSection = "devices";
                 throw new ArgumentException(InvalidRdpDriveLetters);
+            }
             if (entry.LoadCustomIcon && entry.Icon is { } custom && !ConnectionIcons.IsCustomLocation(custom))
                 throw new ArgumentException("请输入本地图片的完整路径或 HTTP / HTTPS 图片地址。");
             return entry;

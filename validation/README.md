@@ -4,6 +4,11 @@
 
 目标项目为 `src/ModernRemote.Windows/ModernRemote.Windows.csproj`，使用 .NET 11 和 AwAUI `0.3.16`。在 Windows 11 x64 上完成 Debug 构建与 NativeAOT 发布。
 
+### RDP 登录与工作区细节
+
+- Headless MCP 全量通过。复验全局新建落在根目录、目录菜单在本级新建、属性目录只读、协议单选、搜索框与加号等高、标签菜单高亮位于标签内。覆盖紧凑和宽窗口下的 RDP 四个分类，以及固定分辨率输入无效后保留字段供修改。截图见 `artifacts/workspace-rdp-display-compact.png`、`artifacts/workspace-rdp-performance-compact.png` 和 `artifacts/workspace-session-menu-compact.png`。
+- Windows x64 回环 xrdp 与 OpenSSH 套件验证无密码 RDP 打开时可取消，输入并记住后以 Windows 凭据引用保存，连接文件没有测试密码，登录与后续重连通过。SSH 保持在线，复验了拖动连接、RDP 标签菜单与远端组合键。关闭时保存最大化并重新打开，另用模拟屏幕变化的超大离屏坐标验证正常态工作区钳制。日志为 `artifacts/workspace-refinement-windows.log`。
+
 ### 通用终端可行性
 
 - 终端使用 XTerm.NET `3.0.6` 解析 VT，AwAUI `DrawingSurface` 绘制可见字符网格，Windows ConPTY 启动并托管进程。发布产物包含引擎的 MIT 许可及第三方通知。NativeAOT ZIP 与 Inno Setup 均构建通过。 [XTerm.NET 3.0.6](https://www.nuget.org/packages/XTerm.NET/3.0.6)

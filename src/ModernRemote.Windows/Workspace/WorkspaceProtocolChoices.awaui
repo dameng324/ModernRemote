@@ -1,11 +1,11 @@
 @namespace ModernRemote.Workspace
 @using ModernRemote.Storage
 
-<div class="dialog-actions protocol-choices" role="group" aria-label="选择连接协议">
+<div class="choice-strip protocol-choices" role="group" aria-label="选择连接协议">
     @foreach (var protocol in ConnectionTarget.SupportedProtocols)
     {
-        <AwAUI.UI.Button @key="@protocol" class="@ChoiceClass(protocol)" data-protocol="@protocol" aria-pressed="@(Selected == protocol ? "true" : "false")"
-            @onclick="_ => Choose?.Invoke(protocol)">@ConnectionTarget.ProtocolLabel(protocol)</AwAUI.UI.Button>
+        <AwAUI.Controls.RadioButton @key="@protocol" class="choice-option protocol-option" data-protocol="@protocol" IsChecked="@(Selected == protocol)"
+            IsCheckedChanged="@(selected => { if (selected) Choose?.Invoke(protocol); })">@ConnectionTarget.ProtocolLabel(protocol)</AwAUI.Controls.RadioButton>
     }
 </div>
 
@@ -13,5 +13,4 @@
     public string? Selected { get; set; }
     public Action<string?>? Choose { get; set; }
 
-    private string ChoiceClass(string? protocol) => Selected == protocol ? "command command-primary protocol-option" : "command protocol-option";
 }

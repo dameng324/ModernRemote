@@ -3,6 +3,7 @@ using AwAUI.Desktop;
 using AwAUI.Platform;
 using AwAUI.UI;
 using ModernRemote.Sessions;
+using ModernRemote.Storage;
 using ModernRemote.Workspace;
 
 namespace ModernRemote;
@@ -44,14 +45,16 @@ public sealed class ModernRemoteApplication : Application
             CornerPreference = WindowCornerPreference.Round,
         });
         var page = new WorkspacePage(window, preview);
+        var placement = preview ? null : new MainWindowPlacement(WorkspacePage.DataDirectory);
         window.Content = page;
         window.MinWidth = 680;
         window.MinHeight = 460;
-        window.StateChanged += _ => page.WindowChanged();
+        window.StateChanged += changed => { placement?.Observe(changed.WindowState); page.WindowChanged(); };
         if (!preview)
         {
             window.Opened += opened =>
             {
+                placement?.Restore(opened);
                 _ = page.StartAutomaticUpdateCheckAsync();
                 var hwnd = opened.TryGetPlatformHandle()?.Handle ?? 0;
                 _timer = (_, _, _, _) =>
@@ -85,6 +88,7 @@ public sealed class ModernRemoteApplication : Application
                 Native.KillTimer(handle.Handle, _timerId);
                 _timerId = 0;
             }
+            placement?.Save(window, page.StateBeforeFullscreen);
             page.Shutdown();
             icon.Dispose();
             return true;

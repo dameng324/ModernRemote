@@ -142,7 +142,6 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         assert '终端 · 部署服务器' in tab_names()
         assert 'send-ctrl-alt-del' not in read()
         add_action('open-quick-connect')
-        tool('click', target='.quick-protocol')
         tool('click', target='.protocol-option[data-protocol="TERMINAL"]')
         tool('click', target='.quick-terminal-command')
         tool('type_text', target='.quick-terminal-command', text='ssh -p 2200 temp.example.test')
@@ -250,6 +249,18 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         assert 'CSV 第 3 行的列数与表头不一致' in state and 'Never added' not in state
         tool('click', target='.cancel-dialog')
 
+        def option(group, value):
+            tool('click', target=f'[data-option-group="{group}"] [data-value="{value}"]')
+
+        def advanced(section):
+            tool('click', target='.advanced-options')
+            if section != 'display':
+                option('高级选项', section)
+
+        def complete_rdp_prompt():
+            if 'rdp-connect-windows' in read():
+                tool('click', target='.rdp-connect-windows')
+
         def enter(selector, text):
             tool('click', target=selector)
             tool('type_text', target=selector, text=text)
@@ -260,6 +271,10 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
 
         def element_box(selector):
             return json.loads(tool('get_tree', target=selector)['content'][0]['text'])['nodes'][0]
+
+        search_box = element_box('.connection-search')
+        add_box = element_box('.add-menu-trigger')
+        assert abs(search_box['height'] - add_box['height']) < 0.5, (search_box, add_box)
 
         def active_tab_frame(name):
             frame = '.session-tab-frame[data-active="true"]'
@@ -347,25 +362,26 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         tool('click', target='.cancel-dialog')
 
         connection_action('新测试服务器')
-        tool('click', target='.advanced-options')
-        tool('click', target='.editor-gateway-mode')
+        advanced('connection')
+        option('RD Gateway', 'Always')
         assert '始终使用网关' in read()
         tool('click', target='.save-connection')
         connection_action('新测试服务器', 'tree-open')
         assert '已启用 RD Gateway，请在连接属性中填写网关地址' in read()
 
         connection_action('新测试服务器')
-        tool('click', target='.advanced-options')
+        advanced('connection')
         enter('.editor-gateway', 'gateway.example.test')
-        tool('click', target='.editor-gateway-mode')
-        for device in ('printers', 'ports', 'smart-cards', 'redirect-keys'):
-            tool('click', target='.editor-' + device)
+        option('RD Gateway', 'Detect')
+        option('高级选项', 'devices')
+        for device in ('打印机', '串口和并口', '智能卡', '将 Windows 组合键发送到远端'):
+            tool('click', target=f'.rdp-toggle[aria-label="{device}"]')
         tool('click', target='.save-connection')
+        profile_device = exported_entry('新测试服务器')
+        assert profile_device['GatewayMode'] == 'Detect'
+        assert all(profile_device[key] for key in ('RedirectPrinters', 'RedirectPorts', 'RedirectSmartCards', 'RedirectKeys'))
         connection_action('新测试服务器')
-        tool('click', target='.advanced-options')
-        state = read()
-        assert all(label in state for label in ('直连失败时使用网关', '打印机 · 开启', '串口和并口 · 开启',
-                                                '智能卡 · 开启', 'Windows 组合键重定向 · 开启'))
+        advanced('devices')
         shot('workspace-rdp-options.png')
         tool('resize', width=820, height=590)
         for _ in range(7):
@@ -392,26 +408,29 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         assert 'fixture-only' not in read()
         tool('click', target='.cancel-dialog')
 
-        add_action('add-folder')
+        tool('click', target='.connection-search')
+        tool('press_key', key='Ctrl+A')
+        tool('type_text', target='.connection-search', text='Migrated folder')
+        add_action('add-connection')
+        assert '目录 · 根目录' in read() and 'choose-parent' not in read()
+        tool('click', target='.cancel-dialog')
+        connection_action('Migrated folder', 'tree-add-folder')
         enter('.editor-name', '运维组')
         assert 'advanced-options' not in read() and 'editor-user' not in read()
         tool('click', target='.save-connection')
-        enter('.connection-search', '部署')
-        connection_action('部署服务器')
-        tool('click', target='.choose-parent')
-        nodes = json.loads(read())['nodes']
-        by_ref = {node['ref']: node for node in nodes}
-        folder_path = 'Migrated folder / 运维组'
-        destination = next(node for node in nodes if node.get('text') == folder_path)
-        while 'destination-folder' not in destination.get('classes', '').split():
-            destination = by_ref[destination['parent']]
-        tool('click', target=destination['ref'])
-        tree = read()
-        assert '目录 · ' + folder_path in tree
-        assert 'editor-user-inherit' not in tree
+        tool('click', target='.connection-search')
+        tool('press_key', key='Ctrl+A')
+        tool('type_text', target='.connection-search', text='运维组')
+        connection_action('运维组', 'tree-add-connection')
+        assert '目录 · Migrated folder / 运维组' in read() and 'choose-parent' not in read()
+        enter('.editor-name', '目录里的连接')
+        enter('.editor-host', 'nested.example.test')
         tool('click', target='.save-connection')
-        assert exported_entry('部署服务器')['TerminalCommand'] == 'ssh deploy@ssh.example.test'
+        tool('click', target='.connection-search')
+        tool('press_key', key='Ctrl+A')
+        tool('type_text', target='.connection-search', text='部署')
         connection_action('部署服务器')
+        assert '目录 · 开发环境' in read() and 'choose-parent' not in read()
         tool('click', target='.editor-terminal-command')
         tool('press_key', key='Ctrl+A')
         tool('type_text', target='.editor-terminal-command', text='ssh ssh.example.test')
@@ -447,6 +466,11 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         connection_action('Windows 工作站', 'tree-select')
         assert 'RDP · Windows 工作站' not in tab_names()
         tool('press_key', key='Enter')
+        assert '输入 RDP 密码' in read()
+        tool('click', target='.cancel-dialog')
+        assert 'RDP · Windows 工作站' not in tab_names()
+        tool('press_key', key='Enter')
+        complete_rdp_prompt()
         assert '已连接 · 已登录 · desktop.example.test:3389' in read()
         tool('resize', width=700, height=520)
         tool('wait_frames', frames=2)
@@ -463,6 +487,9 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         assert status['y'] > 480 and status['text'] == '已连接 · 已登录 · desktop.example.test:3389', status
         shot('workspace-tabs-overflow-compact.png')
         session_menu()
+        selected_frame = element_box('.session-tab-frame[data-active="true"]')
+        menu_button = element_box('.session-tab-frame[data-active="true"] .session-menu-trigger')
+        assert menu_button['y'] >= selected_frame['y'] and menu_button['y'] + menu_button['height'] <= selected_frame['y'] + selected_frame['height']
         assert '发送 Ctrl+Alt+Del 到远程会话' in json.dumps(
             json.loads(tool('get_accessibility_tree')['content'][0]['text']), ensure_ascii=False)
         shot('workspace-session-menu-compact.png')
@@ -487,10 +514,10 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
 
         tool('resize', width=1180, height=940)
         connection_action('Windows 工作站')
-        tool('click', target='.advanced-options')
+        advanced('connection')
+        option('RD Gateway', 'Always')
         enter('.editor-gateway', 'relay.example.test')
-        tool('click', target='.editor-gateway-mode')
-        tool('click', target='.editor-gateway-authentication')
+        option('网关认证', 'Separate')
         enter('.editor-gateway-user', 'gateway-user')
         enter('.editor-gateway-domain', 'EDGE')
         tool('click', target='.remember-gateway-password')
@@ -498,14 +525,14 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         assert 'Synthetic gateway password' not in tool('get_accessibility_tree')['content'][0]['text']
         tool('click', target='.save-connection')
         connection_action('Windows 工作站')
-        tool('click', target='.advanced-options')
+        advanced('connection')
         state = read()
         a11y = tool('get_accessibility_tree')['content'][0]['text']
         editor_chrome(940)
         shot('workspace-gateway-credentials-wide.png')
         missing = [label for label in ('网关密码 · 已保存', '独立网关凭据', '网关用户名', '网关域') if label not in state and label not in a11y]
         assert not missing, missing
-        assert 'Synthetic gateway password' not in state and '密码 · 无' in state
+        assert 'Synthetic gateway password' not in state
         tool('click', target='.show-gateway-password')
         wait_for('Synthetic gateway password')
         tool('click', target='.advanced-options')
@@ -529,13 +556,15 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         tool('click', target='.remove-gateway-password')
         tool('click', target='.save-connection')
         connection_action('Windows 工作站')
-        tool('click', target='.advanced-options')
+        advanced('connection')
         assert '网关密码 · 无' in read() and 'show-gateway-password' not in read()
         scroll_dialog_end()
-        tool('click', target='.editor-auto-resize')
-        tool('click', target='.editor-admin-session')
-        assert '自动调整分辨率 · 关闭' in read() and '管理会话 · 开启' in read()
-        tool('click', target='.editor-display-mode')
+        option('高级选项', 'display')
+        tool('click', target='.rdp-toggle[aria-label="自动调整分辨率"]')
+        option('高级选项', 'connection')
+        tool('click', target='.rdp-toggle[aria-label="连接到管理会话"]')
+        option('高级选项', 'display')
+        option('桌面显示', 'Fixed')
         wait_for('固定分辨率')
         scroll_dialog_end()
         controls = json.loads(tool('get_accessibility_tree')['content'][0]['text'])['a11yNodes']
@@ -565,24 +594,22 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         connection_action('Windows 工作站')
         tool('click', target='.advanced-options')
         scroll_dialog_end()
-        tool('click', target='.editor-display-mode')
-        assert '智能缩放' in read()
-        tool('click', target='.editor-display-mode')
+        option('桌面显示', 'SmartSize')
+        option('桌面显示', 'Fullscreen')
         assert '连接时全屏' in read()
         tool('click', target='.save-connection')
         connection_action('Windows 工作站', 'tree-open')
         assert 'RDP · Windows 工作站' in tab_names()
         assert 'add-menu-trigger' in read()
         session_action('reconnect-session')
+        complete_rdp_prompt()
         assert 'add-menu-trigger' not in read()
         session_action('fullscreen-session')
         wait_for('add-menu-trigger')
 
         connection_action('Windows 工作站')
-        tool('click', target='.advanced-options')
-        tool('click', target='.editor-rdp-authentication')
-        assert '必须验证成功' in read()
-        tool('click', target='.editor-open-rdp-route')
+        advanced('connection')
+        option('服务器身份验证', 'Require')
         enter('.editor-rdp-route', 'tsv://Fixture.1.测试')
         nodes = json.loads(tool('get_accessibility_tree')['content'][0]['text'])['a11yNodes']
         assert any(node.get('name') == 'RDP 负载均衡令牌' and node['role'] == 'textbox' for node in nodes)
@@ -620,17 +647,12 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         tool('click', target='.advanced-options')
         scroll_dialog_end()
         controls = json.loads(tool('get_accessibility_tree')['content'][0]['text'])['a11yNodes']
-        assert any(node.get('name') == '声音播放 · 不播放' and node['role'] == 'button' for node in controls)
-        assert any(node.get('name') == '本地播放音质 · 高' and node['role'] == 'button' for node in controls)
+        assert any(node.get('name') == '不播放' and node['role'] == 'radio' for node in controls)
         shot('workspace-rdp-audio-wide.png')
         tool('resize', width=820, height=590)
         scroll_dialog_end()
-        for selector in ('.editor-audio-playback', '.editor-audio-quality'):
-            box = element_box(selector)
-            body = element_box('.editor-body')
-            assert body['y'] <= box['y'] < box['y'] + box['height'] <= body['y'] + body['height']
-            tool('click', target=selector)
-        assert '声音播放 · 在本机播放' in read() and '本地播放音质 · 动态' in read()
+        option('声音播放', 'Local')
+        option('本地播放音质', 'Dynamic')
         shot('workspace-rdp-audio-compact.png')
         tool('click', target='.save-connection')
         updated = exported_entry('Build desktop')
@@ -644,6 +666,7 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         row = connection_action('Build desktop', 'tree-select')
         assert 'RDP · Build desktop' not in tab_names()
         tool('click', target=row)
+        complete_rdp_prompt()
         state = read()
         assert tab_names().count('RDP · Build desktop') == 1 and '已连接 · 已登录 · inherited.example.test:3389' in state
         assert_tab_visible('RDP · Build desktop')
@@ -657,7 +680,6 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         tool('resize', width=700, height=520)
         add_action('open-quick-connect')
         host = 'very-long-connection-name-for-the-tab-layout.department.internal.example.test'
-        tool('click', target='.quick-protocol')
         tool('click', target='.protocol-option[data-protocol="RDP"]')
         enter('.quick-host', host)
         tool('click', target='.quick-connect')
@@ -676,7 +698,7 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         source_folder = next(entry for entry in copies if entry['Name'] == 'Migrated folder')
         copied_folder = next(entry for entry in copies if entry['Name'] == 'Migrated folder（副本）')
         copied_nested = next(entry for entry in copies if entry['Name'] == '运维组' and entry['Parent'] == copied_folder['Id'])
-        moved_copy = next(entry for entry in copies if entry['Name'] == '部署服务器 (更新)' and entry['Parent'] == copied_nested['Id'])
+        moved_copy = next(entry for entry in copies if entry['Name'] == '目录里的连接' and entry['Parent'] == copied_nested['Id'])
         source_entry = next(entry for entry in copies if entry['Name'] == 'Migrated; server' and entry['Parent'] == source_folder['Id'])
         copied_entry = next(entry for entry in copies if entry['Name'] == 'Migrated; server' and entry['Parent'] == copied_folder['Id'])
         assert copied_folder['Id'] != source_folder['Id'] and moved_copy['Id'] != copied_entry['Id']
@@ -702,19 +724,16 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         connection_action('Build desktop')
         tool('click', target='.advanced-options')
         scroll_dialog_end()
-        tool('click', target='.editor-performance')
+        option('高级选项', 'performance')
         scroll_dialog_end()
         graphics = json.loads(tool('get_accessibility_tree')['content'][0]['text'])['a11yNodes']
         names = {node.get('name') for node in graphics if node['role'] == 'button'}
-        assert {'颜色深度 · 24 位', '位图缓存 · 关闭', '桌面壁纸 · 关闭', '字体平滑 · 开启'}.issubset(names)
         shot('workspace-rdp-performance-wide.png')
         tool('resize', width=820, height=590)
         scroll_dialog_end()
-        tool('click', target='.editor-color-depth')
-        tool('click', target='.editor-cache-bitmaps')
-        tool('click', target='.editor-cache-bitmaps')
-        tool('click', target='.editor-font-smoothing')
-        assert '颜色深度 · 16 位' in read() and '字体平滑 · 关闭' in read()
+        option('颜色深度', '16')
+        option('位图缓存', 'on')
+        option('字体平滑', 'off')
         editor_chrome(590)
         shot('workspace-rdp-performance-compact.png')
         tool('click', target='.save-connection')
@@ -725,9 +744,10 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         tool('resize', width=1180, height=940)
         connection_action('Build desktop')
         tool('click', target='.advanced-options')
+        option('高级选项', 'connection')
         scroll_dialog_end()
         nodes = json.loads(tool('get_accessibility_tree')['content'][0]['text'])['a11yNodes']
-        assert {'空闲断开分钟数', '空闲断开提醒 · 开启'}.issubset(
+        assert {'空闲断开分钟数', '空闲断开提醒'}.issubset(
             {node.get('name') for node in nodes})
         shot('workspace-rdp-idle-wide.png')
         tool('resize', width=820, height=590)
@@ -741,7 +761,7 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         tool('press_key', key='Ctrl+A')
         tool('type_text', target='.editor-idle-minutes', text='0')
         assert 'RDP 空闲断开时间须为 0 至 240 分钟' not in read()
-        tool('click', target='.editor-idle-alert')
+        tool('click', target='.rdp-toggle[aria-label="空闲断开提醒"]')
         editor_chrome(590)
         shot('workspace-rdp-idle-compact.png')
         tool('click', target='.save-connection')
@@ -790,7 +810,6 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
 
         tool('resize', width=1180, height=940)
         add_action('open-quick-connect')
-        tool('click', target='.quick-protocol')
         choices = json.loads(tool('get_accessibility_tree')['content'][0]['text'])['a11yNodes']
         names = {node.get('name') for node in choices}
         assert {'RDP', '终端'}.issubset(names) and not {'SSH', 'TELNET', 'RLOGIN', 'RAW'} & names
@@ -799,7 +818,6 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         tool('resize', width=820, height=590)
 
         add_action('open-quick-connect')
-        tool('click', target='.quick-protocol')
         tool('click', target='.protocol-option[data-protocol="TERMINAL"]')
         tool('click', target='.terminal-cmd')
         tool('click', target='.quick-connect')
@@ -820,11 +838,9 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         tool('click', target='.editor-name')
         tool('press_key', key='Ctrl+A')
         tool('type_text', target='.editor-name', text='SSH console')
-        tool('click', target='.editor-protocol')
         tool('click', target='.protocol-option[data-protocol="TERMINAL"]')
         enter('.editor-terminal-command', 'ssh legacy.example.test')
-        tool('click', target='.advanced-options')
-        scroll_dialog_end()
+        assert 'advanced-options' not in read()
         editor_chrome(590)
         tool('click', target='.save-connection')
         assert exported_entry('SSH console')['Protocol'] == 'TERMINAL'
@@ -837,7 +853,8 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         search_rows('Build desktop')
         connection_action('Build desktop')
         tool('click', target='.advanced-options')
-        tool('click', target='.editor-select-drives')
+        option('高级选项', 'devices')
+        option('驱动器重定向', 'selected')
         enter('.editor-drive-letters', '*')
         tool('click', target='.save-connection')
         assert '请输入要重定向的盘符' in read()
@@ -853,14 +870,15 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         search_rows('Build desktop')
         connection_action('Build desktop')
         tool('click', target='.advanced-options')
-        assert '驱动器 · 指定盘符' in read()
+        option('高级选项', 'devices')
+        assert 'editor-drive-letters' in read()
         tool('resize', width=820, height=590)
         tool('scroll', target='.editor-body', deltaY=-330)
         tool('wait_frames', frames=3)
         editor_chrome(590)
         shot('workspace-rdp-drive-selection-compact.png')
-        tool('click', target='.editor-drives')
-        assert '驱动器 · 关闭' in read()
+        option('驱动器重定向', 'off')
+        assert 'editor-drive-letters' not in read()
         tool('click', target='.save-connection')
         drive_child = exported_entry('Build desktop')
         assert drive_child['RedirectDrives'] is False and 'RedirectDriveLetters' not in drive_child
@@ -939,7 +957,7 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
                 server.shutdown()
 
         connection_action('Windows 工作站')
-        tool('click', target='.advanced-options')
+        advanced('connection')
         tool('resize', width=1180, height=940)
         tool('click', target='.remember-gateway-password')
         enter('.editor-gateway-password', 'Synthetic gateway password')

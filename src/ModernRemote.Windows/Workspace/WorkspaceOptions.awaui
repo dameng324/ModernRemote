@@ -1,0 +1,19 @@
+@namespace ModernRemote.Workspace
+
+<div class="rdp-option-row">
+    <text class="field-label">@Label</text>
+    <div class="choice-strip" role="group" aria-label="@Label" data-option-group="@Label">
+        @foreach (var option in Options)
+        {
+            <AwAUI.Controls.RadioButton @key="@option.Value" class="choice-option" data-value="@option.Value" IsChecked="@(Selected == option.Value)"
+                IsCheckedChanged="@(selected => { if (selected) Change?.Invoke(option.Value); })">@option.Label</AwAUI.Controls.RadioButton>
+        }
+    </div>
+</div>
+
+@code {
+    public string Label { get; set; } = "";
+    public string? Selected { get; set; }
+    public IReadOnlyList<(string Value, string Label)> Options { get; set; } = [];
+    public Action<string>? Change { get; set; }
+}

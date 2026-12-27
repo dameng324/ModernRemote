@@ -1,0 +1,12 @@
+@namespace ModernRemote.Workspace
+
+<AwAUI.UI.Button class="command rdp-toggle" role="checkbox" aria-checked="@(Checked ? "true" : "false")" aria-label="@Label"
+    @onclick="_ => Change?.Invoke(!Checked)">
+    <text>@((Checked ? "☑ " : "☐ ") + Label)</text>
+</AwAUI.UI.Button>
+
+@code {
+    public string Label { get; set; } = "";
+    public bool Checked { get; set; }
+    public Action<bool>? Change { get; set; }
+}

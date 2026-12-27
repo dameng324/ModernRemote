@@ -153,7 +153,7 @@ internal sealed class TerminalViewport : Component, ITextInputClient
                 if (attr.IsInverse())
                     (fg, bg) = (bg, fg);
                 if (selected)
-                    (fg, bg) = (baseForeground, Dark ? 0x294961 : 0xc5e3f5);
+                    (fg, bg) = Dark ? (0x1e1e1e, 0xffffff) : (0xfafafa, 0x383a42);
                 if (cursor && terminal.Options.CursorStyle == CursorStyle.Block)
                     (fg, bg) = (baseBackground, terminal.Colors.Cursor);
                 if (bg != baseBackground)

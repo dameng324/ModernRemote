@@ -84,6 +84,7 @@ public static class PackageTestWindows
     [DllImport("user32.dll")] private static extern bool EnumDisplayMonitors(IntPtr dc, IntPtr clip, MonitorCallback action, IntPtr state);
     [DllImport("user32.dll")] private static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
     [DllImport("user32.dll")] private static extern IntPtr MonitorFromWindow(IntPtr window, uint flags);
+    [DllImport("user32.dll", EntryPoint = "GetMonitorInfoW")] private static extern bool GetMonitorInfo(IntPtr monitor, ref MonitorInfo info);
     [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr window);
     [DllImport("user32.dll")] private static extern bool GetGUIThreadInfo(uint thread, ref GuiThreadInfo info);
     [DllImport("user32.dll")] private static extern bool IsChild(IntPtr parent, IntPtr child);
@@ -93,6 +94,22 @@ public static class PackageTestWindows
     [DllImport("advapi32.dll")] private static extern void CredFree(IntPtr value);
     [StructLayout(LayoutKind.Sequential)] private struct Rect { public int Left, Top, Right, Bottom; }
     [StructLayout(LayoutKind.Sequential)] private struct Point { public int X, Y; }
+    [StructLayout(LayoutKind.Sequential)] private struct MonitorInfo { public int Size; public Rect Bounds, Work; public uint Flags; }
+
+    public static bool FitsMonitorWorkArea(IntPtr window)
+    {
+        var previous = SetThreadDpiAwarenessContext((IntPtr)(-4));
+        try
+        {
+            var monitor = MonitorFromWindow(window, 2);
+            var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
+            if (monitor == IntPtr.Zero || !GetMonitorInfo(monitor, ref info) || !GetWindowRect(window, out var rect)) return false;
+            const int resizeBorder = 16;
+            return rect.Left >= info.Work.Left - resizeBorder && rect.Top >= info.Work.Top - resizeBorder
+                && rect.Right <= info.Work.Right + resizeBorder && rect.Bottom <= info.Work.Bottom + resizeBorder;
+        }
+        finally { if (previous != IntPtr.Zero) SetThreadDpiAwarenessContext(previous); }
+    }
     [StructLayout(LayoutKind.Sequential)] private struct GuiThreadInfo
     {
         public int Size, Flags;
@@ -801,6 +818,33 @@ function Write-MemorySample([string]$stage) {
     Write-Output "METRIC $stage startup_ms=$($clock.ElapsedMilliseconds) app_working_MiB=$([Math]::Round($app.WorkingSet64 / 1MB,1))"
 }
 
+function Test-WindowPlacement {
+    $geometryPath = Join-Path $config 'window.json'
+    if (-not (Get-Content -LiteralPath $geometryPath -Raw | ConvertFrom-Json).Maximized) {
+        throw 'Closing the maximized window did not save that state.'
+    }
+    $placementApp = Start-Process -FilePath $executable -PassThru
+    try {
+        Wait-For { $placementApp.Refresh(); $placementApp.MainWindowHandle -ne 0 -and [PackageTestWindows]::IsZoomed($placementApp.MainWindowHandle) } 'the restored maximized window' 12
+        $caption = [Windows.Automation.AutomationElement]::FromHandle($placementApp.MainWindowHandle)
+        $close = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, '关闭窗口')
+        Wait-For { $caption.FindFirst('Descendants', $close) } 'the restored caption'
+        $caption.FindFirst('Descendants', $close).GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+        Wait-For { $placementApp.HasExited } 'the maximized fixture to close' 10
+    } finally {
+        if (-not $placementApp.HasExited) { $placementApp.Kill() }
+    }
+    Set-Content -LiteralPath $geometryPath -Encoding utf8 -Value '{"X":-50000,"Y":50000,"Width":30000,"Height":30000,"Maximized":false}'
+    $placementApp = Start-Process -FilePath $executable -PassThru
+    try {
+        Wait-For { $placementApp.Refresh(); $placementApp.MainWindowHandle -ne 0 -and [PackageTestWindows]::FitsMonitorWorkArea($placementApp.MainWindowHandle) } 'off-screen saved bounds to be clamped into the work area' 12
+        Write-Output 'PASS maximized state restored and stale off-screen window bounds clamped'
+    } finally {
+        if (-not $placementApp.HasExited) { $placementApp.Kill() }
+        Remove-Item -LiteralPath $geometryPath -ErrorAction SilentlyContinue
+    }
+}
+
 $image = 'modernremote-validation:bookworm'
 $fixture = "modernremote-test-$runId"
 $credential = [Guid]::NewGuid()
@@ -869,7 +913,7 @@ try {
         Entries = @(
             @{
                 Id = [Guid]::NewGuid(); Name = 'Fixture RDP'; Host = '127.0.0.1'; Port = $rdpPort; Protocol = 'RDP'
-                User = 'probe'; Credential = $credential; RedirectClipboard = $false; RdpLoadBalanceInfo = 'tsv://fixture'
+                User = 'probe'; RedirectClipboard = $false; RdpLoadBalanceInfo = 'tsv://fixture'
                 Description = "Loopback fixture`nInitial note"
                 RedirectDriveLetters = $driveLetter
                 RdpServerAuthentication = $rdpAuthentication; RdpPerformance = @{ ColorDepth = 24; CacheBitmaps = $false; Wallpaper = $false }
@@ -921,6 +965,27 @@ try {
         }
     }
     Invoke-TreeAction 'Fixture RDP' '打开'
+    Wait-For { Has-Label '输入 RDP 密码' } 'the password dialog for a saved RDP entry without credentials'
+    Invoke-Button '取消'
+    if ((Get-SessionCount) -ne 0 -or (Get-RdpCount) -ne 0) { throw 'Canceling the RDP password opened a session.' }
+    Invoke-TreeAction 'Fixture RDP' '打开'
+    Wait-For { Has-Label 'RDP 登录密码' } 'the password field'
+    $byName = [Windows.Automation.AutomationElement]::NameProperty
+    $passwordField = $root.FindFirst('Descendants', [Windows.Automation.PropertyCondition]::new($byName, 'RDP 登录密码'))
+    $passwordField.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue($fixturePassword)
+    $rememberLogin = $root.FindFirst('Descendants', [Windows.Automation.PropertyCondition]::new($byName, '记住密码'))
+    $toggleLogin = $null
+    if ($rememberLogin.TryGetCurrentPattern([Windows.Automation.TogglePattern]::Pattern, [ref]$toggleLogin)) { $toggleLogin.Toggle() }
+    else { $rememberLogin.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke() }
+    Invoke-Button '连接'
+    Wait-For {
+        $profileText = Get-Content -Raw -LiteralPath $settingsPath
+        $entry = ($profileText | ConvertFrom-Json).Entries | Where-Object Name -CEQ 'Fixture RDP'
+        $entry.Credential -and -not $profileText.Contains($fixturePassword)
+    } 'the saved credential reference without plaintext'
+    $storedLogin = (((Get-Content -Raw -LiteralPath $settingsPath | ConvertFrom-Json).Entries | Where-Object Name -CEQ 'Fixture RDP').Credential)
+    if (-not [PackageTestWindows]::CredentialExists("ModernRemote/$(([guid]$storedLogin).ToString('N'))")) { throw 'The RDP login credential was not stored.' }
+    Write-Output 'PASS RDP password prompt, cancel, and remember via Credential Manager'
     if ($RejectUntrustedRdp) {
         $rejection = 'You cannot proceed because authentication is required|因为需要身份验证|因为要求身份验证'
         Wait-For { Find-CertificateDialog $rejection } 'the Windows certificate rejection dialog'
@@ -1030,7 +1095,7 @@ try {
     $noteValue.SetValue($updatedNote)
     Invoke-Button '收起备注'
     Invoke-Button '高级选项'
-    Wait-For { Has-Label '收起高级选项' } 'the expanded editor'
+    Wait-For { Has-Label '返回基本设置' } 'the expanded editor'
     $windowBounds = [Windows.Automation.AutomationElement]::FromHandle($window).Current.BoundingRectangle
     foreach ($action in @('取消', '保存')) {
         $button = Find-Buttons $action | Select-Object -First 1
@@ -1054,7 +1119,9 @@ try {
         throw 'Could not drag the saved SSH connection.'
     }
     Wait-For {
-        $entries = (Get-Content -LiteralPath $settingsPath -Raw | ConvertFrom-Json).Entries
+        try { $entries = (Get-Content -LiteralPath $settingsPath -Raw | ConvertFrom-Json).Entries }
+        catch [System.IO.IOException] { return $false }
+        catch [System.Management.Automation.ItemNotFoundException] { return $false }
         $moved = $entries | Where-Object Name -CEQ 'Fixture SSH'
         $folder = $entries | Where-Object Id -eq $moveFolder
         $moved.Parent -eq $moveFolder -and -not $folder.Collapsed -and (Has-Label 'Fixture SSH · 终端已打开')
@@ -1131,6 +1198,8 @@ try {
     if ($VerifyRdpDisplay) { Test-RdpDisplayUpdate }
 
     Invoke-TreeAction 'Refused RDP' '打开'
+    Wait-For { Has-Label '输入 RDP 密码' } 'the refused RDP password dialog'
+    Invoke-Button '使用 Windows 登录'
     Wait-For { Has-Label "127.0.0.1:$refusedPort · 连接失败" } 'connection failure against a closed loopback port'
     Wait-For { Has-Label 'RDP 连接已断开（' } 'the failed session diagnostics'
     Invoke-SessionAction 'RDP · Refused RDP' '关闭会话'
@@ -1162,9 +1231,12 @@ try {
         Wait-For { (Has-Label "127.0.0.1:$rdpPort · 空闲断开") -and (Has-Label 'RDP 会话已空闲 1 分钟') } 'the closed RDP tab and its idle reason'
         Write-Output 'PASS background RDP idle timeout, server disconnect, tab details, and uninterrupted SSH'
     }
+    Invoke-Button '最大化'
+    Wait-For { [PackageTestWindows]::IsZoomed($window) } 'the maximized window before exit'
     Invoke-Button '关闭窗口'
     Wait-For { $app.HasExited -and $ssh.HasExited } 'ModernRemote and OpenSSH to exit'
     Write-Output 'PASS refused RDP, disconnect and reconnect, independent tab close and process cleanup'
+    Test-WindowPlacement
     if ($VerifyTerminalCrashCleanup) { Test-TerminalCrashCleanup }
 } catch {
     if ($started) {
@@ -1183,6 +1255,7 @@ try {
     if ($ssh -and -not $ssh.HasExited) { Stop-Process -Id $ssh.Id -ErrorAction SilentlyContinue }
     if ($secondSsh -and -not $secondSsh.HasExited) { Stop-Process -Id $secondSsh.Id -ErrorAction SilentlyContinue }
     if ($saved) { & cmdkey.exe "/delete:$credentialName" | Out-Null }
+    if ($storedLogin) { & cmdkey.exe "/delete:ModernRemote/$(([guid]$storedLogin).ToString('N'))" | Out-Null }
     if ($identity) { Remove-Item -LiteralPath $identity -ErrorAction SilentlyContinue }
     if ($started) { & docker stop $fixture | Out-Null }
     if ($driveMounted) { & subst.exe "${driveLetter}:" /D | Out-Null }

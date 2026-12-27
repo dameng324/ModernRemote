@@ -312,14 +312,8 @@ public sealed partial class WorkspacePage
             target = ConnectionStore.ResolveDirect(saved);
         }
 
-        var replacement = CreateSession(target);
-        var reopened = tab with { Session = replacement };
-        _sessions[index] = reopened;
-        if (replacement is TerminalSession)
-            _sessionAfterMenu = (reopened, replacement.Focus);
-        tab.Session.Dispose();
-        EnterRequestedFullscreen(target);
-        _notice = "";
+        if (!PromptForRdpPassword(target, tab.EntryId, tab, out var password))
+            StartSession(target, tab.EntryId, password, tab);
     }
 
     private void SendCtrlAltDelete(OpenSession tab)
@@ -371,14 +365,8 @@ public sealed partial class WorkspacePage
     private void OpenQuickDialog()
     {
         _quickDialog = true;
-        _choosingQuickProtocol = false;
         _notice = "";
     }
-
-    private IEnumerable<(Guid Id, string Path)> AvailableParents(ConnectionDraft draft) => _data.Entries
-        .Where(folder => folder.Folder && !_data.Entries.Lineage(folder).Any(item => item.Id == draft.Entry.Id))
-        .Select(folder => (folder.Id, Path: _data.Entries.FolderPath(folder.Id)))
-        .OrderBy(folder => folder.Path, StringComparer.CurrentCulture);
 
     private EditorDescription DescribeEditor(ConnectionDraft draft)
     {
@@ -388,26 +376,8 @@ public sealed partial class WorkspacePage
         var effective = ConnectionStore.ResolveDirect(entry);
         var passwordStatus = effective.RequiresPassword ? "需重新输入" : effective.Credential.HasValue ? "已保存" : "无";
         var gatewayPasswordStatus = effective.GatewayRequiresPassword ? "需重新输入" : effective.GatewayCredential.HasValue ? "已保存" : "无";
-        var drives = draft.DriveLetters is not null ? "指定盘符" : Flag(effective.RedirectDrives);
-        RdpPerformanceEditor? performance = null;
-        if (draft.EditingRdpPerformance)
-        {
-            var settings = effective.RdpPerformance;
-            string PerformanceFlag(bool? value) => value is { } enabled ? Flag(enabled) : "由 Windows 决定";
-            performance = new(settings.ColorDepth is { } bits ? $"{bits} 位" : "由 Windows 决定",
-                PerformanceFlag(settings.CacheBitmaps), PerformanceFlag(settings.Wallpaper),
-                PerformanceFlag(settings.Themes), PerformanceFlag(settings.FontSmoothing), PerformanceFlag(settings.DesktopComposition));
-        }
-
         return new(effective, known, title, $"目录 · {_data.Entries.FolderPath(draft.Parent)}", $"密码 · {passwordStatus}",
-            ServerAuthenticationLabel(effective.RdpServerAuthentication), GatewayModeLabel(effective.GatewayMode),
-            GatewayAuthenticationLabel(effective.GatewayAuthentication), $"网关密码 · {gatewayPasswordStatus}",
-            DisplayModeLabel(effective.RdpDisplay.Mode), $"自动调整分辨率 · {Flag(effective.RdpAutomaticResize)}",
-            $"管理会话 · {Flag(effective.RdpAdminSession)}", $"声音播放 · {AudioPlaybackLabel(effective.RdpAudioPlayback)}",
-            $"本地播放音质 · {AudioQualityLabel(effective.RdpAudioQuality)}", performance,
-            $"空闲断开提醒 · {Flag(effective.RdpAlertOnIdle)}", $"剪贴板 · {Flag(effective.RedirectClipboard)}",
-            $"驱动器 · {drives}", $"打印机 · {Flag(effective.RedirectPrinters)}", $"串口和并口 · {Flag(effective.RedirectPorts)}",
-            $"智能卡 · {Flag(effective.RedirectSmartCards)}", $"Windows 组合键重定向 · {Flag(effective.RedirectKeys)}");
+            $"网关密码 · {gatewayPasswordStatus}");
     }
 
     private static string GatewayModeLabel(RdpGatewayMode mode) => mode switch
@@ -423,16 +393,6 @@ public sealed partial class WorkspacePage
         RdpDisplayMode.SmartSize => "智能缩放",
         RdpDisplayMode.Fullscreen => "连接时全屏",
         _ => "随窗口",
-    };
-
-    private static int? NextColorDepth(int? depth) => depth switch
-    {
-        32 => 24,
-        24 => 16,
-        16 => 15,
-        15 => 8,
-        8 => null,
-        _ => 32,
     };
 
     private static string ServerAuthenticationLabel(RdpServerAuthentication mode)
@@ -452,52 +412,6 @@ public sealed partial class WorkspacePage
         _ => "动态",
     };
 
-    private static RdpAudioPlayback? NextAudioPlayback(RdpAudioPlayback? playback) => playback switch
-    {
-        RdpAudioPlayback.Local => RdpAudioPlayback.Remote,
-        RdpAudioPlayback.Remote => RdpAudioPlayback.Disabled,
-        RdpAudioPlayback.Disabled => RdpAudioPlayback.Local,
-        _ => RdpAudioPlayback.Local,
-    };
-
-    private static RdpAudioQuality? NextAudioQuality(RdpAudioQuality? quality) => quality switch
-    {
-        RdpAudioQuality.Dynamic => RdpAudioQuality.Medium,
-        RdpAudioQuality.Medium => RdpAudioQuality.High,
-        RdpAudioQuality.High => RdpAudioQuality.Dynamic,
-        _ => RdpAudioQuality.Dynamic,
-    };
-
-    private static RdpServerAuthentication? NextServerAuthentication(RdpServerAuthentication? value) => value switch
-    {
-        RdpServerAuthentication.Require => RdpServerAuthentication.Warn,
-        RdpServerAuthentication.Warn => RdpServerAuthentication.Require,
-        _ => RdpServerAuthentication.Require,
-    };
-
-    private static void CycleDisplayMode(ConnectionDraft draft) => draft.DisplayMode = (draft.DisplayMode ?? RdpDisplayMode.FitToWindow) switch
-    {
-        RdpDisplayMode.FitToWindow => RdpDisplayMode.Fixed,
-        RdpDisplayMode.Fixed => RdpDisplayMode.SmartSize,
-        RdpDisplayMode.SmartSize => RdpDisplayMode.Fullscreen,
-        RdpDisplayMode.Fullscreen => RdpDisplayMode.FitToWindow,
-        _ => RdpDisplayMode.FitToWindow,
-    };
-
-    private static RdpGatewayMode? NextGatewayMode(RdpGatewayMode? mode) => mode switch
-    {
-        RdpGatewayMode.Always => RdpGatewayMode.Detect,
-        RdpGatewayMode.Detect => RdpGatewayMode.Never,
-        RdpGatewayMode.Never => RdpGatewayMode.Always,
-        _ => RdpGatewayMode.Always,
-    };
-
-    private void CycleGatewayMode(ConnectionDraft draft)
-    {
-        draft.GatewayMode = NextGatewayMode(draft.GatewayMode ?? ConnectionStore.ResolveDirect(draft.Preview()).GatewayMode);
-        ResetPasswordAccess();
-    }
-
     private static string GatewayAuthenticationLabel(RdpGatewayAuthentication authentication) => authentication switch
     {
         RdpGatewayAuthentication.Separate => "独立网关凭据",
@@ -505,20 +419,6 @@ public sealed partial class WorkspacePage
         RdpGatewayAuthentication.SmartCard => "智能卡认证",
         _ => "由 Windows 提示",
     };
-
-    private void CycleGatewayAuthentication(ConnectionDraft draft)
-    {
-        draft.GatewayAuthentication = draft.GatewayAuthentication switch
-        {
-            RdpGatewayAuthentication.Separate => RdpGatewayAuthentication.SameAsHost,
-            RdpGatewayAuthentication.SameAsHost => RdpGatewayAuthentication.SmartCard,
-            RdpGatewayAuthentication.SmartCard => RdpGatewayAuthentication.Prompt,
-            _ => RdpGatewayAuthentication.Separate,
-        };
-        draft.RememberGatewayPassword = false;
-        draft.GatewayPassword = "";
-        ResetPasswordAccess();
-    }
 
     private void ToggleAdvancedOptions(ConnectionDraft draft)
     {
@@ -529,14 +429,12 @@ public sealed partial class WorkspacePage
     private void ChooseProtocol(ConnectionDraft draft, string? protocol)
     {
         draft.Protocol = protocol;
-        draft.ChoosingProtocol = false;
         ResetPasswordAccess();
     }
 
     private void ChooseQuickProtocol(string? protocol)
     {
         _quickProtocol = protocol ?? "RDP";
-        _choosingQuickProtocol = false;
     }
 
     private void ChangeIdleMinutes(ConnectionDraft draft, string? value)
@@ -547,23 +445,6 @@ public sealed partial class WorkspacePage
             _notice = "";
         if (corrected)
             Refresh();
-    }
-
-    private static string Flag(bool value) => value ? "开启" : "关闭";
-    private static bool? NextPerformanceFlag(bool? value) => value switch { true => false, false => null, _ => true };
-
-    private void CycleDriveRedirection(ConnectionDraft draft)
-    {
-        draft.Drives = draft.DriveLetters is null && !(draft.Drives ?? false);
-        draft.DriveLetters = null;
-        if (_notice == InvalidRdpDriveLetters)
-            _notice = "";
-    }
-
-    private static void SelectDriveLetters(ConnectionDraft draft)
-    {
-        draft.Drives = null;
-        draft.DriveLetters ??= "";
     }
 
     private void ChangeDriveLetters(ConnectionDraft draft, string value)
@@ -584,10 +465,6 @@ public sealed partial class WorkspacePage
     };
 
     private sealed record TreeRow(ConnectionEntry Entry, string Style, SvgDocument? Chevron, SvgDocument Icon, ImageSource? CustomIcon, bool Selected, string? Expanded);
-    private sealed record RdpPerformanceEditor(string ColorDepth, string CacheBitmaps, string Wallpaper,
-        string Themes, string FontSmoothing, string DesktopComposition);
     private sealed record EditorDescription(ConnectionTarget Effective, bool Known, string Title, string Location,
-        string PasswordLabel, string ServerAuthentication, string GatewayMode, string GatewayAuthentication, string GatewayPasswordLabel,
-        string DisplayMode, string AutomaticResize, string AdminSession, string AudioPlayback, string AudioQuality, RdpPerformanceEditor? Performance,
-        string AlertOnIdle, string Clipboard, string Drives, string Printers, string Ports, string SmartCards, string Keys);
+        string PasswordLabel, string GatewayPasswordLabel);
 }

@@ -95,9 +95,21 @@ internal sealed class TerminalSession : RemoteSession
         if (_dark == dark)
             return;
         _dark = dark;
-        Model.Colors.ApplyTheme(dark
-            ? new() { Foreground = "#e3ebf3", Background = "#11161e", Cursor = "#71ded1" }
-            : new() { Foreground = "#182738", Background = "#ffffff", Cursor = "#07695f", White = "#53677a", BrightWhite = "#24374a" });
+        Model.Colors.ApplyTheme(dark ? new()
+        {
+            Background = "#1E1E1E", Foreground = "#CCCCCC", Cursor = "#808080", Selection = "#FFFFFF",
+            Black = "#000000", Red = "#CD3131", Green = "#0DBC79", Yellow = "#E5E510",
+            Blue = "#2472C8", Magenta = "#BC3FBC", Cyan = "#11A8CD", White = "#E5E5E5",
+            BrightBlack = "#666666", BrightRed = "#F14C4C", BrightGreen = "#23D18B", BrightYellow = "#F5F543",
+            BrightBlue = "#3B8EEA", BrightMagenta = "#D670D6", BrightCyan = "#29B8DB", BrightWhite = "#E5E5E5",
+        } : new()
+        {
+            Background = "#FAFAFA", Foreground = "#383A42", Cursor = "#4F525D", Selection = "#383A42",
+            Black = "#383A42", Red = "#E45649", Green = "#50A14F", Yellow = "#C18301",
+            Blue = "#0184BC", Magenta = "#A626A4", Cyan = "#0997B3", White = "#FAFAFA",
+            BrightBlack = "#4F525D", BrightRed = "#DF6C75", BrightGreen = "#98C379", BrightYellow = "#E4C07A",
+            BrightBlue = "#61AFEF", BrightMagenta = "#C577DD", BrightCyan = "#56B5C1", BrightWhite = "#FFFFFF",
+        });
         Changed?.Invoke();
     }
 

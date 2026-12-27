@@ -48,6 +48,8 @@
 | 滚动与资源 | 每标签存独立网格和历史，按列宽使用 8 MiB 的文本、单元属性预算估算行容量，最多 10,000 行，达到容量后淘汰最旧内容。滚动回看时保持锚点，回到底部后跟随新输出。后台标签继续消费输出，只更新可见终端的绘制。 |
 | 尺寸、主题和焦点 | 按字体和 DPI 从视口计算列行数，仅在列行改变时请求 ConPTY 调整。切换主题、窗口缩放、双屏 DPI 和全屏时维持当前会话。终端和标签菜单由 AwAUI 一起绘制，打开菜单时继续显示终端。 |
 
+终端跟随工作区主题。深色使用 Dark+ 的前景、ANSI 16 色、光标和选区，背景为 `#1E1E1E`。浅色使用 One Half Light 的对应颜色，背景为 `#FAFAFA`。选区使用与背景明暗相反的文字以保留可读性。
+
 ## 架构与生命周期
 
 1. **Windows 进程和 PTY 托管**接收同一终端启动配置解析出的可执行文件路径、参数、工作目录及初始列行数。通过源生成 P/Invoke 创建 ConPTY、输入输出管道和进程，将子进程及其派生进程纳入会话专用的 Job Object。创建进程时显式配置标准句柄，使标准输入输出连接到 ConPTY，包括从重定向了标准输出的环境启动应用时。输入、输出和等待退出在 UI 线程之外处理。两条管道独立工作，输出使用有界缓冲，连续输出按帧合并更新。启动失败释放已分配的句柄。正常关闭、重新启动、退出应用和应用被强制结束都要清理旧进程，关闭 PTY 时保持输出排空直至退出或超时清理。 [创建 ConPTY 会话](https://learn.microsoft.com/en-us/windows/console/creating-a-pseudoconsole-session) · [Windows Terminal 的进程启动](https://github.com/microsoft/terminal/blob/main/src/cascadia/TerminalConnection/ConptyConnection.cpp) · [Windows Job Object](https://learn.microsoft.com/en-us/windows/win32/procthread/job-objects)
