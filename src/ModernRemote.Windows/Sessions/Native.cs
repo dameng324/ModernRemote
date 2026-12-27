@@ -389,6 +389,10 @@ internal static class Native
     [DllImport("user32.dll")]
     internal static extern nint GetFocus();
     [DllImport("user32.dll")]
+    internal static extern nint GetForegroundWindow();
+    [DllImport("user32.dll")]
+    internal static extern bool IsChild(nint parent, nint child);
+    [DllImport("user32.dll")]
     internal static extern uint GetWindowThreadProcessId(nint window, out uint processId);
     [DllImport("user32.dll")]
     internal static extern bool AttachThreadInput(uint fromThread, uint toThread, bool attach);

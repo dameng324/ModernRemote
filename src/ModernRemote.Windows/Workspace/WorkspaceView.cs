@@ -23,13 +23,38 @@ public sealed partial class WorkspacePage
     protected override void OnMount()
     {
         if (Root is { } root)
+        {
             root.LayoutCompleted += RevealActiveSessionTab;
+            root.FocusManager.FocusChanged += OnWorkspaceFocusChanged;
+        }
     }
 
     protected override void OnUnmount()
     {
         if (Root is { } root)
+        {
             root.LayoutCompleted -= RevealActiveSessionTab;
+            root.FocusManager.FocusChanged -= OnWorkspaceFocusChanged;
+        }
+    }
+
+    private void OnWorkspaceFocusChanged(FocusChangedEventArgs args)
+    {
+        // Closing a tab menu can restore focus to its trigger after the explicit RDP focus action.
+        if (args.Origin != FocusOrigin.Programmatic || args.NewFocus is InputElement)
+            ReclaimLocalKeyboardFocus(args.NewFocus);
+    }
+
+    private void ReclaimLocalKeyboardFocus(Element? target)
+    {
+        if (target is null or NativeViewHostElement)
+            return;
+
+        foreach (var tab in _sessions)
+        {
+            if (tab.Session is WindowsSession native && native.ReturnKeyboardFocusToOwner())
+                return;
+        }
     }
 
     private string SidebarWidthStyle => $"width: {_data.SidebarWidth}px";

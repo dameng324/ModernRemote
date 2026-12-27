@@ -19,12 +19,16 @@ namespace ModernRemote.Workspace;
 
 internal sealed partial class TerminalViewport : Component, ITextInputClient
 {
-    private const float Padding = 6, FontSize = 14;
+    private const float Padding = 6;
+    private const int MinimumFontSize = 8, MaximumFontSize = 32;
+    private const float PrecisionZoomStep = 48;
     private static readonly string[] Fonts = ["Cascadia Mono", "Consolas", "Microsoft YaHei UI", "Segoe UI Emoji"];
     private readonly Ref<Element> _surface = new();
     private TextInputRange _compositionSelection;
     private string _composition = "";
     private float _cellWidth = 8.4f, _cellHeight = 19;
+    private Rect _viewportBox;
+    private float _viewportScale = 1, _zoomDelta;
     private int _paintVersion;
     private long? _pointer;
     private MouseButton _remoteButton;
@@ -122,14 +126,17 @@ internal sealed partial class TerminalViewport : Component, ITextInputClient
     {
         if (box.Width <= Padding * 2 || box.Height <= Padding * 2)
             return;
+        _viewportBox = box;
+        _viewportScale = scale;
         if (_surface.Current is DrawingSurfaceElement { TextEngine: { } engine })
         {
-            var builder = engine.CreateParagraphBuilder(new ParagraphStyle { TextStyle = new TextStyle { FontFamilies = Fonts, FontSize = FontSize } });
+            var builder = engine.CreateParagraphBuilder(new ParagraphStyle { TextStyle = new TextStyle { FontFamilies = Fonts, FontSize = Session.FontSize } });
             builder.AddText("0000000000");
             var measurement = builder.Build();
             measurement.Layout(float.PositiveInfinity);
             _cellWidth = Math.Max(1, measurement.Width / 10);
-            _cellHeight = Math.Max(18, MathF.Ceiling(measurement.Height) + 2);
+            var minimumHeight = MathF.Ceiling(18f * Session.FontSize / TerminalSession.DefaultFontSize);
+            _cellHeight = Math.Max(minimumHeight, MathF.Ceiling(measurement.Height) + 2);
         }
         Session.Model.Options.CellWidthPixels = Math.Max(1, (int)MathF.Round(_cellWidth * scale));
         Session.Model.Options.CellHeightPixels = Math.Max(1, (int)MathF.Round(_cellHeight * scale));
@@ -227,13 +234,13 @@ internal sealed partial class TerminalViewport : Component, ITextInputClient
 
     private static Color ToColor(int rgb) => Color.FromRgb((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb);
 
-    private static void DrawText(DrawingSurfacePaintContext context, string text, float x, float y, Color color, AttributeData attributes, bool composition = false)
+    private void DrawText(DrawingSurfacePaintContext context, string text, float x, float y, Color color, AttributeData attributes, bool composition = false)
     {
         var decorations = (composition || attributes.IsUnderline() ? TextDecorationLine.Underline : TextDecorationLine.None)
             | (attributes.IsStrikethrough() ? TextDecorationLine.LineThrough : TextDecorationLine.None);
         var style = new TextStyle
         {
-            FontFamilies = Fonts, FontSize = FontSize,
+            FontFamilies = Fonts, FontSize = Session.FontSize,
             Color = attributes.IsDim() ? color.WithAlpha(0.65f) : color,
             FontWeight = attributes.IsBold() ? FontWeight.Bold : FontWeight.Normal,
             FontStyle = attributes.IsItalic() ? FontStyle.Italic : FontStyle.Normal,
@@ -421,6 +428,12 @@ internal sealed partial class TerminalViewport : Component, ITextInputClient
         if (delta == 0)
             return;
         wheel.PreventDefault();
+        if (wheel.Modifiers == Modifiers.Control && wheel.DeltaY != 0)
+        {
+            Zoom(wheel);
+            return;
+        }
+        _zoomDelta = 0;
         if (!wheel.Modifiers.HasFlag(Modifiers.Shift) && Session.Model.MouseTrackingMode != MouseTrackingMode.None)
         {
             var (x, y) = CellAt(wheel.Position);
@@ -435,6 +448,29 @@ internal sealed partial class TerminalViewport : Component, ITextInputClient
         else
             Session.Model.ScrollLines(Math.Sign(delta) * Math.Max(1, (int)(Math.Abs(delta) / _cellHeight)));
         Redraw();
+    }
+
+    private void Zoom(WheelEvent wheel)
+    {
+        if (wheel.MomentumPhase != ScrollPhase.None)
+            return;
+        var steps = Math.Sign(wheel.DeltaY);
+        if (wheel.IsPrecise)
+        {
+            if (Math.Sign(_zoomDelta) != steps)
+                _zoomDelta = 0;
+            _zoomDelta += wheel.DeltaY;
+            steps = (int)(_zoomDelta / PrecisionZoomStep);
+            _zoomDelta -= steps * PrecisionZoomStep;
+        }
+        else
+            _zoomDelta = 0;
+
+        var size = Math.Clamp(Session.FontSize - steps, MinimumFontSize, MaximumFontSize);
+        if (size == Session.FontSize)
+            return;
+        Session.FontSize = size;
+        OnSize(_viewportBox, _viewportScale);
     }
 
     TextInputOptions ITextInputClient.Options => new(autoCorrect: false) { IsReadOnly = !Session.AcceptsInput };

@@ -11,7 +11,8 @@ param(
     [switch]$VerifyRdpDisplay,
     [switch]$VerifySshFailure,
     [switch]$VerifyTerminalCrashCleanup,
-    [switch]$VerifyStartupConnections
+    [switch]$VerifyStartupConnections,
+    [switch]$VerifyTerminalZoom
 )
 
 $ErrorActionPreference = 'Stop'
@@ -77,6 +78,12 @@ public static class PackageTestWindows
     [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr window, out Rect rect);
     [DllImport("user32.dll")] private static extern bool ClientToScreen(IntPtr window, ref Point point);
     [DllImport("user32.dll")] private static extern bool ScreenToClient(IntPtr window, ref Point point);
+    [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr window);
+    [DllImport("user32.dll")] private static extern bool GetCursorPos(out Point point);
+    [DllImport("user32.dll")] private static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32.dll")] private static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
+    [DllImport("user32.dll")] private static extern void mouse_event(uint flags, uint x, uint y, uint data, UIntPtr extra);
     [DllImport("user32.dll")] public static extern bool IsZoomed(IntPtr window);
     [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr window);
     [DllImport("user32.dll")] private static extern bool ShowWindowAsync(IntPtr window, int command);
@@ -157,6 +164,34 @@ public static class PackageTestWindows
         var name = new System.Text.StringBuilder(64);
         GetClassName(info.Focus, name, name.Capacity);
         return name.ToString() == "IHWindowClass" ? info.Focus : IntPtr.Zero;
+    }
+
+    public static IntPtr KeyboardFocus(IntPtr parent)
+    {
+        var info = new GuiThreadInfo { Size = Marshal.SizeOf<GuiThreadInfo>() };
+        return GetGUIThreadInfo(GetWindowThreadProcessId(parent, out _), ref info) ? info.Focus : IntPtr.Zero;
+    }
+
+    public static bool TypeBAtKeyboardFocus(IntPtr parent)
+    {
+        var focused = KeyboardFocus(parent);
+        if (focused != parent && !IsChild(parent, focused)) return false;
+        return PostMessageW(focused, 0x0100, (IntPtr)0x42, (IntPtr)0x00300001)
+            && PostMessageW(focused, 0x0101, (IntPtr)0x42, unchecked((IntPtr)(int)0xC0300001));
+    }
+
+    public static bool ControlWheel(IntPtr window, int x, int y, bool up)
+    {
+        if (GetForegroundWindow() != window && !SetForegroundWindow(window)) return false;
+        if (GetForegroundWindow() != window || !GetCursorPos(out var previous) || !SetCursorPos(x, y)) return false;
+        keybd_event(0x11, 0, 0, UIntPtr.Zero);
+        try { mouse_event(0x0800, 0, 0, unchecked((uint)(up ? 120 : -120)), UIntPtr.Zero); }
+        finally
+        {
+            keybd_event(0x11, 0, 2, UIntPtr.Zero);
+            if (GetCursorPos(out var current) && current.X == x && current.Y == y) SetCursorPos(previous.X, previous.Y);
+        }
+        return true;
     }
 
     public static bool SendFocusedRdpProbeKey(IntPtr parent)
@@ -668,6 +703,35 @@ function Get-RdpKeyEvents {
     $events | ForEach-Object { "$($_.Groups[1].Value)$($_.Groups[2].Value)" }
 }
 
+function Test-RdpLocalKeyboardFocus([string]$stage) {
+    Invoke-SessionAction 'RDP · Fixture RDP' '将焦点移入会话'
+    Wait-For { [PackageTestWindows]::FindFocusedRdpInput($window) -ne [IntPtr]::Zero } 'focus in the RDP input child'
+    $searchName = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, '搜索连接、主机或备注')
+    $search = [Windows.Automation.AutomationElement]::FromHandle($window).FindFirst('Descendants', $searchName)
+    $bounds = $search.Current.BoundingRectangle
+    if (-not [PackageTestWindows]::DoubleClick($window, [int]($bounds.Left + $bounds.Width / 2), [int]($bounds.Top + $bounds.Height / 2))) {
+        throw 'Could not click the local connection search.'
+    }
+    Wait-For {
+        ([Windows.Automation.AutomationElement]::FromHandle($window).FindFirst('Descendants', $searchName)).Current.HasKeyboardFocus
+    } 'AwAUI focus in local search'
+    if ([PackageTestWindows]::KeyboardFocus($window) -ne $window) {
+        throw "Local search has AwAUI focus, but the remote input child still owns Win32 focus: $([PackageTestWindows]::FindFocusedRdpInput($window))."
+    }
+    $start = @(Get-RdpKeyEvents).Count
+    if (-not [PackageTestWindows]::TypeBAtKeyboardFocus($window)) { throw 'Could not type at the focused window.' }
+    Wait-For {
+        $element = [Windows.Automation.AutomationElement]::FromHandle($window).FindFirst('Descendants', $searchName)
+        $element.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value -ieq 'b'
+    } 'normal keyboard messages reaching the local search'
+    $search = [Windows.Automation.AutomationElement]::FromHandle($window).FindFirst('Descendants', $searchName)
+    $search.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue('')
+    if (Get-RdpKeyEvents | Select-Object -Skip $start | Where-Object { $_ -match '^(?:Press|Release)56$' }) {
+        throw 'The local search keystroke also reached xrdp.'
+    }
+    Write-Output "PASS clicking local search reclaimed Win32 focus and the keystroke stayed local ($stage)"
+}
+
 function Test-RdpShortcut([string]$stage) {
     $shortcut = '发送 Ctrl+Alt+Del 到远程会话'
     if ($stage -eq 'initial') {
@@ -719,6 +783,8 @@ function Test-RdpShortcut([string]$stage) {
         return $false
     } "ordinary key press and release in the focused RDP session ($stage)" 10
     Write-Output "PASS the focused RDP input window forwarded an ordinary key to xorgxrdp ($stage)"
+
+    if ($stage -ne 'initial') { Test-RdpLocalKeyboardFocus $stage }
 
     if ($stage -eq 'initial') {
         Invoke-Button 'RDP · Fixture RDP的会话操作'
@@ -812,6 +878,38 @@ function Focus-Terminal([string]$tab) {
         $surface = [Windows.Automation.AutomationElement]::FromHandle($window).FindFirst('Descendants', $terminalSurface)
         $surface -and $surface.Current.HasKeyboardFocus
     } "the focused AwAUI terminal on $tab" 8
+}
+
+function Test-TerminalZoom {
+    function Read-Columns([string]$stage) {
+        $sizeFile = "zoom-$stage.txt"
+        if (-not [PackageTestWindows]::SendTerminalText($window, 0, "[Console]::WindowWidth | Set-Content $sizeFile`r")) {
+            throw 'Could not query the PowerShell console width.'
+        }
+        $path = Join-Path $work $sizeFile
+        Wait-For { (Test-Path -LiteralPath $path) -and ((Get-Item -LiteralPath $path).Length -gt 0) } "the console width $stage"
+        [int](Get-Content -LiteralPath $path -Raw)
+    }
+    function Scroll-Terminal([bool]$up) {
+        $condition = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, '终端画面')
+        $bounds = [Windows.Automation.AutomationElement]::FromHandle($window).FindFirst('Descendants', $condition).Current.BoundingRectangle
+        if (-not [PackageTestWindows]::ControlWheel($window, [int]($bounds.Left + $bounds.Width / 2), [int]($bounds.Top + $bounds.Height / 2), $up)) {
+            throw 'Could not send Ctrl+wheel to the foreground terminal fixture.'
+        }
+    }
+
+    $before = Read-Columns 'before'
+    Scroll-Terminal $true
+    $larger = Read-Columns 'in'
+    if ($larger -ge $before) { throw "Zoom in did not reduce the ConPTY column count ($before -> $larger)." }
+    Invoke-Button '终端 · Fixture SSH'
+    Invoke-Button '终端 · Fixture PowerShell'
+    Focus-Terminal '终端 · Fixture PowerShell'
+    if ((Read-Columns 'after-tab-switch') -ne $larger) { throw 'Switching tabs discarded the terminal font size.' }
+    Scroll-Terminal $false
+    $restored = Read-Columns 'out'
+    if ($restored -ne $before) { throw "Zoom out did not restore the original column count ($larger -> $restored; expected $before)." }
+    Write-Output "PASS Ctrl+wheel changed the live PowerShell columns ($before -> $larger -> $restored) and survived switching tabs"
 }
 
 function Write-MemorySample([string]$stage) {
@@ -1078,6 +1176,7 @@ try {
         Invoke-SessionAction 'RDP · Default RDP' '关闭会话'
     } else {
         Wait-ForFixtureRdpLogin 'the xrdp session' 1
+        if ($VerifyRdpKeyboard) { Test-RdpLocalKeyboardFocus 'first login' }
         Write-MemorySample 'rdp'
         if ($VerifyRdpDrives) { Test-RdpDriveRedirection 'initial' }
     }
@@ -1120,6 +1219,7 @@ try {
     Open-TreeConnection 'Fixture PowerShell'
     Wait-For { Has-Label 'Fixture PowerShell · 终端已打开' } 'the native PowerShell shell'
     Focus-Terminal '终端 · Fixture PowerShell'
+    if ($VerifyTerminalZoom) { Test-TerminalZoom }
     if (-not [PackageTestWindows]::SendTerminalText($window, 0, "'ok' | Set-Content powershell-proof.txt`rexit`r")) {
         throw 'Could not send commands to the native PowerShell shell.'
     }

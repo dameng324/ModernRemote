@@ -8,6 +8,7 @@ namespace ModernRemote.Sessions;
 
 internal sealed class TerminalSession : RemoteSession
 {
+    internal const int DefaultFontSize = 14;
     private TerminalLaunch? _launch;
     private ConPtyProcess? _process;
     private bool _disposed;
@@ -46,6 +47,7 @@ internal sealed class TerminalSession : RemoteSession
 
     internal override nint Handle => 0;
     internal Terminal Model { get; }
+    internal int FontSize { get; set; } = DefaultFontSize;
     internal bool AcceptsInput => Phase == SessionPhase.Terminal && !_disposed;
     internal bool HasView => FocusRequested is not null;
     internal event Action? Changed;

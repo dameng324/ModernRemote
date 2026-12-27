@@ -4,6 +4,12 @@
 
 目标项目为 `src/ModernRemote.Windows/ModernRemote.Windows.csproj`，使用 .NET 11 和 AwAUI `0.3.16`。在 Windows 11 x64 上完成 Debug 构建与 NativeAOT 发布。
 
+### RDP 焦点交还与终端字号
+
+- 用等同于已安装 preview.5 的 NativeAOT 包连接本地 xrdp。将焦点移入远程桌面后点击左侧搜索框，UI Automation 显示搜索框已获焦点，Win32 焦点仍在 ActiveX 输入子窗口。复现日志为 `artifacts/rdp-local-focus-baseline.log`。
+- 修复后通过 `Test-WindowsPackage.ps1 -ConfirmLoopbackCertificate -VerifyRdpKeyboard -VerifyTerminalZoom` 复验。连接期间点击搜索框，Win32 焦点交还给主窗口，测试字符显示在搜索框，xrdp 键盘记录中没有该按键。再次将焦点移入 RDP 后，普通键及 Ctrl+Alt+Del 正常抵达远端。
+- 在原生 PowerShell 标签上用 Windows 鼠标与 Ctrl 输入放大、缩小字体。通过 `[Console]::WindowWidth` 观察 ConPTY 从 107 列变为 100 列，缩小后恢复 107 列。切到 SSH 再切回 PowerShell 保留当前字号。
+
 ### 终端查找与复制
 
 - Headless MCP 验证 `Ctrl+F`、终端右键菜单的键盘入口、中文和不区分大小写的查找、循环跳转、高亮、无匹配提示及 `Esc` 关闭。截图为 `artifacts/workspace-terminal-find-compact.png`、`artifacts/workspace-terminal-find-first-compact.png` 和 `artifacts/workspace-terminal-find-wide.png`。

@@ -185,6 +185,20 @@ internal abstract class WindowsSession : RemoteSession
         finally { Native.AttachThreadInput(currentThread, targetThread, false); }
     }
 
+    internal bool ReturnKeyboardFocusToOwner()
+    {
+        if (_pane == 0 || Native.GetForegroundWindow() != OwnerWindow)
+            return false;
+
+        var focused = Native.GetFocus();
+        if (focused == 0 || (focused != _pane && !Native.IsChild(_pane, focused)))
+            return false;
+
+        // The ActiveX HWND can keep keyboard focus while AwAUI changes its logical focus.
+        Native.SetFocus(OwnerWindow);
+        return true;
+    }
+
     public override void Dispose()
     {
         _password = null;

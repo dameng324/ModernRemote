@@ -7,7 +7,7 @@
 @using ModernRemote.Updates
 
 <div class="workspace relative h-full w-full" data-theme="@(_data.Dark ? "dark" : "light")" data-revision="@_revision.Value" @onkeydown="OnWorkspaceKey"
-    @onpointermove="TrackTreeDrag" @onpointerup="FinishTreeDrag" @onpointercancel="CancelTreeDrag">
+    @onpointerdown="pointer => ReclaimLocalKeyboardFocus(pointer.Target)" @onpointermove="TrackTreeDrag" @onpointerup="FinishTreeDrag" @onpointercancel="CancelTreeDrag">
     <div class="workspace-frame flex h-full w-full flex-col">
         <div class="window-titlebar flex h-[35px] shrink-0 items-center gap-2 pl-3" data-window-region="caption">
             <div class="caption-mark flex h-[22px] w-[23px] items-center justify-center rounded font-bold"><text>&gt;_</text></div>
