@@ -6,9 +6,6 @@ namespace ModernRemote.Workspace;
 
 internal static class ConnectionIcons
 {
-    internal static readonly (string Id, string Label)[] Presets =
-        [("desktop", "桌面"), ("terminal", "终端"), ("server", "服务器"), ("network", "网络")];
-
     private const string Desktop = "<rect x='3' y='4' width='18' height='13' rx='2'/><path d='M8 21h8m-4-4v4'/>";
     private const string Terminal = "<rect x='3' y='4' width='18' height='16' rx='2'/><path d='m7 8 3 3-3 3m6 0h4'/>";
     private const string Server = "<rect x='3' y='3' width='18' height='7' rx='2'/><rect x='3' y='14' width='18' height='7' rx='2'/><path d='M7 6.5h.01m0 11h.01m4-11h6m-6 11h6'/>";
@@ -19,8 +16,29 @@ internal static class ConnectionIcons
     private static readonly SvgDocument TerminalDark = Draw(Terminal, "#71ded1");
     private static readonly SvgDocument DesktopIcon = Draw(Desktop);
     private static readonly SvgDocument TerminalIcon = Draw(Terminal);
-    private static readonly SvgDocument ServerIcon = Draw(Server);
-    private static readonly SvgDocument NetworkIcon = Draw(Network);
+    internal static readonly (string Id, string Label, SvgDocument Icon)[] Presets =
+    [
+        ("desktop", "桌面", DesktopIcon),
+        ("terminal", "终端", TerminalIcon),
+        ("server", "服务器", Draw(Server)),
+        ("network", "网络", Draw(Network)),
+        ("laptop", "笔记本", LoadLucide("laptop")),
+        ("cloud", "云主机", LoadLucide("cloud")),
+        ("database", "数据库", LoadLucide("database")),
+        ("storage", "存储", LoadLucide("hard-drive")),
+        ("cpu", "处理器", LoadLucide("cpu")),
+        ("router", "路由器", LoadLucide("router")),
+        ("wifi", "无线", LoadLucide("wifi")),
+        ("globe", "互联网", LoadLucide("globe")),
+        ("shield", "安全", LoadLucide("shield")),
+        ("key", "密钥", LoadLucide("key-round")),
+        ("container", "容器", LoadLucide("container")),
+        ("cluster", "集群", LoadLucide("boxes")),
+        ("code", "开发", LoadLucide("code")),
+        ("git", "版本库", LoadLucide("git-branch")),
+        ("activity", "监控", LoadLucide("activity")),
+        ("tool", "运维", LoadLucide("wrench")),
+    ];
 
     internal static bool IsPreset(string? value) => Presets.Any(preset => preset.Id == value);
 
@@ -31,17 +49,20 @@ internal static class ConnectionIcons
         || (value.Length >= 4 && char.IsAsciiLetter(value[0]) && value[1] == ':' && value[2] is '\\' or '/'
             && !value.AsSpan(2).Contains(':') && string.Equals(Path.GetPathRoot(value)?.TrimEnd('\\', '/'), value[..2], StringComparison.OrdinalIgnoreCase));
 
-    internal static SvgDocument Preset(string? id, bool folder, bool terminal) => folder ? LucideIcons.Folder : id switch
-    {
-        "desktop" => DesktopIcon,
-        "terminal" => TerminalIcon,
-        "server" => ServerIcon,
-        "network" => NetworkIcon,
-        _ => terminal ? TerminalIcon : DesktopIcon,
-    };
+    internal static SvgDocument Preset(string? id, bool folder, bool terminal) => folder ? LucideIcons.Folder
+        : Array.Find(Presets, preset => preset.Id == id).Icon ?? (terminal ? TerminalIcon : DesktopIcon);
 
     internal static ImageSource External(string source, bool terminal, bool dark) => new CustomIconSource(source,
         terminal ? dark ? TerminalDark : TerminalLight : dark ? DefaultDark : DefaultLight);
+
+    private static SvgDocument LoadLucide(string name)
+    {
+        var resource = $"ConnectionIcons.{name}.svg";
+        using var stream = typeof(ConnectionIcons).Assembly.GetManifestResourceStream(resource)
+            ?? throw new InvalidOperationException($"Missing embedded connection icon: {resource}");
+        using var reader = new StreamReader(stream);
+        return SvgDocument.Parse(reader.ReadToEnd());
+    }
 
     private static SvgDocument Draw(string paths, string stroke = "currentColor") => SvgDocument.Parse(
         $"<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' width='24' height='24' fill='none' stroke='{stroke}' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'>{paths}</svg>");

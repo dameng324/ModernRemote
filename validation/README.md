@@ -4,6 +4,10 @@
 
 目标项目为 `src/ModernRemote.Windows/ModernRemote.Windows.csproj`，使用 .NET 11 和 AwAUI `0.3.16`。在 Windows 11 x64 上完成 Debug 构建与 NativeAOT 发布。
 
+### 连接图标预设
+
+- Headless MCP 核对 20 个预设按 5 列、4 行排列。浅色窗口为 `820 × 590`，深色窗口为 `1180 × 940`。保存「数据库」后核对 JSON、连接树和再次编辑时的选中状态，并复验本地及 HTTP 自定义图片。截图为 `artifacts/workspace-icon-presets-compact.png` 和 `artifacts/workspace-icon-presets-wide.png`。
+
 ### Windows Terminal 配置导入与工作区细节
 
 - Headless MCP 在宽、窄窗口检查左下角导入窗口的三种来源。Windows Terminal 夹具带 UTF-8 BOM、注释和末尾逗号，验证了命令、起始目录、目录归组、跳过原因和首次打开前的命令确认。复验现有 XML、CSV 和 JSON 导入。截图为 `artifacts/workspace-import-sources-wide.png`、`artifacts/workspace-import-sources-compact.png` 和 `artifacts/workspace-terminal-import-result-compact.png`。

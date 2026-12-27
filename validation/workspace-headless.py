@@ -923,10 +923,23 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         search_rows('Windows 工作站')
         connection_action('Windows 工作站')
         tool('click', target='.editor-icon')
-        tool('click', target='.icon-preset[data-icon="server"]')
+        scroll_dialog_end()
+        presets = json.loads(tool('get_tree', target='.icon-presets')['content'][0]['text'])['nodes']
+        buttons = [node for node in presets if 'icon-preset' in node.get('classes', '').split()]
+        assert len(buttons) == 20 and len({round(button['y']) for button in buttons}) == 4
+        tool('click', target='.icon-preset[data-icon="database"]')
         shot('workspace-icon-presets-compact.png')
         tool('click', target='.save-connection')
-        assert exported_entry('Windows 工作站')['Icon'] == 'server'
+        assert exported_entry('Windows 工作站')['Icon'] == 'database'
+        tool('resize', width=1180, height=940)
+        tool('click', target='.toggle-theme')
+        connection_action('Windows 工作站')
+        tool('click', target='.editor-icon')
+        scroll_dialog_end()
+        shot('workspace-icon-presets-wide.png')
+        tool('click', target='.cancel-dialog')
+        tool('click', target='.toggle-theme')
+        tool('resize', width=820, height=590)
 
         custom_svg = b'<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><circle cx="12" cy="12" r="10" fill="#ec619b"/></svg>'
         icon_file = profile / 'fixture-icon.svg'

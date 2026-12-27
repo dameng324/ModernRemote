@@ -326,17 +326,22 @@
                             </div>
                             @if (draft.EditingIcon && !draft.Entry.Folder)
                             {
-                                <div class="flex flex-wrap gap-1.5">
-                                    <AwAUI.UI.Button class="command icon-preset" data-icon="auto" aria-pressed="@(draft.Icon is null ? "true" : "false")"
-                                        @onclick="_ => Perform(() => { draft.Icon = null; draft.LoadCustomIcon = false; })">随协议</AwAUI.UI.Button>
-                                    @foreach (var preset in ConnectionIcons.Presets)
-                                    {
-                                        <AwAUI.UI.Button @key="@preset.Id" class="command icon-preset gap-1" data-icon="@preset.Id" aria-pressed="@(draft.Icon == preset.Id ? "true" : "false")"
-                                            @onclick="_ => Perform(() => { draft.Icon = preset.Id; draft.LoadCustomIcon = false; })">
-                                            <AwAUI.UI.Svg Document="@(ConnectionIcons.Preset(preset.Id, false, false))" class="h-4 w-4" aria-hidden="true" />
-                                            <text>@preset.Label</text>
-                                        </AwAUI.UI.Button>
-                                    }
+                                <div class="flex flex-col gap-1.5" role="group" aria-label="连接图标预设">
+                                    <div class="flex items-center justify-between gap-2">
+                                        <text class="field-label">内置图标</text>
+                                        <AwAUI.UI.Button class="command icon-preset" data-icon="auto" aria-pressed="@(draft.Icon is null ? "true" : "false")"
+                                            @onclick="_ => Perform(() => { draft.Icon = null; draft.LoadCustomIcon = false; })">随协议</AwAUI.UI.Button>
+                                    </div>
+                                    <div class="icon-presets grid grid-cols-5 gap-1.5">
+                                        @foreach (var preset in ConnectionIcons.Presets)
+                                        {
+                                            <AwAUI.UI.Button @key="@preset.Id" class="command icon-preset gap-1" data-icon="@preset.Id" aria-pressed="@(draft.Icon == preset.Id ? "true" : "false")"
+                                                @onclick="_ => Perform(() => { draft.Icon = preset.Id; draft.LoadCustomIcon = false; })">
+                                                <AwAUI.UI.Svg Document="@preset.Icon" class="h-4 w-4 shrink-0" aria-hidden="true" />
+                                                <text>@preset.Label</text>
+                                            </AwAUI.UI.Button>
+                                        }
+                                    </div>
                                 </div>
                                 <WorkspaceField Selector="custom-icon" Label="自定义图片" Hint="本地完整路径或 HTTP / HTTPS 地址" Value="@(ConnectionIcons.IsPreset(draft.Icon) ? null : draft.Icon)"
                                     Change="@(value => { draft.Icon = value; draft.LoadCustomIcon = true; })" />

@@ -163,10 +163,6 @@
     outline-offset: -1px;
 }
 
-.icon-preset[aria-pressed="true"] {
-    border-color: var(--accent);
-}
-
 .session-state-dot {
     background: var(--muted);
 }
@@ -227,6 +223,15 @@
 }
 
 .command:hover, .command:active {
+    background: var(--hover);
+}
+
+.icon-presets .command.icon-preset {
+    @apply min-w-0 px-1;
+}
+
+.command.icon-preset[aria-pressed="true"] {
+    border-color: var(--accent);
     background: var(--hover);
 }
 
