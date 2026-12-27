@@ -666,6 +666,7 @@ public sealed partial class WorkspacePage
         }
         if (changed)
             Refresh();
+        AdvanceStartupConnections();
     }
 
     internal void Shutdown()
@@ -690,6 +691,7 @@ public sealed partial class WorkspacePage
         internal string? Description = entry.Description, UserField = entry.UserField;
         internal string? Icon = entry.Icon;
         internal bool LoadCustomIcon = entry.LoadCustomIcon;
+        internal bool OpenOnStartup = entry.OpenOnStartup;
         internal string? Protocol = entry.Protocol, Host = entry.Host, User = entry.User, Domain = entry.Domain,
             Gateway = entry.Gateway, SshHostKey = entry.SshHostKey, GatewayUser = entry.GatewayUser, GatewayDomain = entry.GatewayDomain;
         internal string? TerminalCommand = entry.TerminalCommand, TerminalWorkingDirectory = entry.TerminalWorkingDirectory;
@@ -773,6 +775,7 @@ public sealed partial class WorkspacePage
                 Description = Description, UserField = UserField,
                 Icon = Entry.Folder || string.IsNullOrWhiteSpace(Icon) ? null : Icon.Trim(),
                 LoadCustomIcon = !Entry.Folder && LoadCustomIcon && !string.IsNullOrWhiteSpace(Icon) && !ConnectionIcons.IsPreset(Icon),
+                OpenOnStartup = !Entry.Folder && OpenOnStartup,
                 User = User?.Trim(), Domain = Domain?.Trim(), Gateway = Gateway?.Trim(), GatewayMode = GatewayMode,
                 RdpDisplay = DisplayMode switch
                 {

@@ -105,6 +105,8 @@ internal sealed record ConnectionEntry(Guid Id, Guid? Parent, bool Folder, strin
     public string? Icon { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool LoadCustomIcon { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool OpenOnStartup { get; init; }
     public string? Protocol { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? TerminalCommand { get; init; }

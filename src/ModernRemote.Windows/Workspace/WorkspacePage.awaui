@@ -247,7 +247,13 @@
                             @if (!draft.Entry.Folder)
                             {
                                 <text class="field-label">协议</text>
-                                <WorkspaceProtocolChoices Selected="@editor.Effective.Protocol" Choose="@(protocol => Perform(() => ChooseProtocol(draft, protocol)))" />
+                                <div class="flex flex-wrap items-center justify-between gap-2">
+                                    <WorkspaceProtocolChoices Selected="@editor.Effective.Protocol" Choose="@(protocol => Perform(() => ChooseProtocol(draft, protocol)))" />
+                                    <AwAUI.UI.Button class="command editor-open-on-startup" role="checkbox" aria-label="启动时自动打开" aria-checked="@(draft.OpenOnStartup ? "true" : "false")"
+                                        @onclick="_ => Perform(() => draft.OpenOnStartup = !draft.OpenOnStartup)">
+                                        <text>@(draft.OpenOnStartup ? "☑ 启动时自动打开" : "☐ 启动时自动打开")</text>
+                                    </AwAUI.UI.Button>
+                                </div>
                                 @if (editor.Effective.IsTerminal)
                                 {
                                     <WorkspaceTerminalFields Prefix="editor" Command="@draft.TerminalCommand" Directory="@draft.TerminalWorkingDirectory"

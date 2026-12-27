@@ -10,13 +10,14 @@ param(
     [switch]$VerifyRdpDrives,
     [switch]$VerifyRdpDisplay,
     [switch]$VerifySshFailure,
-    [switch]$VerifyTerminalCrashCleanup
+    [switch]$VerifyTerminalCrashCleanup,
+    [switch]$VerifyStartupConnections
 )
 
 $ErrorActionPreference = 'Stop'
 if (-not $IsWindows) { throw 'Run the package test in a Windows desktop session with a local Linux Docker engine.' }
-if ($RejectUntrustedRdp -and ($VerifyRdpIdle -or $VerifyRdpKeyboard -or $VerifyRdpDrives -or $VerifyRdpDisplay)) {
-    throw 'The idle, keyboard, drive and display tests require a successful RDP login.'
+if ($RejectUntrustedRdp -and ($VerifyRdpIdle -or $VerifyRdpKeyboard -or $VerifyRdpDrives -or $VerifyRdpDisplay -or $VerifyStartupConnections)) {
+    throw 'These extra tests require a successful RDP login.'
 }
 if ($RejectUntrustedRdp -and $ConfirmLoopbackCertificate) { throw 'Choose either certificate rejection or verified one-time confirmation.' }
 $archive = (Resolve-Path -LiteralPath $Package).Path
@@ -845,6 +846,54 @@ function Test-WindowPlacement {
     }
 }
 
+function Test-StartupConnections {
+    $data = Get-Content -LiteralPath $settingsPath -Raw | ConvertFrom-Json -AsHashtable
+    $entries = @{}
+    foreach ($entry in $data.Entries) { $entries[$entry.Name] = $entry }
+    $autoOpen = @('Fixture CMD', 'Refused RDP', 'Fixture RDP', 'Fixture PowerShell')
+    $data.Entries = @(
+        foreach ($name in $autoOpen) {
+            $entries[$name].OpenOnStartup = $true
+            $entries[$name]
+        }
+        $entries['Fixture SSH']['Parent'] = $null
+        $entries['Fixture SSH']
+    )
+    $data | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath $settingsPath -Encoding utf8
+    $rdpBefore = Get-RdpCount
+    $sshBefore = Get-SshCount
+    $app = Start-Process -FilePath $executable -PassThru
+    try {
+        Wait-For { $app.Refresh(); $app.MainWindowHandle -ne 0 } 'the restarted workspace'
+        $window = $app.MainWindowHandle
+        Wait-For { (Has-Label '输入 RDP 密码') -and (Find-Buttons '终端 · Fixture CMD') } 'CMD and the startup RDP password prompt'
+        if ((Get-SessionCount) -ne 1) { throw 'The startup queue should pause at the RDP password prompt.' }
+        Invoke-Button '取消'
+        $warning = 'Do you want to connect|是否仍要连接|仍然连接'
+        Wait-For { (Find-CertificateDialog $warning) -or (Has-Label 'Fixture PowerShell · 终端已打开') } 'the next startup connections'
+        if ($dialog = Find-CertificateDialog $warning) { Confirm-FixtureCertificate $dialog $fixtureThumbprint }
+        Wait-For { (Has-Label 'Fixture PowerShell · 终端已打开') -and (Get-SessionCount) -eq 3 } 'the three opted-in sessions'
+        Invoke-Button 'RDP · Fixture RDP'
+        Wait-For { (Has-Label "127.0.0.1:$rdpPort · 已连接") -and (Get-RdpCount) -eq ($rdpBefore + 1) } 'the automatically opened RDP login'
+        if ((Find-Buttons 'RDP · Refused RDP') -or (Get-SshCount) -ne $sshBefore) { throw 'Canceled or disabled connections opened during startup.' }
+        Open-TreeConnection 'Fixture CMD'
+        Focus-Terminal '终端 · Fixture CMD'
+        $proof = Join-Path $work 'startup-proof.txt'
+        if (-not [PackageTestWindows]::SendTerminalText($window, 0, "echo startup>startup-proof.txt`rexit 0`r")) {
+            throw 'Could not send commands to the automatically opened CMD.'
+        }
+        Wait-For { (Test-Path -LiteralPath $proof) -and (Has-Label 'Fixture CMD · 终端已退出') } 'the original CMD accepting input after automatic tab switches'
+        if ((Get-SessionCount) -ne 3) { throw 'Manually opening a startup entry duplicated its tab.' }
+        Invoke-SessionAction '终端 · Fixture CMD' '关闭会话'
+        Wait-For { (Get-SessionCount) -eq 2 } 'the automatically opened tab to close normally'
+        Invoke-Button '关闭窗口'
+        Wait-For { $app.HasExited } 'the startup fixture to close'
+        Write-Output 'PASS startup CMD, PowerShell and saved RDP, canceling a password prompt, disabled SSH, and tab reuse'
+    } finally {
+        if (-not $app.HasExited) { $app.Kill() }
+    }
+}
+
 $image = 'modernremote-validation:bookworm'
 $fixture = "modernremote-test-$runId"
 $credential = [Guid]::NewGuid()
@@ -1239,6 +1288,7 @@ try {
     Write-Output 'PASS refused RDP, disconnect and reconnect, independent tab close and process cleanup'
     Test-WindowPlacement
     if ($VerifyTerminalCrashCleanup) { Test-TerminalCrashCleanup }
+    if ($VerifyStartupConnections) { Test-StartupConnections }
 } catch {
     if ($started) {
         & docker logs $fixture 2>&1 | Set-Content -LiteralPath (Join-Path $work 'servers.log') -Encoding utf8

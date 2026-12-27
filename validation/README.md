@@ -4,6 +4,11 @@
 
 目标项目为 `src/ModernRemote.Windows/ModernRemote.Windows.csproj`，使用 .NET 11 和 AwAUI `0.3.16`。在 Windows 11 x64 上完成 Debug 构建与 NativeAOT 发布。
 
+### 启动时自动打开连接
+
+- Headless MCP 在紧凑和宽窗口检查了连接属性中的开关，并通过导出 JSON 核对默认关闭、保存开启、重新编辑和关闭。截图为 `artifacts/workspace-open-on-startup-compact.png` 和 `artifacts/workspace-open-on-startup-wide.png`。
+- Windows NativeAOT 桌面用 `Test-WindowsPackage.ps1 -ConfirmLoopbackCertificate -VerifyStartupConnections` 复验。重启后自动启动 CMD、PowerShell 和已保存密码的回环 xrdp，未保存密码的 RDP 提示可取消，队列继续。关闭自动打开的标签后可正常退出，手动打开已有连接复用标签，未启用的 SSH 未登录。日志为 `artifacts/startup-connections-windows.log`。
+
 ### 连接图标预设
 
 - Headless MCP 核对 20 个预设按 5 列、4 行排列。浅色窗口为 `820 × 590`，深色窗口为 `1180 × 940`。保存「数据库」后核对 JSON、连接树和再次编辑时的选中状态，并复验本地及 HTTP 自定义图片。截图为 `artifacts/workspace-icon-presets-compact.png` 和 `artifacts/workspace-icon-presets-wide.png`。
