@@ -12,6 +12,7 @@ param(
     [switch]$VerifySshFailure,
     [switch]$VerifyTerminalCrashCleanup,
     [switch]$VerifyStartupConnections,
+    [switch]$VerifyTerminalClipboard,
     [switch]$VerifyTerminalZoom,
     [switch]$VerifyRdpMenuRendering,
     [switch]$VerifyTreeOrganization
@@ -228,6 +229,29 @@ public static class PackageTestWindows
                 && ClickAt(parent, (bounds.Left + bounds.Right) / 2, (bounds.Top + bounds.Bottom) / 2, false);
         }
         finally { if (previous != IntPtr.Zero) SetThreadDpiAwarenessContext(previous); }
+    }
+
+    [DllImport("user32.dll")] public static extern uint GetClipboardSequenceNumber();
+
+    public static bool TerminalShortcut(IntPtr window, byte key, bool control, bool shift)
+    {
+        if (GetForegroundWindow() != window && !SetForegroundWindow(window)) return false;
+        if (GetForegroundWindow() != window) return false;
+        if (control) keybd_event(0x11, 0, 0, UIntPtr.Zero);
+        if (shift) keybd_event(0x10, 0, 0, UIntPtr.Zero);
+        try
+        {
+            var scan = key == 0x2D ? (byte)0x52 : (byte)0;
+            var extended = key == 0x2D ? 1u : 0u;
+            keybd_event(key, scan, extended, UIntPtr.Zero);
+            keybd_event(key, scan, extended | 2u, UIntPtr.Zero);
+        }
+        finally
+        {
+            if (shift) keybd_event(0x10, 0, 2, UIntPtr.Zero);
+            if (control) keybd_event(0x11, 0, 2, UIntPtr.Zero);
+        }
+        return true;
     }
 
     public static bool SendFocusedRdpProbeKey(IntPtr parent)
@@ -1002,6 +1026,50 @@ function Focus-Terminal([string]$tab) {
     } "the focused AwAUI terminal on $tab" 8
 }
 
+function Test-TerminalClipboard([string]$pty) {
+    Add-Type -AssemblyName PresentationCore
+    $savedClipboard = [Windows.Clipboard]::GetDataObject()
+    $sequence = [PackageTestWindows]::GetClipboardSequenceNumber()
+    $surfaceName = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, '终端画面')
+    $surface = [Windows.Automation.AutomationElement]::FromHandle($window).FindFirst('Descendants', $surfaceName)
+    $bounds = $surface.Current.BoundingRectangle
+    try {
+        Focus-Terminal '终端 · Fixture SSH'
+        $sample = '粘贴 café ' + [char]::ConvertFromUtf32(0x20000)
+        foreach ($method in 'Ctrl+V', 'Ctrl+Shift+V', 'Shift+Insert', 'menu') {
+            $path = "/home/probe/clipboard-" + ($method -replace '\+', '-')
+            $reader = 'printf ''%s\n'' "$(tty)" > {0}; touch {0}.ready; IFS= read -r first; IFS= read -r second; printf ''%s\n%s'' "$first" "$second" >> {0}; touch {0}.done' -f $path
+            if (-not [PackageTestWindows]::SendTerminalText($window, 0, "$reader`r")) { throw 'Could not start the clipboard line reader.' }
+            Wait-For { Use-Docker exec $fixture sh -c 'if test -f "$1.ready"; then printf ready; fi' sh $path } "the $method clipboard reader"
+            if ([PackageTestWindows]::GetClipboardSequenceNumber() -ne $sequence) { throw 'The desktop clipboard changed during the test.' }
+            [Windows.Clipboard]::SetText("$sample`r`nsecond line")
+            $sequence = [PackageTestWindows]::GetClipboardSequenceNumber()
+            if ($method -eq 'menu') {
+                if (-not [PackageTestWindows]::RightClick($window, [int]($bounds.Left + 100), [int]($bounds.Top + 100))) {
+                    throw 'Could not open the terminal menu.'
+                }
+                Invoke-MenuItem '粘贴'
+            } else {
+                $key = if ($method -eq 'Shift+Insert') { 0x2D } else { 0x56 }
+                Wait-For { [PackageTestWindows]::TerminalShortcut($window, $key, $method -ne 'Shift+Insert', $method -ne 'Ctrl+V') } "the foreground terminal for $method" 5
+            }
+            Start-Sleep -Milliseconds 200
+            if (-not [PackageTestWindows]::SendTerminalEnter($window, 0)) { throw 'Could not submit the pasted text.' }
+            Wait-For { Use-Docker exec $fixture sh -c 'if test -f "$1.done"; then printf ready; fi' sh $path } "complete multiline input via $method" 9
+            $actual = ((Use-Docker exec $fixture od -An -v -tx1 $path) -join '') -replace '\s', ''
+            $expected = [Convert]::ToHexString([Text.Encoding]::UTF8.GetBytes("$pty`n$sample`nsecond line"))
+            if ($actual -ne $expected) { throw "Unexpected Unicode or line endings via $method." }
+            Write-Output "PASS $method pasted exact multiline Unicode into the OpenSSH session"
+        }
+
+    } finally {
+        if ([PackageTestWindows]::GetClipboardSequenceNumber() -eq $sequence) {
+            if ($savedClipboard) { [Windows.Clipboard]::SetDataObject($savedClipboard, $true) }
+            else { [Windows.Clipboard]::Clear() }
+        }
+    }
+}
+
 function Test-TerminalZoom {
     function Read-Columns([string]$stage) {
         $sizeFile = "zoom-$stage.txt"
@@ -1389,6 +1457,7 @@ try {
     Wait-For { (Has-Label 'Fixture SSH · 终端已打开') } 'the visible embedded terminal'
     $initialPty = Get-SshPtys | Select-Object -First 1
     Test-TerminalText $ssh $initialPty 'initial'
+    if ($VerifyTerminalClipboard) { Test-TerminalClipboard $initialPty }
     if ($VerifySshFailure) {
         Test-SshFailure 'Refused SSH'
         Test-SshFailure 'Rejected SSH'

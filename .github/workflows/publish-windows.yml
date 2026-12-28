@@ -70,6 +70,9 @@ jobs:
       - name: Check release discovery and installer integrity
         run: dotnet run --project validation/ReleaseUpdaterProbe -c Release
 
+      - name: Check terminal clipboard without a desktop window
+        run: dotnet run --project validation/TerminalClipboardProbe -c Release
+
       - name: Build and checksum the Windows x64 installer
         id: package
         env:

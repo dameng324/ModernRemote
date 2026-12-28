@@ -123,7 +123,7 @@ internal sealed class TerminalSession : RemoteSession
             return false;
         if (_process is { } process)
             return process.Write(Encoding.UTF8.GetBytes(text));
-        Model.Print(text);
+        Model.Write(text);
         Changed?.Invoke();
         return true;
     }

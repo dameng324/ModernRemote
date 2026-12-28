@@ -865,6 +865,10 @@ with (root / 'artifacts/workspace-mcp-stderr.log').open('w', encoding='utf-8') a
         shot('workspace-terminal-wide.png')
         tool('press_key', key='Shift+F10')
         wait_for('复制所选文字')
+        menu = json.loads(tool('get_accessibility_tree')['content'][0]['text'])['a11yNodes']
+        paste = next(node for node in menu if node.get('name') == '粘贴' and node['role'] == 'menuitem')
+        assert 'Disabled' not in (paste.get('states') or ''), paste
+        shot('workspace-terminal-clipboard-menu.png')
         tool('click', target='.terminal-find')
         wait_for('terminal-find-query')
         tool('type_text', target='.terminal-find-query', text='powershell')

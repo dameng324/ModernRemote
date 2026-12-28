@@ -29,7 +29,8 @@
 ### 终端查找与复制
 
 - Headless MCP 验证 `Ctrl+F`、终端右键菜单的键盘入口、中文和不区分大小写的查找、循环跳转、高亮、无匹配提示及 `Esc` 关闭。截图为 `artifacts/workspace-terminal-find-compact.png`、`artifacts/workspace-terminal-find-first-compact.png` 和 `artifacts/workspace-terminal-find-wide.png`。
-- Windows NativeAOT 桌面用独立 CMD 配置验证真实输出的查找和跳转。鼠标选中合成文字后，右键复制和 `Ctrl+C` 均写入预期文本。通过剪贴板格式副本恢复了测试前的内容。日志为 `artifacts/terminal-find-windows.log`。
+- `dotnet run --project validation/TerminalClipboardProbe -c Release` 使用 AwAUI Headless 和内存剪贴板。对已产生滚动历史的终端拖选两行，验证 `Ctrl+C`、`Ctrl+Shift+C` 和菜单得到同一份 Unicode 文本，且行尾没有网格补齐的空格。它还在无窗口的真实 ConPTY CMD 验证粘贴结果与按回车前的状态。发布工作流会运行此检查。日志为 `artifacts/terminal-clipboard-probe.log`。
+- 在原生 Windows 桌面用独立目录和回环 OpenSSH，验证 `Ctrl+V`、`Ctrl+Shift+V`、`Shift+Insert` 与右键粘贴传递完全一致的多行 Unicode 文本。原生脚本 `Test-WindowsPackage.ps1 -VerifyTerminalClipboard` 会打开应用窗口，完整联调包含 RDP 系统提示。日常剪贴板回归使用无窗口检查。
 
 ### 启动时自动打开连接
 

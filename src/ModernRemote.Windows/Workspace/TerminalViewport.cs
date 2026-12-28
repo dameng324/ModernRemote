@@ -82,7 +82,9 @@ internal sealed partial class TerminalViewport : Component, ITextInputClient
             Items =
             [
                 new MenuItem { Class = menuClass + " terminal-copy", Header = "复制所选文字", InputGesture = "Ctrl+C",
-                    IsEnabled = Session.Model.Selection.HasSelection, OnClick = pointer => { _ = Clipboard(copy: true); Root?.RequestAfterLayout(Focus); } },
+                    IsEnabled = Session.Model.Selection.HasSelection, OnClick = pointer => { _ = CopySelectionAsync(); Root?.RequestAfterLayout(Focus); } },
+                new MenuItem { Class = menuClass + " terminal-paste", Header = "粘贴", InputGesture = "Ctrl+V",
+                    IsEnabled = Session.AcceptsInput, OnClick = pointer => Root?.RequestAfterLayout(() => { Focus(); _ = PasteClipboardAsync(); }) },
                 new MenuItem { Class = menuClass + " terminal-find", Header = "查找", InputGesture = "Ctrl+F", OnClick = _ => OpenFind() },
             ],
         });
@@ -170,7 +172,7 @@ internal sealed partial class TerminalViewport : Component, ITextInputClient
                 var cell = line[col];
                 var width = Math.Max(1, cell.Width);
                 var attr = cell.Attributes;
-                var selected = terminal.Selection.IsCellSelected(col, absoluteRow);
+                var selected = terminal.Selection.IsCellSelected(col, row);
                 var findMark = FindMark(hits, col, _findMatch?.MatchId ?? -1);
                 var cursor = terminal.CursorVisible && terminal.Cols > buffer.X && col == buffer.X && absoluteRow == buffer.BaseY + buffer.Y
                     && _surface.Current?.IsFocused == true;
@@ -182,7 +184,7 @@ internal sealed partial class TerminalViewport : Component, ITextInputClient
                     {
                         var next = line[col + width];
                         if (next.Width != 1 || next.CodePoint >= 128 || !next.Attributes.Equals(attr)
-                            || terminal.Selection.IsCellSelected(col + width, absoluteRow) != selected
+                            || terminal.Selection.IsCellSelected(col + width, row) != selected
                             || FindMark(hits, col + width, _findMatch?.MatchId ?? -1) != findMark
                             || (col + width == buffer.X && absoluteRow == buffer.BaseY + buffer.Y))
                             break;
@@ -273,11 +275,13 @@ internal sealed partial class TerminalViewport : Component, ITextInputClient
         var controlShift = key.Modifiers == (Modifiers.Control | Modifiers.Shift);
         var copy = key.PhysicalKey == PhysicalKey.KeyC && (controlShift
             || key.Modifiers == Modifiers.Control && Session.Model.Selection.HasSelection);
-        if (copy || controlShift && key.PhysicalKey == PhysicalKey.KeyV)
+        var paste = key.PhysicalKey == PhysicalKey.KeyV && (key.Modifiers == Modifiers.Control || controlShift)
+            || key.PhysicalKey == PhysicalKey.Insert && key.Modifiers == Modifiers.Shift;
+        if (copy || paste)
         {
             key.PreventDefault();
             if (!key.IsRepeat)
-                _ = Clipboard(copy);
+                _ = copy ? CopySelectionAsync() : PasteClipboardAsync();
             return;
         }
         if (!Session.AcceptsInput || key.Modifiers.HasFlag(Modifiers.Meta)
@@ -307,44 +311,71 @@ internal sealed partial class TerminalViewport : Component, ITextInputClient
         key.PreventDefault();
         if (input.Length > 0)
         {
+            Session.Model.Selection.ClearSelection();
             Session.Model.ScrollToBottom();
             Session.Send(input);
             Redraw();
         }
     }
 
-    private async Task Clipboard(bool copy)
+    private async Task CopySelectionAsync()
     {
         if (Root?.Input.Clipboard is not { } clipboard)
             return;
+        var selected = Session.Model.Selection.GetSelectionText();
+        if (selected.Length == 0)
+            return;
         try
         {
-            if (copy)
+            // XTerm returns the padding cells at the end of each row in a multiline selection.
+            var text = selected.Contains('\n') ? string.Join('\n', selected.Split('\n').Select(line => line.TrimEnd(' '))) : selected;
+            if (await clipboard.SetTextAsync(text).ConfigureAwait(false))
             {
-                var selected = Session.Model.Selection.GetSelectionText();
-                if (selected.Length > 0)
-                    await clipboard.SetTextAsync(selected);
-                return;
+                OnClipboardResult(() =>
+                {
+                    if (_surface.Current is not null && Session.Model.Selection.GetSelectionText() == selected)
+                    {
+                        Session.Model.Selection.ClearSelection();
+                        Redraw();
+                    }
+                });
             }
+        }
+        catch (Exception error) when (IsClipboardError(error)) { }
+    }
+
+    private async Task PasteClipboardAsync()
+    {
+        if (_surface.Current is not { IsFocused: true } surface || !Session.AcceptsInput
+            || Root?.Input.Clipboard is not { } clipboard)
+            return;
+        try
+        {
             if (await clipboard.GetTextAsync().ConfigureAwait(false) is not { Length: > 0 and <= 262_144 } text)
                 return;
-
-            void Paste()
+            OnClipboardResult(() =>
             {
-                if (_surface.Current?.IsFocused != true || !Session.AcceptsInput)
+                if (_surface.Current != surface || !surface.IsFocused || !Session.AcceptsInput)
                     return;
+                Session.Model.Selection.ClearSelection();
                 Session.Model.ScrollToBottom();
                 Session.Model.Paste(text);
                 Redraw();
-            }
-
-            if (__NeedsStateMarshal(out var dispatcher) && dispatcher is not null)
-                dispatcher.Post(Paste);
-            else
-                Paste();
+            });
         }
-        catch (Exception error) when (error is IOException or InvalidOperationException or Win32Exception or System.Runtime.InteropServices.ExternalException) { }
+        catch (Exception error) when (IsClipboardError(error)) { }
     }
+
+    private void OnClipboardResult(Action apply)
+    {
+        if (__NeedsStateMarshal(out var dispatcher) && dispatcher is not null)
+            dispatcher.Post(apply);
+        else
+            apply();
+    }
+
+    private static bool IsClipboardError(Exception error)
+        => error is IOException or InvalidOperationException or Win32Exception or System.Runtime.InteropServices.ExternalException;
 
     private (int X, int Y) CellAt(Point point)
     {
@@ -393,13 +424,14 @@ internal sealed partial class TerminalViewport : Component, ITextInputClient
             Session.Send(Session.Model.GenerateMouseEvent(_remoteButton, x, y, MouseEventType.Drag, ToTerminalModifiers(pointer.Modifiers)));
         else
         {
-            y += Session.Model.Buffer.ViewportY;
+            var viewport = Session.Model.Buffer.ViewportY;
             if (!_dragged)
             {
-                if ((x, y) == _anchor)
+                if ((x, y + viewport) == _anchor)
                     return;
                 _dragged = true;
-                Session.Model.Selection.StartSelection(_anchor.X, _anchor.Y, SelectionMode.Normal);
+                // XTerm takes viewport-relative rows for its selection API.
+                Session.Model.Selection.StartSelection(_anchor.X, _anchor.Y - viewport, SelectionMode.Normal);
             }
             Session.Model.Selection.UpdateSelection(x, y);
         }
@@ -506,6 +538,7 @@ internal sealed partial class TerminalViewport : Component, ITextInputClient
         _compositionSelection = default;
         if (Session.AcceptsInput && text.Length > 0 && text.All(character => !char.IsControl(character)))
         {
+            Session.Model.Selection.ClearSelection();
             Session.Model.ScrollToBottom();
             Session.Send(text);
         }
